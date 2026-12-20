@@ -1,4 +1,5 @@
-//! Multi-language (i18n) catalog, system locale detection, and NSH locale synchronization.
+//! Multi-language (i18n) catalog, system locale detection, and NSH locale synchronization
+//! for Aura Studio v2.
 //!
 //! Supported display languages:
 //! - Simplified Chinese (`zh-CN`)
@@ -63,7 +64,7 @@ impl Language {
         }
     }
 
-    /// Compact pill label for space-constrained sidebar controls.
+    /// Compact pill label for space-constrained controls.
     pub const fn short_label(self) -> &'static str {
         match self {
             Language::Auto => "Auto",
@@ -164,9 +165,6 @@ impl ResolvedLang {
 /// Synchronize NSH's ambient locale (used for text shaping, CJK glyph selection,
 /// `Intl`, and `nsh_core::prelude::locale()`).
 ///
-/// Verified signature in `nsh-core 0.10.1`:
-/// `nsh_core::i18n::set_locale(locale: Option<nsh_core::platform::Locale>)`
-///
 /// Safe to call outside an active NSH runtime (no-op when `try_os()` is `None`).
 pub fn sync_nsh_locale(lang: Language) {
     if nsh_core::prelude::try_os().is_none() {
@@ -189,14 +187,9 @@ pub fn sync_nsh_locale(lang: Language) {
 
 fn detect_system_lang() -> ResolvedLang {
     if nsh_core::prelude::try_os().is_some() {
-        // Reading `nsh_core::prelude::locale()` registers a reactive subscription so
-        // UI closures re-render if the OS locale changes while the app is running.
         let nsh_loc = nsh_core::prelude::locale();
         let nsh_resolved = ResolvedLang::from_locale_tag(nsh_loc.as_str());
 
-        // If an explicit NSH override is active (or was just cleared on this tick),
-        // read the true OS locale directly so synchronous callers (e.g. tray rebuild
-        // or toast formatting right after switching back to Auto) never see a stale tag.
         if NSH_LOCALE_OVERRIDDEN.load(Ordering::Relaxed)
             || NSH_LOCALE_RESET_PENDING.load(Ordering::Relaxed)
         {
@@ -236,7 +229,6 @@ fn detect_os_locale_tag() -> Option<String> {
     const MUI_LANGUAGE_NAME: u32 = 0x0008;
     const LOCALE_NAME_MAX_LENGTH: usize = 85;
 
-    // 1. Prefer Windows Display Language list (matches OS UI language).
     unsafe {
         let mut num_langs: u32 = 0;
         let mut buf_len: u32 = 0;
@@ -264,7 +256,6 @@ fn detect_os_locale_tag() -> Option<String> {
             }
         }
 
-        // 2. Fallback to user regional locale name (e.g. "zh-CN", "en-US").
         let mut buf = [0u16; LOCALE_NAME_MAX_LENGTH];
         let len = GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32);
         if len > 1 {
@@ -292,95 +283,162 @@ fn detect_env_locale_tag() -> Option<String> {
     None
 }
 
-/// Every static user-facing UI string key in Aura Studio.
+/// Every static user-facing UI string key in Aura Studio v2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextKey {
-    // Window & system tray
+    // Window, Brand & System Tray
     WindowTitle,
+    BrandName,
     TrayTooltip,
     TrayOpenConsole,
     TrayToggleLights,
     TrayReconnect,
     TrayQuit,
 
-    // Sidebar header & hardware status
-    BrandName,
-    BrandTagline,
+    // Primary 4-Section Navigation
+    NavLightingStudio,
+    NavPresets,
+    NavDevicesFans,
+    NavSettings,
+
+    // Header, Status & Collapsible Live Preview
+    PreviewTitle,
+    PreviewCollapse,
+    PreviewExpand,
+    PreviewCollapsedHint,
+    PreviewLightsOff,
+    PreviewHardwareSynced,
+    PreviewPerZoneMode,
+    PreviewDisabledTag,
+    BtnMasterPower,
+    StatusReady,
+    StatusDemoMode,
     StatusDisconnected,
-    HintDisableLightingService,
-    FirmwareDetecting,
-    StatusLinkLostReconnecting,
 
-    // Master controls & channel navigation
-    SwitchMasterPower,
-    SwitchSyncAll,
-    SectionChannels,
-    NavGlobalTitle,
-    NavGlobalSubtitle,
+    // Effect Categories
+    CatAll,
+    CatEssential,
+    CatAmbient,
+    CatDynamic,
+    CatReactive,
 
-    // Presets
-    SectionPresets,
-    PlaceholderNewPreset,
-    BtnSave,
-    ActionDeletePreset,
-    DefaultCustomPresetName,
-
-    // Footer & language selector
-    SwitchAutostart,
-    HintGlobalHotkey,
-    BtnReconnect,
-    LabelLanguage,
-    BtnDismiss,
-
-    // Effect modes card
+    // Studio Controls
     SectionEffectModes,
-    EditingGlobal,
-
-    // Color customizer card
-    SectionColorCustomizer,
-    ColorSlotPrimary,
-    ColorSlotSecondary,
+    SectionColorStudio,
+    ColorPrimary,
+    ColorSecondary,
+    ColorTertiary,
+    ColorPalettePreview,
     SliderRed,
     SliderGreen,
     SliderBlue,
+    SectionMotionTuning,
+    LabelBrightness,
+    LabelSpeed,
+    LabelWaveScale,
+    LabelZonePhase,
+    LabelSmoothness,
+    SwitchReverse,
+    LabelTempSource,
+    TempSourceGpu,
+    TempSourceCpuLoad,
+    LabelTempCool,
+    LabelTempHot,
+    LabelAudioSensitivity,
+    ScopeAllZones,
+    ScopeSyncAll,
+    EditingGlobal,
 
-    // Brightness & motion card
-    SectionDynamicTuning,
-    SliderBrightness,
-    SliderSpeed,
-    SwitchReverseFlow,
-
-    // Hardware topology & LED calibration card
-    SectionHardwareCalibration,
-    SwitchEnableChannel,
-    SliderLedCount,
-    SliderFanCount,
-
-    // Live chassis visualizer
-    PreviewTitle,
-    PreviewLightsOff,
-    PreviewPerChannelMode,
-    PreviewHardwareSynced,
-    PreviewDemoMode,
-    PreviewDisabledTag,
-    PreviewCh0EnabledBadge,
-
-    // Toasts
+    // Presets Gallery & Vibe Tags
+    VibeAll,
+    VibeCyberpunk,
+    VibeNordic,
+    VibeCozy,
+    VibeVaporwave,
+    VibeStealth,
+    VibeNature,
+    VibeReactive,
+    VibeMinimal,
+    VibeCustom,
+    PresetsTitle,
+    PresetsSubtitle,
+    PlaceholderNewPreset,
+    BtnSavePreset,
+    ActionDeletePreset,
+    DefaultCustomPresetName,
     ToastPresetSaved,
-    ToastAutostartEnabled,
-    ToastAutostartDisabled,
-    ToastReconnecting,
+    ToastPresetDeleted,
+    BadgeActive,
 
-    // ASUS LightingService conflict guard
-    AsusConflictTitle,
-    AsusConflictDesc,
-    BtnStopLightingService,
-    ToastLightingServiceStopped,
+    // Devices & Fans Page (Universal Topology + Live Telemetry)
+    DevicesTitle,
+    DevicesSubtitle,
+    SectionTelemetry,
+    TelemetryGpuTemp,
+    TelemetryGpuFans,
+    TelemetryGpuLoad,
+    TelemetryGpuPower,
+    TelemetryVram,
+    TelemetryCpu,
+    TelemetryCpuLoad,
+    TelemetryMemory,
+    TelemetryNoGpu,
+    TelemetryPwmNoteTitle,
+    TelemetryPwmNoteBody,
+    SectionController,
+    SectionZones,
+    ZoneKindCaseFan,
+    ZoneKindLedStrip,
+    ZoneKindAioPump,
+    ZoneKindMotherboard,
+    ZoneKindRam,
+    ZoneKindCustom,
+    LabelZoneName,
+    LabelZoneKind,
+    LabelLedCount,
+    LabelDeviceCount,
+    SwitchZoneEnabled,
+    BadgeVirtualDemo,
 
-    // Close button behavior setting
+    // Settings Page
+    SettingsTitle,
+    SettingsSubtitle,
+    SettingsGroupGeneral,
+    SettingsGroupRendering,
+    SettingsGroupDiagnostics,
+    SettingsGroupAbout,
+    LabelLanguage,
     LabelCloseBehavior,
     CloseHideToTray,
     CloseQuitApp,
+    SwitchAutostart,
+    LabelGlobalHotkey,
+    HintGlobalHotkey,
+    SwitchGammaCorrection,
+    DescGammaCorrection,
+    SwitchDemoMode,
+    DescDemoMode,
+    SmartIdleTitle,
+    SmartIdleDesc,
+    DiagVendorProduct,
+    DiagFirmware,
+    DiagProtocol,
+    DiagDevicePath,
+    DiagChannels,
+    BtnReconnect,
+    AsusGuardTitle,
+    AsusGuardClear,
+    AsusGuardConflict,
+    BtnStopAsus,
+    AboutDescription,
+    AboutVersion,
+
+    // Common Feedback & Toasts
+    BtnDismiss,
+    ToastAutostartEnabled,
+    ToastAutostartDisabled,
+    ToastReconnecting,
+    ToastLightingServiceStopped,
     ToastCloseHideToTray,
     ToastCloseQuitApp,
 }
@@ -389,66 +447,141 @@ impl TextKey {
     /// Exhaustive list of every `TextKey` variant (verified by unit tests).
     pub const ALL: &'static [TextKey] = &[
         TextKey::WindowTitle,
+        TextKey::BrandName,
         TextKey::TrayTooltip,
         TextKey::TrayOpenConsole,
         TextKey::TrayToggleLights,
         TextKey::TrayReconnect,
         TextKey::TrayQuit,
-        TextKey::BrandName,
-        TextKey::BrandTagline,
+        TextKey::NavLightingStudio,
+        TextKey::NavPresets,
+        TextKey::NavDevicesFans,
+        TextKey::NavSettings,
+        TextKey::PreviewTitle,
+        TextKey::PreviewCollapse,
+        TextKey::PreviewExpand,
+        TextKey::PreviewCollapsedHint,
+        TextKey::PreviewLightsOff,
+        TextKey::PreviewHardwareSynced,
+        TextKey::PreviewPerZoneMode,
+        TextKey::PreviewDisabledTag,
+        TextKey::BtnMasterPower,
+        TextKey::StatusReady,
+        TextKey::StatusDemoMode,
         TextKey::StatusDisconnected,
-        TextKey::HintDisableLightingService,
-        TextKey::FirmwareDetecting,
-        TextKey::StatusLinkLostReconnecting,
-        TextKey::SwitchMasterPower,
-        TextKey::SwitchSyncAll,
-        TextKey::SectionChannels,
-        TextKey::NavGlobalTitle,
-        TextKey::NavGlobalSubtitle,
-        TextKey::SectionPresets,
-        TextKey::PlaceholderNewPreset,
-        TextKey::BtnSave,
-        TextKey::ActionDeletePreset,
-        TextKey::DefaultCustomPresetName,
-        TextKey::SwitchAutostart,
-        TextKey::HintGlobalHotkey,
-        TextKey::BtnReconnect,
-        TextKey::LabelLanguage,
-        TextKey::BtnDismiss,
+        TextKey::CatAll,
+        TextKey::CatEssential,
+        TextKey::CatAmbient,
+        TextKey::CatDynamic,
+        TextKey::CatReactive,
         TextKey::SectionEffectModes,
-        TextKey::EditingGlobal,
-        TextKey::SectionColorCustomizer,
-        TextKey::ColorSlotPrimary,
-        TextKey::ColorSlotSecondary,
+        TextKey::SectionColorStudio,
+        TextKey::ColorPrimary,
+        TextKey::ColorSecondary,
+        TextKey::ColorTertiary,
+        TextKey::ColorPalettePreview,
         TextKey::SliderRed,
         TextKey::SliderGreen,
         TextKey::SliderBlue,
-        TextKey::SectionDynamicTuning,
-        TextKey::SliderBrightness,
-        TextKey::SliderSpeed,
-        TextKey::SwitchReverseFlow,
-        TextKey::SectionHardwareCalibration,
-        TextKey::SwitchEnableChannel,
-        TextKey::SliderLedCount,
-        TextKey::SliderFanCount,
-        TextKey::PreviewTitle,
-        TextKey::PreviewLightsOff,
-        TextKey::PreviewPerChannelMode,
-        TextKey::PreviewHardwareSynced,
-        TextKey::PreviewDemoMode,
-        TextKey::PreviewDisabledTag,
-        TextKey::PreviewCh0EnabledBadge,
+        TextKey::SectionMotionTuning,
+        TextKey::LabelBrightness,
+        TextKey::LabelSpeed,
+        TextKey::LabelWaveScale,
+        TextKey::LabelZonePhase,
+        TextKey::LabelSmoothness,
+        TextKey::SwitchReverse,
+        TextKey::LabelTempSource,
+        TextKey::TempSourceGpu,
+        TextKey::TempSourceCpuLoad,
+        TextKey::LabelTempCool,
+        TextKey::LabelTempHot,
+        TextKey::LabelAudioSensitivity,
+        TextKey::ScopeAllZones,
+        TextKey::ScopeSyncAll,
+        TextKey::EditingGlobal,
+        TextKey::VibeAll,
+        TextKey::VibeCyberpunk,
+        TextKey::VibeNordic,
+        TextKey::VibeCozy,
+        TextKey::VibeVaporwave,
+        TextKey::VibeStealth,
+        TextKey::VibeNature,
+        TextKey::VibeReactive,
+        TextKey::VibeMinimal,
+        TextKey::VibeCustom,
+        TextKey::PresetsTitle,
+        TextKey::PresetsSubtitle,
+        TextKey::PlaceholderNewPreset,
+        TextKey::BtnSavePreset,
+        TextKey::ActionDeletePreset,
+        TextKey::DefaultCustomPresetName,
         TextKey::ToastPresetSaved,
-        TextKey::ToastAutostartEnabled,
-        TextKey::ToastAutostartDisabled,
-        TextKey::ToastReconnecting,
-        TextKey::AsusConflictTitle,
-        TextKey::AsusConflictDesc,
-        TextKey::BtnStopLightingService,
-        TextKey::ToastLightingServiceStopped,
+        TextKey::ToastPresetDeleted,
+        TextKey::BadgeActive,
+        TextKey::DevicesTitle,
+        TextKey::DevicesSubtitle,
+        TextKey::SectionTelemetry,
+        TextKey::TelemetryGpuTemp,
+        TextKey::TelemetryGpuFans,
+        TextKey::TelemetryGpuLoad,
+        TextKey::TelemetryGpuPower,
+        TextKey::TelemetryVram,
+        TextKey::TelemetryCpu,
+        TextKey::TelemetryCpuLoad,
+        TextKey::TelemetryMemory,
+        TextKey::TelemetryNoGpu,
+        TextKey::TelemetryPwmNoteTitle,
+        TextKey::TelemetryPwmNoteBody,
+        TextKey::SectionController,
+        TextKey::SectionZones,
+        TextKey::ZoneKindCaseFan,
+        TextKey::ZoneKindLedStrip,
+        TextKey::ZoneKindAioPump,
+        TextKey::ZoneKindMotherboard,
+        TextKey::ZoneKindRam,
+        TextKey::ZoneKindCustom,
+        TextKey::LabelZoneName,
+        TextKey::LabelZoneKind,
+        TextKey::LabelLedCount,
+        TextKey::LabelDeviceCount,
+        TextKey::SwitchZoneEnabled,
+        TextKey::BadgeVirtualDemo,
+        TextKey::SettingsTitle,
+        TextKey::SettingsSubtitle,
+        TextKey::SettingsGroupGeneral,
+        TextKey::SettingsGroupRendering,
+        TextKey::SettingsGroupDiagnostics,
+        TextKey::SettingsGroupAbout,
+        TextKey::LabelLanguage,
         TextKey::LabelCloseBehavior,
         TextKey::CloseHideToTray,
         TextKey::CloseQuitApp,
+        TextKey::SwitchAutostart,
+        TextKey::LabelGlobalHotkey,
+        TextKey::HintGlobalHotkey,
+        TextKey::SwitchGammaCorrection,
+        TextKey::DescGammaCorrection,
+        TextKey::SwitchDemoMode,
+        TextKey::DescDemoMode,
+        TextKey::SmartIdleTitle,
+        TextKey::SmartIdleDesc,
+        TextKey::DiagVendorProduct,
+        TextKey::DiagFirmware,
+        TextKey::DiagProtocol,
+        TextKey::DiagDevicePath,
+        TextKey::DiagChannels,
+        TextKey::BtnReconnect,
+        TextKey::AsusGuardTitle,
+        TextKey::AsusGuardClear,
+        TextKey::AsusGuardConflict,
+        TextKey::BtnStopAsus,
+        TextKey::AboutDescription,
+        TextKey::AboutVersion,
+        TextKey::BtnDismiss,
+        TextKey::ToastAutostartEnabled,
+        TextKey::ToastAutostartDisabled,
+        TextKey::ToastReconnecting,
+        TextKey::ToastLightingServiceStopped,
         TextKey::ToastCloseHideToTray,
         TextKey::ToastCloseQuitApp,
     ];
@@ -460,165 +593,173 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
     use TextKey::*;
 
     match (lang, key) {
-        // Window & system tray
-        (ZhCn, WindowTitle) => "Aura Studio — ARGB 控制台",
-        (EnUs, WindowTitle) => "Aura Studio — ARGB Console",
-        (ZhTw, WindowTitle) => "Aura Studio — ARGB 控制台",
-        (JaJp, WindowTitle) => "Aura Studio — ARGB コンソール",
+        // Window, Brand & System Tray
+        (_, WindowTitle) => "Aura Studio",
+        (_, BrandName) => "Aura Studio",
 
-        (ZhCn, TrayTooltip) => "Aura Studio — ASUS ARGB 灯光控制",
-        (EnUs, TrayTooltip) => "Aura Studio — ASUS ARGB Control",
-        (ZhTw, TrayTooltip) => "Aura Studio — ASUS ARGB 燈光控制",
-        (JaJp, TrayTooltip) => "Aura Studio — ASUS ARGB 制御",
+        (ZhCn, TrayTooltip) => "Aura Studio — ARGB 灯光工作室",
+        (EnUs, TrayTooltip) => "Aura Studio — ARGB Lighting",
+        (ZhTw, TrayTooltip) => "Aura Studio — ARGB 燈光工作室",
+        (JaJp, TrayTooltip) => "Aura Studio — ARGB ライティング",
 
-        (ZhCn, TrayOpenConsole) => "打开 Aura Studio 控制台",
-        (EnUs, TrayOpenConsole) => "Open Aura Studio Console",
-        (ZhTw, TrayOpenConsole) => "開啟 Aura Studio 控制台",
-        (JaJp, TrayOpenConsole) => "Aura Studio コンソールを開く",
+        (ZhCn, TrayOpenConsole) => "打开 Aura Studio",
+        (EnUs, TrayOpenConsole) => "Open Aura Studio",
+        (ZhTw, TrayOpenConsole) => "開啟 Aura Studio",
+        (JaJp, TrayOpenConsole) => "Aura Studio を開く",
 
         (ZhCn, TrayToggleLights) => "开关全部灯光 (Ctrl+Alt+L)",
         (EnUs, TrayToggleLights) => "Toggle All Lights (Ctrl+Alt+L)",
         (ZhTw, TrayToggleLights) => "開關全部燈光 (Ctrl+Alt+L)",
         (JaJp, TrayToggleLights) => "全ライト切替 (Ctrl+Alt+L)",
 
-        (ZhCn, TrayReconnect) => "重新连接 AURA 控制器",
-        (EnUs, TrayReconnect) => "Reconnect AURA Controller",
-        (ZhTw, TrayReconnect) => "重新連線 AURA 控制器",
-        (JaJp, TrayReconnect) => "AURA コントローラー再接続",
+        (ZhCn, TrayReconnect) => "重新连接控制器",
+        (EnUs, TrayReconnect) => "Reconnect Controller",
+        (ZhTw, TrayReconnect) => "重新連線控制器",
+        (JaJp, TrayReconnect) => "コントローラー再接続",
 
         (ZhCn, TrayQuit) => "退出 Aura Studio",
         (EnUs, TrayQuit) => "Quit Aura Studio",
         (ZhTw, TrayQuit) => "結束 Aura Studio",
         (JaJp, TrayQuit) => "Aura Studio を終了",
 
-        // Sidebar header & hardware status
-        (_, BrandName) => "AURA STUDIO",
-        (_, BrandTagline) => "ZERO BLOAT",
+        // Primary 4-Section Navigation
+        (ZhCn, NavLightingStudio) => "灯光工作室",
+        (EnUs, NavLightingStudio) => "Lighting Studio",
+        (ZhTw, NavLightingStudio) => "燈光工作室",
+        (JaJp, NavLightingStudio) => "ライティング",
 
-        (ZhCn, StatusDisconnected) => "未连接控制器",
-        (EnUs, StatusDisconnected) => "Controller Offline",
-        (ZhTw, StatusDisconnected) => "未連線控制器",
-        (JaJp, StatusDisconnected) => "コントローラー未接続",
+        (ZhCn, NavPresets) => "精选预设",
+        (EnUs, NavPresets) => "Presets",
+        (ZhTw, NavPresets) => "精選預設",
+        (JaJp, NavPresets) => "プリセット",
 
-        (ZhCn, HintDisableLightingService) => "请确认已停用 LightingService",
-        (EnUs, HintDisableLightingService) => "Ensure LightingService is stopped",
-        (ZhTw, HintDisableLightingService) => "請確認已停用 LightingService",
-        (JaJp, HintDisableLightingService) => "LightingService 停止を確認",
+        (ZhCn, NavDevicesFans) => "设备与风扇",
+        (EnUs, NavDevicesFans) => "Devices & Fans",
+        (ZhTw, NavDevicesFans) => "裝置與風扇",
+        (JaJp, NavDevicesFans) => "デバイス・ファン",
 
-        (ZhCn, FirmwareDetecting) => "检测中...",
-        (EnUs, FirmwareDetecting) => "Detecting...",
-        (ZhTw, FirmwareDetecting) => "偵測中...",
-        (JaJp, FirmwareDetecting) => "検出中...",
+        (ZhCn, NavSettings) => "应用设置",
+        (EnUs, NavSettings) => "Settings",
+        (ZhTw, NavSettings) => "應用程式設定",
+        (JaJp, NavSettings) => "設定",
 
-        (ZhCn, StatusLinkLostReconnecting) => "通信中断，自动重连中",
-        (EnUs, StatusLinkLostReconnecting) => "Link lost, reconnecting...",
-        (ZhTw, StatusLinkLostReconnecting) => "通訊中斷，自動重連中",
-        (JaJp, StatusLinkLostReconnecting) => "通信中断・自動再接続中",
+        // Header, Status & Collapsible Live Preview
+        (ZhCn, PreviewTitle) => "实时机箱预览",
+        (EnUs, PreviewTitle) => "Live Chassis Preview",
+        (ZhTw, PreviewTitle) => "即時機殼預覽",
+        (JaJp, PreviewTitle) => "リアルタイムプレビュー",
 
-        // Master controls & channel navigation
-        (ZhCn, SwitchMasterPower) => "总灯光开关",
-        (EnUs, SwitchMasterPower) => "Master Power",
-        (ZhTw, SwitchMasterPower) => "總燈光開關",
-        (JaJp, SwitchMasterPower) => "マスター電源",
+        (ZhCn, PreviewCollapse) => "收起预览",
+        (EnUs, PreviewCollapse) => "Hide Preview",
+        (ZhTw, PreviewCollapse) => "收合預覽",
+        (JaJp, PreviewCollapse) => "プレビューを隠す",
 
-        (ZhCn, SwitchSyncAll) => "全通道同步",
-        (EnUs, SwitchSyncAll) => "Sync All Headers",
-        (ZhTw, SwitchSyncAll) => "全通道同步",
-        (JaJp, SwitchSyncAll) => "全チャンネル同期",
+        (ZhCn, PreviewExpand) => "展开预览",
+        (EnUs, PreviewExpand) => "Show Preview",
+        (ZhTw, PreviewExpand) => "展開預覽",
+        (JaJp, PreviewExpand) => "プレビューを表示",
 
-        (ZhCn, SectionChannels) => "控制区域 / ARGB 通道",
-        (EnUs, SectionChannels) => "ZONES / ARGB HEADERS",
-        (ZhTw, SectionChannels) => "控制區域 / ARGB 通道",
-        (JaJp, SectionChannels) => "制御ゾーン / ARGB 系統",
+        (ZhCn, PreviewCollapsedHint) => "预览已暂停 · 零空闲 GPU 占用",
+        (EnUs, PreviewCollapsedHint) => "Preview paused · 0% idle GPU usage",
+        (ZhTw, PreviewCollapsedHint) => "預覽已暫停 · 零閒置 GPU 佔用",
+        (JaJp, PreviewCollapsedHint) => "プレビュー一時停止 · GPU 待機負荷 0%",
 
-        (ZhCn, NavGlobalTitle) => "全部风扇同步",
-        (EnUs, NavGlobalTitle) => "Sync All Fans",
-        (ZhTw, NavGlobalTitle) => "全部風扇同步",
-        (JaJp, NavGlobalTitle) => "全ファン同期",
+        (ZhCn, PreviewLightsOff) => "已熄灯 · 零占用待机",
+        (EnUs, PreviewLightsOff) => "Lights Off · 0% CPU",
+        (ZhTw, PreviewLightsOff) => "已熄燈 · 零佔用待機",
+        (JaJp, PreviewLightsOff) => "消灯中 · 待機 0% CPU",
 
-        (ZhCn, NavGlobalSubtitle) => "同步控制所有已启用通道",
-        (EnUs, NavGlobalSubtitle) => "Unified effect on active headers",
-        (ZhTw, NavGlobalSubtitle) => "同步控制所有已啟用通道",
-        (JaJp, NavGlobalSubtitle) => "有効な全チャンネルを一括制御",
+        (ZhCn, PreviewHardwareSynced) => "硬件已同步",
+        (EnUs, PreviewHardwareSynced) => "Hardware Synced",
+        (ZhTw, PreviewHardwareSynced) => "硬體已同步",
+        (JaJp, PreviewHardwareSynced) => "実機同期中",
 
-        // Presets
-        (ZhCn, SectionPresets) => "预设方案 (托盘可快捷切换)",
-        (EnUs, SectionPresets) => "PRESETS (TRAY QUICK-SWITCH)",
-        (ZhTw, SectionPresets) => "預設方案 (系統列快速切換)",
-        (JaJp, SectionPresets) => "プリセット (トレイ切替対応)",
+        (ZhCn, PreviewPerZoneMode) => "独立区域模式",
+        (EnUs, PreviewPerZoneMode) => "Per-Zone Mode",
+        (ZhTw, PreviewPerZoneMode) => "獨立區域模式",
+        (JaJp, PreviewPerZoneMode) => "ゾーン個別制御",
 
-        (ZhCn, PlaceholderNewPreset) => "新预设名称...",
-        (EnUs, PlaceholderNewPreset) => "New preset name...",
-        (ZhTw, PlaceholderNewPreset) => "新預設名稱...",
-        (JaJp, PlaceholderNewPreset) => "新規プリセット名...",
+        (ZhCn, PreviewDisabledTag) => "已停用",
+        (EnUs, PreviewDisabledTag) => "Off",
+        (ZhTw, PreviewDisabledTag) => "已停用",
+        (JaJp, PreviewDisabledTag) => "無効",
 
-        (ZhCn, BtnSave) => "保存",
-        (EnUs, BtnSave) => "Save",
-        (ZhTw, BtnSave) => "儲存",
-        (JaJp, BtnSave) => "保存",
+        (ZhCn, BtnMasterPower) => "灯光电源",
+        (EnUs, BtnMasterPower) => "Lights",
+        (ZhTw, BtnMasterPower) => "燈光電源",
+        (JaJp, BtnMasterPower) => "ライト",
 
-        (ZhCn, ActionDeletePreset) => "删除预设",
-        (EnUs, ActionDeletePreset) => "Delete preset",
-        (ZhTw, ActionDeletePreset) => "刪除預設",
-        (JaJp, ActionDeletePreset) => "プリセット削除",
+        (ZhCn, StatusReady) => "已连接",
+        (EnUs, StatusReady) => "Connected",
+        (ZhTw, StatusReady) => "已連線",
+        (JaJp, StatusReady) => "接続済み",
 
-        (ZhCn, DefaultCustomPresetName) => "自定义方案",
-        (EnUs, DefaultCustomPresetName) => "Custom Preset",
-        (ZhTw, DefaultCustomPresetName) => "自訂方案",
-        (JaJp, DefaultCustomPresetName) => "カスタム設定",
+        (ZhCn, StatusDemoMode) => "演示模式",
+        (EnUs, StatusDemoMode) => "Demo Mode",
+        (ZhTw, StatusDemoMode) => "展示模式",
+        (JaJp, StatusDemoMode) => "デモモード",
 
-        // Footer & language selector
-        (ZhCn, SwitchAutostart) => "开机静默自启到托盘",
-        (EnUs, SwitchAutostart) => "Launch minimized at startup",
-        (ZhTw, SwitchAutostart) => "開機靜默自啟至系統列",
-        (JaJp, SwitchAutostart) => "起動時にトレイへ最小化",
+        (ZhCn, StatusDisconnected) => "未检测到设备",
+        (EnUs, StatusDisconnected) => "No Device",
+        (ZhTw, StatusDisconnected) => "未偵測到裝置",
+        (JaJp, StatusDisconnected) => "デバイス未検出",
 
-        (ZhCn, HintGlobalHotkey) => "快捷键 Ctrl+Alt+L 开关灯",
-        (EnUs, HintGlobalHotkey) => "Ctrl+Alt+L: Toggle",
-        (ZhTw, HintGlobalHotkey) => "快捷鍵 Ctrl+Alt+L 開關燈",
-        (JaJp, HintGlobalHotkey) => "Ctrl+Alt+L 点灯切替",
+        // Effect Categories
+        (ZhCn, CatAll) => "全部",
+        (EnUs, CatAll) => "All",
+        (ZhTw, CatAll) => "全部",
+        (JaJp, CatAll) => "すべて",
 
-        (ZhCn, BtnReconnect) => "重连",
-        (EnUs, BtnReconnect) => "Reconnect",
-        (ZhTw, BtnReconnect) => "重連",
-        (JaJp, BtnReconnect) => "再接続",
+        (ZhCn, CatEssential) => "基础",
+        (EnUs, CatEssential) => "Essential",
+        (ZhTw, CatEssential) => "基礎",
+        (JaJp, CatEssential) => "基本",
 
-        (ZhCn, LabelLanguage) => "界面语言",
-        (EnUs, LabelLanguage) => "Language",
-        (ZhTw, LabelLanguage) => "介面語言",
-        (JaJp, LabelLanguage) => "表示言語",
+        (ZhCn, CatAmbient) => "氛围",
+        (EnUs, CatAmbient) => "Ambient",
+        (ZhTw, CatAmbient) => "氛圍",
+        (JaJp, CatAmbient) => "アンビエント",
 
-        (ZhCn, BtnDismiss) => "知道了",
-        (EnUs, BtnDismiss) => "Dismiss",
-        (ZhTw, BtnDismiss) => "知道了",
-        (JaJp, BtnDismiss) => "閉じる",
+        (ZhCn, CatDynamic) => "动感",
+        (EnUs, CatDynamic) => "Dynamic",
+        (ZhTw, CatDynamic) => "動感",
+        (JaJp, CatDynamic) => "ダイナミック",
 
-        // Effect modes card
-        (ZhCn, SectionEffectModes) => "灯效模式 (Direct 模式实时驱动)",
-        (EnUs, SectionEffectModes) => "LIGHTING MODES (LIVE DIRECT)",
-        (ZhTw, SectionEffectModes) => "燈效模式 (Direct 即時驅動)",
-        (JaJp, SectionEffectModes) => "発光モード (Direct リアルタイム)",
+        (ZhCn, CatReactive) => "联动",
+        (EnUs, CatReactive) => "Reactive",
+        (ZhTw, CatReactive) => "聯動",
+        (JaJp, CatReactive) => "リアクティブ",
 
-        (ZhCn, EditingGlobal) => "当前编辑：全部通道同步",
-        (EnUs, EditingGlobal) => "Editing: All Headers Synced",
-        (ZhTw, EditingGlobal) => "目前編輯：全部通道同步",
-        (JaJp, EditingGlobal) => "編集中：全チャンネル同期",
+        // Studio Controls
+        (ZhCn, SectionEffectModes) => "灯效模式",
+        (EnUs, SectionEffectModes) => "Effect Modes",
+        (ZhTw, SectionEffectModes) => "燈效模式",
+        (JaJp, SectionEffectModes) => "エフェクトモード",
 
-        // Color customizer card
-        (ZhCn, SectionColorCustomizer) => "色彩自定义",
-        (EnUs, SectionColorCustomizer) => "COLOR STUDIO",
-        (ZhTw, SectionColorCustomizer) => "色彩自訂",
-        (JaJp, SectionColorCustomizer) => "カラー設定",
+        (ZhCn, SectionColorStudio) => "色彩工作室",
+        (EnUs, SectionColorStudio) => "Color Studio",
+        (ZhTw, SectionColorStudio) => "色彩工作室",
+        (JaJp, SectionColorStudio) => "カラースタジオ",
 
-        (ZhCn, ColorSlotPrimary) => "主色",
-        (EnUs, ColorSlotPrimary) => "Primary",
-        (ZhTw, ColorSlotPrimary) => "主色",
-        (JaJp, ColorSlotPrimary) => "メイン",
+        (ZhCn, ColorPrimary) => "主色",
+        (EnUs, ColorPrimary) => "Primary",
+        (ZhTw, ColorPrimary) => "主色",
+        (JaJp, ColorPrimary) => "メイン",
 
-        (ZhCn, ColorSlotSecondary) => "副色",
-        (EnUs, ColorSlotSecondary) => "Secondary",
-        (ZhTw, ColorSlotSecondary) => "副色",
-        (JaJp, ColorSlotSecondary) => "サブ",
+        (ZhCn, ColorSecondary) => "副色",
+        (EnUs, ColorSecondary) => "Secondary",
+        (ZhTw, ColorSecondary) => "副色",
+        (JaJp, ColorSecondary) => "サブ",
+
+        (ZhCn, ColorTertiary) => "点缀色",
+        (EnUs, ColorTertiary) => "Tertiary",
+        (ZhTw, ColorTertiary) => "點綴色",
+        (JaJp, ColorTertiary) => "アクセント",
+
+        (ZhCn, ColorPalettePreview) => "三段色阶预览",
+        (EnUs, ColorPalettePreview) => "3-Stop Palette",
+        (ZhTw, ColorPalettePreview) => "三段色階預覽",
+        (JaJp, ColorPalettePreview) => "3色パレット",
 
         (ZhCn, SliderRed) => "红色 (R)",
         (EnUs, SliderRed) => "Red (R)",
@@ -635,134 +776,377 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, SliderBlue) => "藍色 (B)",
         (JaJp, SliderBlue) => "青 (B)",
 
-        // Brightness & motion card
-        (ZhCn, SectionDynamicTuning) => "亮度与动态参数",
-        (EnUs, SectionDynamicTuning) => "BRIGHTNESS & MOTION",
-        (ZhTw, SectionDynamicTuning) => "亮度與動態參數",
-        (JaJp, SectionDynamicTuning) => "輝度・モーション",
+        (ZhCn, SectionMotionTuning) => "动态与质感调校",
+        (EnUs, SectionMotionTuning) => "Motion & Tuning",
+        (ZhTw, SectionMotionTuning) => "動態與質感調校",
+        (JaJp, SectionMotionTuning) => "モーション・微調整",
 
-        (ZhCn, SliderBrightness) => "亮度",
-        (EnUs, SliderBrightness) => "Brightness",
-        (ZhTw, SliderBrightness) => "亮度",
-        (JaJp, SliderBrightness) => "輝度",
+        (ZhCn, LabelBrightness) => "亮度",
+        (EnUs, LabelBrightness) => "Brightness",
+        (ZhTw, LabelBrightness) => "亮度",
+        (JaJp, LabelBrightness) => "輝度",
 
-        (ZhCn, SliderSpeed) => "动态速度",
-        (EnUs, SliderSpeed) => "Speed",
-        (ZhTw, SliderSpeed) => "動態速度",
-        (JaJp, SliderSpeed) => "速度",
+        (ZhCn, LabelSpeed) => "动态速度",
+        (EnUs, LabelSpeed) => "Speed",
+        (ZhTw, LabelSpeed) => "動態速度",
+        (JaJp, LabelSpeed) => "速度",
 
-        (ZhCn, SwitchReverseFlow) => "反转流动方向",
-        (EnUs, SwitchReverseFlow) => "Reverse Direction",
-        (ZhTw, SwitchReverseFlow) => "反轉流動方向",
-        (JaJp, SwitchReverseFlow) => "流れを反転",
+        (ZhCn, LabelWaveScale) => "波纹密度",
+        (EnUs, LabelWaveScale) => "Wave Scale",
+        (ZhTw, LabelWaveScale) => "波紋密度",
+        (JaJp, LabelWaveScale) => "波形スケール",
 
-        // Hardware topology & LED calibration card
-        (ZhCn, SectionHardwareCalibration) => "硬件拓扑与灯珠校准",
-        (EnUs, SectionHardwareCalibration) => "HARDWARE & LED CALIBRATION",
-        (ZhTw, SectionHardwareCalibration) => "硬體拓撲與燈珠校準",
-        (JaJp, SectionHardwareCalibration) => "ハードウェア / LED 校正",
+        (ZhCn, LabelZonePhase) => "区域相位差",
+        (EnUs, LabelZonePhase) => "Zone Phase",
+        (ZhTw, LabelZonePhase) => "區域相位差",
+        (JaJp, LabelZonePhase) => "ゾーン位相差",
 
-        (ZhCn, SwitchEnableChannel) => "启用该 ARGB 通道输出",
-        (EnUs, SwitchEnableChannel) => "Enable ARGB Header Output",
-        (ZhTw, SwitchEnableChannel) => "啟用此 ARGB 通道輸出",
-        (JaJp, SwitchEnableChannel) => "この ARGB 出力を有効化",
+        (ZhCn, LabelSmoothness) => "过渡柔和度",
+        (EnUs, LabelSmoothness) => "Smoothness",
+        (ZhTw, LabelSmoothness) => "過渡柔和度",
+        (JaJp, LabelSmoothness) => "なめらかさ",
 
-        (ZhCn, SliderLedCount) => "每路灯珠数量 (实时校准)",
-        (EnUs, SliderLedCount) => "LEDs per Header (Live)",
-        (ZhTw, SliderLedCount) => "每路燈珠數量 (即時校準)",
-        (JaJp, SliderLedCount) => "系統あたり LED 数 (即時校正)",
+        (ZhCn, SwitchReverse) => "反转流动方向",
+        (EnUs, SwitchReverse) => "Reverse Direction",
+        (ZhTw, SwitchReverse) => "反轉流動方向",
+        (JaJp, SwitchReverse) => "流れを反転",
 
-        (ZhCn, SliderFanCount) => "预览风扇数量",
-        (EnUs, SliderFanCount) => "Preview Fan Count",
-        (ZhTw, SliderFanCount) => "預覽風扇數量",
-        (JaJp, SliderFanCount) => "プレビューファン数",
+        (ZhCn, LabelTempSource) => "温控信号源",
+        (EnUs, LabelTempSource) => "Thermal Source",
+        (ZhTw, LabelTempSource) => "溫控訊號源",
+        (JaJp, LabelTempSource) => "温度センサー",
 
-        // Live chassis visualizer
-        (ZhCn, PreviewTitle) => "实时机箱灯光渲染",
-        (EnUs, PreviewTitle) => "LIVE CHASSIS VISUALIZER",
-        (ZhTw, PreviewTitle) => "即時機殼燈光渲染",
-        (JaJp, PreviewTitle) => "リアルタイム筐体プレビュー",
+        (ZhCn, TempSourceGpu) => "显卡温度 (NVML)",
+        (EnUs, TempSourceGpu) => "GPU Temp (NVML)",
+        (ZhTw, TempSourceGpu) => "顯示卡溫度 (NVML)",
+        (JaJp, TempSourceGpu) => "GPU 温度 (NVML)",
 
-        (ZhCn, PreviewLightsOff) => "已熄灯 · 0% CPU",
-        (EnUs, PreviewLightsOff) => "Lights Off · 0% CPU",
-        (ZhTw, PreviewLightsOff) => "已熄燈 · 0% CPU",
-        (JaJp, PreviewLightsOff) => "消灯中 · 0% CPU",
+        (ZhCn, TempSourceCpuLoad) => "处理器负载",
+        (EnUs, TempSourceCpuLoad) => "CPU Load",
+        (ZhTw, TempSourceCpuLoad) => "處理器負載",
+        (JaJp, TempSourceCpuLoad) => "CPU 使用率",
 
-        (ZhCn, PreviewPerChannelMode) => "独立通道模式",
-        (EnUs, PreviewPerChannelMode) => "Per-Header Mode",
-        (ZhTw, PreviewPerChannelMode) => "獨立通道模式",
-        (JaJp, PreviewPerChannelMode) => "個別チャンネル制御",
+        (ZhCn, LabelTempCool) => "低温色温起点",
+        (EnUs, LabelTempCool) => "Cool Threshold",
+        (ZhTw, LabelTempCool) => "低溫色溫起點",
+        (JaJp, LabelTempCool) => "低温しきい値",
 
-        (ZhCn, PreviewHardwareSynced) => "硬件已同步",
-        (EnUs, PreviewHardwareSynced) => "Hardware Synced",
-        (ZhTw, PreviewHardwareSynced) => "硬體已同步",
-        (JaJp, PreviewHardwareSynced) => "実機同期中",
+        (ZhCn, LabelTempHot) => "高温警戒上限",
+        (EnUs, LabelTempHot) => "Hot Threshold",
+        (ZhTw, LabelTempHot) => "高溫警戒上限",
+        (JaJp, LabelTempHot) => "高温しきい値",
 
-        (ZhCn, PreviewDemoMode) => "预览模式",
-        (EnUs, PreviewDemoMode) => "Preview Mode",
-        (ZhTw, PreviewDemoMode) => "預覽模式",
-        (JaJp, PreviewDemoMode) => "プレビュー",
+        (ZhCn, LabelAudioSensitivity) => "声波灵敏度",
+        (EnUs, LabelAudioSensitivity) => "Audio Sensitivity",
+        (ZhTw, LabelAudioSensitivity) => "聲波靈敏度",
+        (JaJp, LabelAudioSensitivity) => "オーディオ感度",
 
-        (ZhCn, PreviewDisabledTag) => "(停用)",
-        (EnUs, PreviewDisabledTag) => "(Off)",
-        (ZhTw, PreviewDisabledTag) => "(停用)",
-        (JaJp, PreviewDisabledTag) => "(無効)",
+        (ZhCn, ScopeAllZones) => "全部区域",
+        (EnUs, ScopeAllZones) => "All Zones",
+        (ZhTw, ScopeAllZones) => "全部區域",
+        (JaJp, ScopeAllZones) => "全ゾーン",
 
-        (ZhCn, PreviewCh0EnabledBadge) => "ARGB 1 已启用",
-        (EnUs, PreviewCh0EnabledBadge) => "ARGB 1 Active",
-        (ZhTw, PreviewCh0EnabledBadge) => "ARGB 1 已啟用",
-        (JaJp, PreviewCh0EnabledBadge) => "ARGB 1 有効",
+        (ZhCn, ScopeSyncAll) => "全区域同步",
+        (EnUs, ScopeSyncAll) => "Sync All Zones",
+        (ZhTw, ScopeSyncAll) => "全區域同步",
+        (JaJp, ScopeSyncAll) => "全ゾーン同期",
 
-        // Toasts
-        (ZhCn, ToastPresetSaved) => "已保存当前方案为新预设",
-        (EnUs, ToastPresetSaved) => "Saved current lighting as new preset",
-        (ZhTw, ToastPresetSaved) => "已儲存目前方案為新預設",
+        (ZhCn, EditingGlobal) => "当前作用域：全部区域同步",
+        (EnUs, EditingGlobal) => "Scope: All Zones Synced",
+        (ZhTw, EditingGlobal) => "目前作用域：全部區域同步",
+        (JaJp, EditingGlobal) => "編集中：全ゾーン同期",
+
+        // Presets Gallery & Vibe Tags
+        (ZhCn, VibeAll) => "全部风格",
+        (EnUs, VibeAll) => "All",
+        (ZhTw, VibeAll) => "全部風格",
+        (JaJp, VibeAll) => "すべて",
+
+        (ZhCn, VibeCyberpunk) => "赛博朋克",
+        (EnUs, VibeCyberpunk) => "Cyberpunk",
+        (ZhTw, VibeCyberpunk) => "賽博龐克",
+        (JaJp, VibeCyberpunk) => "サイバーパンク",
+
+        (ZhCn, VibeNordic) => "北欧极简",
+        (EnUs, VibeNordic) => "Nordic",
+        (ZhTw, VibeNordic) => "北歐極簡",
+        (JaJp, VibeNordic) => "ノルディック",
+
+        (ZhCn, VibeCozy) => "温馨书桌",
+        (EnUs, VibeCozy) => "Cozy Desk",
+        (ZhTw, VibeCozy) => "溫馨書桌",
+        (JaJp, VibeCozy) => "コージーデスク",
+
+        (ZhCn, VibeVaporwave) => "蒸汽波",
+        (EnUs, VibeVaporwave) => "Vaporwave",
+        (ZhTw, VibeVaporwave) => "蒸汽波",
+        (JaJp, VibeVaporwave) => "ヴェイパー",
+
+        (ZhCn, VibeStealth) => "暗夜隐匿",
+        (EnUs, VibeStealth) => "Stealth",
+        (ZhTw, VibeStealth) => "暗夜隱匿",
+        (JaJp, VibeStealth) => "ステルス",
+
+        (ZhCn, VibeNature) => "自然生态",
+        (EnUs, VibeNature) => "Nature",
+        (ZhTw, VibeNature) => "自然生態",
+        (JaJp, VibeNature) => "ネイチャー",
+
+        (ZhCn, VibeReactive) => "智能联动",
+        (EnUs, VibeReactive) => "Reactive",
+        (ZhTw, VibeReactive) => "智慧聯動",
+        (JaJp, VibeReactive) => "リアクティブ",
+
+        (ZhCn, VibeMinimal) => "极简纯粹",
+        (EnUs, VibeMinimal) => "Minimal",
+        (ZhTw, VibeMinimal) => "極簡純粹",
+        (JaJp, VibeMinimal) => "ミニマル",
+
+        (ZhCn, VibeCustom) => "自定义",
+        (EnUs, VibeCustom) => "Custom",
+        (ZhTw, VibeCustom) => "自訂",
+        (JaJp, VibeCustom) => "カスタム",
+
+        (ZhCn, PresetsTitle) => "精选灯效预设",
+        (EnUs, PresetsTitle) => "Preset Gallery",
+        (ZhTw, PresetsTitle) => "精選燈效預設",
+        (JaJp, PresetsTitle) => "プリセットギャラリー",
+
+        (ZhCn, PresetsSubtitle) => "一键切换设计师调校的氛围主题，或保存你的专属方案",
+        (EnUs, PresetsSubtitle) => {
+            "Switch curated aesthetic themes in one click, or save your own setups"
+        }
+        (ZhTw, PresetsSubtitle) => "一鍵切換設計師調校的氛圍主題，或儲存你的專屬方案",
+        (JaJp, PresetsSubtitle) => {
+            "厳選された雰囲気テーマをワンクリック切替、独自の設定も保存できます"
+        }
+
+        (ZhCn, PlaceholderNewPreset) => "输入新预设名称...",
+        (EnUs, PlaceholderNewPreset) => "New preset name...",
+        (ZhTw, PlaceholderNewPreset) => "輸入新預設名稱...",
+        (JaJp, PlaceholderNewPreset) => "新規プリセット名...",
+
+        (ZhCn, BtnSavePreset) => "保存当前方案",
+        (EnUs, BtnSavePreset) => "Save Current",
+        (ZhTw, BtnSavePreset) => "儲存目前方案",
+        (JaJp, BtnSavePreset) => "現在を保存",
+
+        (ZhCn, ActionDeletePreset) => "删除预设",
+        (EnUs, ActionDeletePreset) => "Delete Preset",
+        (ZhTw, ActionDeletePreset) => "刪除預設",
+        (JaJp, ActionDeletePreset) => "プリセット削除",
+
+        (ZhCn, DefaultCustomPresetName) => "自定义方案",
+        (EnUs, DefaultCustomPresetName) => "Custom Preset",
+        (ZhTw, DefaultCustomPresetName) => "自訂方案",
+        (JaJp, DefaultCustomPresetName) => "カスタム設定",
+
+        (ZhCn, ToastPresetSaved) => "已保存当前灯效为新预设",
+        (EnUs, ToastPresetSaved) => "Saved current lighting as a new preset",
+        (ZhTw, ToastPresetSaved) => "已儲存目前燈效為新預設",
         (JaJp, ToastPresetSaved) => "現在の設定をプリセット保存しました",
 
-        (ZhCn, ToastAutostartEnabled) => "已开启开机静默自启到托盘",
-        (EnUs, ToastAutostartEnabled) => "Enabled silent startup to tray",
-        (ZhTw, ToastAutostartEnabled) => "已開啟開機靜默自啟至系統列",
-        (JaJp, ToastAutostartEnabled) => "起動時のトレイ最小化を有効にしました",
+        (ZhCn, ToastPresetDeleted) => "已删除自定义预设",
+        (EnUs, ToastPresetDeleted) => "Deleted custom preset",
+        (ZhTw, ToastPresetDeleted) => "已刪除自訂預設",
+        (JaJp, ToastPresetDeleted) => "カスタムプリセットを削除しました",
 
-        (ZhCn, ToastAutostartDisabled) => "已关闭开机自启",
-        (EnUs, ToastAutostartDisabled) => "Disabled launch at startup",
-        (ZhTw, ToastAutostartDisabled) => "已關閉開機自啟",
-        (JaJp, ToastAutostartDisabled) => "スタートアップ起動を無効にしました",
+        (ZhCn, BadgeActive) => "当前使用",
+        (EnUs, BadgeActive) => "Active",
+        (ZhTw, BadgeActive) => "使用中",
+        (JaJp, BadgeActive) => "適用中",
 
-        (ZhCn, ToastReconnecting) => "正在重新握手 AURA 控制器...",
-        (EnUs, ToastReconnecting) => "Re-handshaking AURA controller...",
-        (ZhTw, ToastReconnecting) => "正在重新握手 AURA 控制器...",
-        (JaJp, ToastReconnecting) => "AURA コントローラーへ再接続中...",
+        // Devices & Fans Page
+        (ZhCn, DevicesTitle) => "设备与散热监控",
+        (EnUs, DevicesTitle) => "Devices & Cooling",
+        (ZhTw, DevicesTitle) => "裝置與散熱監控",
+        (JaJp, DevicesTitle) => "デバイス・冷却モニター",
 
-        // ASUS LightingService conflict guard
-        (ZhCn, AsusConflictTitle) => "检测到华硕 LightingService 正在运行",
-        (EnUs, AsusConflictTitle) => "ASUS LightingService conflict detected",
-        (ZhTw, AsusConflictTitle) => "偵測到華碩 LightingService 正在執行",
-        (JaJp, AsusConflictTitle) => "ASUS LightingService の競合を検出",
+        (ZhCn, DevicesSubtitle) => "实时系统遥测读数与动态 ARGB 灯光区域校准",
+        (EnUs, DevicesSubtitle) => "Live hardware telemetry and dynamic ARGB zone calibration",
+        (ZhTw, DevicesSubtitle) => "即時系統遙測讀數與動態 ARGB 燈光區域校準",
+        (JaJp, DevicesSubtitle) => "リアルタイム計測データと動的 ARGB ゾーン校正",
 
-        (ZhCn, AsusConflictDesc) => "华硕灯光服务正在占用 ARGB 控制器，可能造成灯光闪烁或抢占",
-        (EnUs, AsusConflictDesc) => {
-            "ASUS LightingService is competing for the ARGB controller and may cause flicker"
+        (ZhCn, SectionTelemetry) => "实时散热与系统遥测",
+        (EnUs, SectionTelemetry) => "Live Cooling & System Telemetry",
+        (ZhTw, SectionTelemetry) => "即時散熱與系統遙測",
+        (JaJp, SectionTelemetry) => "リアルタイム冷却・システム計測",
+
+        (ZhCn, TelemetryGpuTemp) => "显卡温度",
+        (EnUs, TelemetryGpuTemp) => "GPU Temp",
+        (ZhTw, TelemetryGpuTemp) => "顯示卡溫度",
+        (JaJp, TelemetryGpuTemp) => "GPU 温度",
+
+        (ZhCn, TelemetryGpuFans) => "显卡风扇",
+        (EnUs, TelemetryGpuFans) => "GPU Fans",
+        (ZhTw, TelemetryGpuFans) => "顯示卡風扇",
+        (JaJp, TelemetryGpuFans) => "GPU ファン",
+
+        (ZhCn, TelemetryGpuLoad) => "显卡负载",
+        (EnUs, TelemetryGpuLoad) => "GPU Load",
+        (ZhTw, TelemetryGpuLoad) => "顯示卡負載",
+        (JaJp, TelemetryGpuLoad) => "GPU 使用率",
+
+        (ZhCn, TelemetryGpuPower) => "显卡功耗",
+        (EnUs, TelemetryGpuPower) => "GPU Power",
+        (ZhTw, TelemetryGpuPower) => "顯示卡功耗",
+        (JaJp, TelemetryGpuPower) => "GPU 消費電力",
+
+        (ZhCn, TelemetryVram) => "显存占用",
+        (EnUs, TelemetryVram) => "VRAM",
+        (ZhTw, TelemetryVram) => "視訊記憶體",
+        (JaJp, TelemetryVram) => "VRAM",
+
+        (ZhCn, TelemetryCpu) => "处理器",
+        (EnUs, TelemetryCpu) => "Processor",
+        (ZhTw, TelemetryCpu) => "處理器",
+        (JaJp, TelemetryCpu) => "プロセッサ",
+
+        (ZhCn, TelemetryCpuLoad) => "处理器负载",
+        (EnUs, TelemetryCpuLoad) => "CPU Load",
+        (ZhTw, TelemetryCpuLoad) => "處理器負載",
+        (JaJp, TelemetryCpuLoad) => "CPU 使用率",
+
+        (ZhCn, TelemetryMemory) => "系统内存",
+        (EnUs, TelemetryMemory) => "Memory",
+        (ZhTw, TelemetryMemory) => "系統記憶體",
+        (JaJp, TelemetryMemory) => "メモリ",
+
+        (ZhCn, TelemetryNoGpu) => "未检测到可用显卡遥测适配器",
+        (EnUs, TelemetryNoGpu) => "No GPU telemetry adapter detected on this system",
+        (ZhTw, TelemetryNoGpu) => "未偵測到可用顯示卡遙測介面",
+        (JaJp, TelemetryNoGpu) => "利用可能な GPU 計測アダプターが検出されませんでした",
+
+        (ZhCn, TelemetryPwmNoteTitle) => "关于机箱 PWM 风扇分线测速与零内核驱动原则",
+        (EnUs, TelemetryPwmNoteTitle) => "About PWM Fan Splitters & Zero-Kernel-Driver Policy",
+        (ZhTw, TelemetryPwmNoteTitle) => "關於機殼 PWM 風扇分接測速與零核心驅動原則",
+        (JaJp, TelemetryPwmNoteTitle) => "PWM 分岐ケーブルの仕様とゼロカーネルドライバ方針",
+
+        (ZhCn, TelemetryPwmNoteBody) => {
+            "无源 1 分 3 PWM 分线器仅将主风扇的测速针脚 (Pin 3) 接回主板，其余并联风扇共享同一 PWM 占空比，因此在物理上每个主板接口最多只能回报 1 个分组转速。同时，Aura Studio 坚持零 Ring-0 内核驱动原则（不安装 WinRing0 / AsIO3 等高危驱动），仅通过官方安全的用户态接口（NVML / Win32）采集显卡与系统遥测。"
         }
-        (ZhTw, AsusConflictDesc) => "華碩燈光服務正佔用 ARGB 控制器，可能導致燈光閃爍或搶佔",
-        (JaJp, AsusConflictDesc) => {
-            "ASUS 照明サービスが ARGB 制御を競合しており、ちらつきの原因になります"
+        (EnUs, TelemetryPwmNoteBody) => {
+            "Passive 1-to-3 PWM fan splitters wire Pin 3 (tachometer) from only one lead fan to prevent pulse collision, so grouped fans physically report at most one shared RPM per motherboard header. Aura Studio also enforces a strict zero Ring-0 kernel driver policy (no WinRing0 or AsIO3), reading only safe user-mode NVML and Win32 telemetry."
+        }
+        (ZhTw, TelemetryPwmNoteBody) => {
+            "被動式 1 分 3 PWM 分接線僅將主風扇的測速針腳 (Pin 3) 接回主機板，其餘並聯風扇共享同一 PWM 佔空比，因此在物理上每個主機板介面最多只能回報 1 個分組轉速。同時，Aura Studio 堅持零 Ring-0 核心驅動原則（不安裝 WinRing0 / AsIO3），僅透過官方安全的使用者態介面（NVML / Win32）讀取顯示卡與系統遙測。"
+        }
+        (JaJp, TelemetryPwmNoteBody) => {
+            "パッシブ 1-to-3 PWM 分岐ケーブルは信号干渉を防ぐため親ファン 1 基のみ回転数ピン (Pin 3) を接続するため、物理的にヘッダー単位で 1 つの代表 RPM のみ計測できます。また Aura Studio はゼロ Ring-0 カーネルドライバ方針（WinRing0 / AsIO3 不使用）を徹底し、安全なユーザーモード API（NVML / Win32）のみで監視します。"
         }
 
-        (ZhCn, BtnStopLightingService) => "停止 LightingService",
-        (EnUs, BtnStopLightingService) => "Stop LightingService",
-        (ZhTw, BtnStopLightingService) => "停止 LightingService",
-        (JaJp, BtnStopLightingService) => "LightingService を停止",
+        (ZhCn, SectionController) => "已连接控制器",
+        (EnUs, SectionController) => "Connected Controller",
+        (ZhTw, SectionController) => "已連線控制器",
+        (JaJp, SectionController) => "接続コントローラー",
 
-        (ZhCn, ToastLightingServiceStopped) => "已停止 LightingService，正在重新连接控制器...",
-        (EnUs, ToastLightingServiceStopped) => "Stopped LightingService, reconnecting controller...",
-        (ZhTw, ToastLightingServiceStopped) => "已停止 LightingService，正在重新連線控制器...",
-        (JaJp, ToastLightingServiceStopped) => "LightingService を停止し、再接続しています...",
+        (ZhCn, SectionZones) => "灯光区域与拓扑校准",
+        (EnUs, SectionZones) => "Lighting Zones & Calibration",
+        (ZhTw, SectionZones) => "燈光區域與拓撲校準",
+        (JaJp, SectionZones) => "ライティングゾーン校正",
+
+        (ZhCn, ZoneKindCaseFan) => "机箱风扇",
+        (EnUs, ZoneKindCaseFan) => "Case Fan",
+        (ZhTw, ZoneKindCaseFan) => "機殼風扇",
+        (JaJp, ZoneKindCaseFan) => "ケースファン",
+
+        (ZhCn, ZoneKindLedStrip) => "LED 灯带",
+        (EnUs, ZoneKindLedStrip) => "LED Strip",
+        (ZhTw, ZoneKindLedStrip) => "LED 燈條",
+        (JaJp, ZoneKindLedStrip) => "LED ストリップ",
+
+        (ZhCn, ZoneKindAioPump) => "水冷冷头",
+        (EnUs, ZoneKindAioPump) => "AIO Pump",
+        (ZhTw, ZoneKindAioPump) => "水冷冷頭",
+        (JaJp, ZoneKindAioPump) => "水冷ポンプ",
+
+        (ZhCn, ZoneKindMotherboard) => "主板灯区",
+        (EnUs, ZoneKindMotherboard) => "Motherboard",
+        (ZhTw, ZoneKindMotherboard) => "主機板燈區",
+        (JaJp, ZoneKindMotherboard) => "マザーボード",
+
+        (ZhCn, ZoneKindRam) => "内存灯条",
+        (EnUs, ZoneKindRam) => "Memory / RAM",
+        (ZhTw, ZoneKindRam) => "記憶體燈條",
+        (JaJp, ZoneKindRam) => "メモリ / RAM",
+
+        (ZhCn, ZoneKindCustom) => "自定义区域",
+        (EnUs, ZoneKindCustom) => "Custom Zone",
+        (ZhTw, ZoneKindCustom) => "自訂區域",
+        (JaJp, ZoneKindCustom) => "カスタムゾーン",
+
+        (ZhCn, LabelZoneName) => "区域名称",
+        (EnUs, LabelZoneName) => "Zone Name",
+        (ZhTw, LabelZoneName) => "區域名稱",
+        (JaJp, LabelZoneName) => "ゾーン名",
+
+        (ZhCn, LabelZoneKind) => "设备类型",
+        (EnUs, LabelZoneKind) => "Device Type",
+        (ZhTw, LabelZoneKind) => "裝置類型",
+        (JaJp, LabelZoneKind) => "デバイス種別",
+
+        (ZhCn, LabelLedCount) => "灯珠数量 (实时校准)",
+        (EnUs, LabelLedCount) => "LED Count (Live)",
+        (ZhTw, LabelLedCount) => "燈珠數量 (即時校準)",
+        (JaJp, LabelLedCount) => "LED 数 (即時校正)",
+
+        (ZhCn, LabelDeviceCount) => "预览单元 / 风扇数",
+        (EnUs, LabelDeviceCount) => "Visual Units / Fans",
+        (ZhTw, LabelDeviceCount) => "預覽單元 / 風扇數",
+        (JaJp, LabelDeviceCount) => "プレビュー基数",
+
+        (ZhCn, SwitchZoneEnabled) => "启用该区域输出",
+        (EnUs, SwitchZoneEnabled) => "Enable Zone Output",
+        (ZhTw, SwitchZoneEnabled) => "啟用此區域輸出",
+        (JaJp, SwitchZoneEnabled) => "このゾーンを有効化",
+
+        (ZhCn, BadgeVirtualDemo) => "虚拟演示",
+        (EnUs, BadgeVirtualDemo) => "Virtual Demo",
+        (ZhTw, BadgeVirtualDemo) => "虛擬展示",
+        (JaJp, BadgeVirtualDemo) => "仮想デモ",
+
+        // Settings Page
+        (ZhCn, SettingsTitle) => "应用设置与诊断",
+        (EnUs, SettingsTitle) => "Settings & Diagnostics",
+        (ZhTw, SettingsTitle) => "應用程式設定與診斷",
+        (JaJp, SettingsTitle) => "設定・診断",
+
+        (ZhCn, SettingsSubtitle) => "偏好配置、感知色彩管线以及控制器底层诊断",
+        (EnUs, SettingsSubtitle) => {
+            "Preferences, perceptual rendering pipeline, and controller diagnostics"
+        }
+        (ZhTw, SettingsSubtitle) => "偏好設定、感知色彩管線以及控制器底層診斷",
+        (JaJp, SettingsSubtitle) => "基本設定、知覚色補正パイプライン、コントローラー診断",
+
+        (ZhCn, SettingsGroupGeneral) => "常规偏好",
+        (EnUs, SettingsGroupGeneral) => "General",
+        (ZhTw, SettingsGroupGeneral) => "一般偏好",
+        (JaJp, SettingsGroupGeneral) => "一般",
+
+        (ZhCn, SettingsGroupRendering) => "渲染与性能",
+        (EnUs, SettingsGroupRendering) => "Rendering & Performance",
+        (ZhTw, SettingsGroupRendering) => "渲染與效能",
+        (JaJp, SettingsGroupRendering) => "描画・パフォーマンス",
+
+        (ZhCn, SettingsGroupDiagnostics) => "硬件诊断与冲突防护",
+        (EnUs, SettingsGroupDiagnostics) => "Hardware Diagnostics & Guard",
+        (ZhTw, SettingsGroupDiagnostics) => "硬體診斷與衝突防護",
+        (JaJp, SettingsGroupDiagnostics) => "ハードウェア診断・競合ガード",
+
+        (ZhCn, SettingsGroupAbout) => "关于 Aura Studio",
+        (EnUs, SettingsGroupAbout) => "About Aura Studio",
+        (ZhTw, SettingsGroupAbout) => "關於 Aura Studio",
+        (JaJp, SettingsGroupAbout) => "Aura Studio について",
+
+        (ZhCn, LabelLanguage) => "界面语言",
+        (EnUs, LabelLanguage) => "Language",
+        (ZhTw, LabelLanguage) => "介面語言",
+        (JaJp, LabelLanguage) => "表示言語",
 
         (ZhCn, LabelCloseBehavior) => "点击关闭按钮时",
         (EnUs, LabelCloseBehavior) => "On Window Close",
         (ZhTw, LabelCloseBehavior) => "點擊關閉按鈕時",
-        (JaJp, LabelCloseBehavior) => "閉じるボタンの動作",
+        (JaJp, LabelCloseBehavior) => "ウィンドウを閉じる時",
 
         (ZhCn, CloseHideToTray) => "隐藏到托盘",
         (EnUs, CloseHideToTray) => "Hide to Tray",
@@ -770,24 +1154,192 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, CloseHideToTray) => "トレイに格納",
 
         (ZhCn, CloseQuitApp) => "直接退出",
-        (EnUs, CloseQuitApp) => "Exit App",
+        (EnUs, CloseQuitApp) => "Quit App",
         (ZhTw, CloseQuitApp) => "直接結束",
         (JaJp, CloseQuitApp) => "アプリを終了",
 
-        (ZhCn, ToastCloseHideToTray) => "已设为：关闭窗口时隐藏到右下角托盘继续运行",
+        (ZhCn, SwitchAutostart) => "开机静默启动到系统托盘",
+        (EnUs, SwitchAutostart) => "Launch minimized to tray at startup",
+        (ZhTw, SwitchAutostart) => "開機靜默啟動至系統列",
+        (JaJp, SwitchAutostart) => "起動時にトレイへ最小化常駐",
+
+        (ZhCn, LabelGlobalHotkey) => "全局灯光快捷键",
+        (EnUs, LabelGlobalHotkey) => "Global Lights Shortcut",
+        (ZhTw, LabelGlobalHotkey) => "全域燈光快捷鍵",
+        (JaJp, LabelGlobalHotkey) => "グローバル点灯切替キー",
+
+        (ZhCn, HintGlobalHotkey) => "Ctrl + Alt + L · 在游戏或任意窗口内一键开关灯光",
+        (EnUs, HintGlobalHotkey) => "Ctrl + Alt + L · Toggle all lights from any app or game",
+        (ZhTw, HintGlobalHotkey) => "Ctrl + Alt + L · 在遊戲或任意視窗內一鍵開關燈光",
+        (JaJp, HintGlobalHotkey) => "Ctrl + Alt + L · ゲーム中や他アプリ上からも点灯切替",
+
+        (ZhCn, SwitchGammaCorrection) => "Gamma 2.2 感知色彩校正",
+        (EnUs, SwitchGammaCorrection) => "Perceptual Gamma 2.2 Correction",
+        (ZhTw, SwitchGammaCorrection) => "Gamma 2.2 感知色彩校正",
+        (JaJp, SwitchGammaCorrection) => "ガンマ 2.2 知覚色補正",
+
+        (ZhCn, DescGammaCorrection) => {
+            "仅在硬件输出端应用 WS2812B 伽马映射，消除低亮度泛白，使灯珠发色精准匹配屏幕预览"
+        }
+        (EnUs, DescGammaCorrection) => {
+            "Applied only at HID hardware output to prevent washed-out low brightness and match screen colors"
+        }
+        (ZhTw, DescGammaCorrection) => {
+            "僅在硬體輸出端套用 WS2812B 伽瑪映射，消除低亮度泛白，使燈珠發色精準匹配螢幕預覽"
+        }
+        (JaJp, DescGammaCorrection) => {
+            "HID 出力時のみ WS2812B ガンマ補正を適用し、低輝度時の白飛びを抑えてプレビュー色に近づけます"
+        }
+
+        (ZhCn, SwitchDemoMode) => "虚拟演示模式",
+        (EnUs, SwitchDemoMode) => "Virtual Demo Mode",
+        (ZhTw, SwitchDemoMode) => "虛擬展示模式",
+        (JaJp, SwitchDemoMode) => "バーチャルデモモード",
+
+        (ZhCn, DescDemoMode) => "挂载内置 3 区域虚拟主机，无需连接物理控制器即可体验全部灯效与预设",
+        (EnUs, DescDemoMode) => {
+            "Mount a built-in 3-zone virtual chassis to explore all effects and presets without physical hardware"
+        }
+        (ZhTw, DescDemoMode) => "掛載內建 3 區域虛擬主機，無需連線實體控制器即可體驗全部燈效與預設",
+        (JaJp, DescDemoMode) => {
+            "仮想 3 ゾーン筐体を使い、物理コントローラー無しで全エフェクトとプリセットを試せます"
+        }
+
+        (ZhCn, SmartIdleTitle) => "智能节能预览",
+        (EnUs, SmartIdleTitle) => "Smart Idle Preview",
+        (ZhTw, SmartIdleTitle) => "智慧節能預覽",
+        (JaJp, SmartIdleTitle) => "スマート省電力プレビュー",
+
+        (ZhCn, SmartIdleDesc) => {
+            "折叠预览卡片、切换其他页面或使用静态灯效时自动暂停高频画布重绘，显著降低 GPU 与 CPU 占用"
+        }
+        (EnUs, SmartIdleDesc) => {
+            "Automatically pauses high-frequency canvas redraws when preview is collapsed, on other pages, or in static/off modes to minimize GPU and CPU usage"
+        }
+        (ZhTw, SmartIdleDesc) => {
+            "收合預覽卡片、切換其他頁面或使用靜態燈效時自動暫停高頻畫布重繪，顯著降低 GPU 與 CPU 佔用"
+        }
+        (JaJp, SmartIdleDesc) => {
+            "プレビュー格納時・他ページ表示時・静止/消灯モード時は高頻度キャンバス再描画を自動停止し、GPU と CPU の負荷を大幅に低減します"
+        }
+
+        (_, DiagVendorProduct) => "USB VID : PID",
+
+        (ZhCn, DiagFirmware) => "控制器固件",
+        (EnUs, DiagFirmware) => "Firmware",
+        (ZhTw, DiagFirmware) => "控制器韌體",
+        (JaJp, DiagFirmware) => "ファームウェア",
+
+        (ZhCn, DiagProtocol) => "通信协议",
+        (EnUs, DiagProtocol) => "Protocol",
+        (ZhTw, DiagProtocol) => "通訊協定",
+        (JaJp, DiagProtocol) => "プロトコル",
+
+        (ZhCn, DiagDevicePath) => "HID 设备路径",
+        (EnUs, DiagDevicePath) => "HID Device Path",
+        (ZhTw, DiagDevicePath) => "HID 裝置路徑",
+        (JaJp, DiagDevicePath) => "HID デバイスパス",
+
+        (ZhCn, DiagChannels) => "硬件通道摘要",
+        (EnUs, DiagChannels) => "Hardware Channels",
+        (ZhTw, DiagChannels) => "硬體通道摘要",
+        (JaJp, DiagChannels) => "物理チャンネル構成",
+
+        (ZhCn, BtnReconnect) => "重新握手连接",
+        (EnUs, BtnReconnect) => "Reconnect",
+        (ZhTw, BtnReconnect) => "重新握手連線",
+        (JaJp, BtnReconnect) => "再接続",
+
+        (ZhCn, AsusGuardTitle) => "ASUS LightingService 冲突防护",
+        (EnUs, AsusGuardTitle) => "ASUS LightingService Conflict Guard",
+        (ZhTw, AsusGuardTitle) => "ASUS LightingService 衝突防護",
+        (JaJp, AsusGuardTitle) => "ASUS LightingService 競合ガード",
+
+        (ZhCn, AsusGuardClear) => "状态正常 · 未检测到 LightingService 抢占",
+        (EnUs, AsusGuardClear) => "All clear · No LightingService conflict detected",
+        (ZhTw, AsusGuardClear) => "狀態正常 · 未偵測到 LightingService 搶佔",
+        (JaJp, AsusGuardClear) => "正常 · LightingService の競合は検出されませんでした",
+
+        (ZhCn, AsusGuardConflict) => {
+            "检测到华硕 LightingService 正在运行，可能抢占 USB 控制器并导致灯光闪烁"
+        }
+        (EnUs, AsusGuardConflict) => {
+            "ASUS LightingService is running and may compete for the ARGB controller, causing flicker"
+        }
+        (ZhTw, AsusGuardConflict) => {
+            "偵測到華碩 LightingService 正在執行，可能搶佔 USB 控制器並導致燈光閃爍"
+        }
+        (JaJp, AsusGuardConflict) => {
+            "ASUS LightingService が稼働中のため ARGB 制御が競合し、ちらつきの原因になります"
+        }
+
+        (ZhCn, BtnStopAsus) => "停止 LightingService",
+        (EnUs, BtnStopAsus) => "Stop LightingService",
+        (ZhTw, BtnStopAsus) => "停止 LightingService",
+        (JaJp, BtnStopAsus) => "LightingService を停止",
+
+        (ZhCn, AboutDescription) => {
+            "纯 Rust 构建的轻量级原生 Windows ARGB 灯光工作室 — 极低占用、无内核驱动、支持动态硬件拓扑与安全硬件遥测。"
+        }
+        (EnUs, AboutDescription) => {
+            "Lightweight native Rust ARGB lighting studio for Windows — ultra-low overhead, zero kernel drivers, universal dynamic zone topology, and safe user-mode telemetry."
+        }
+        (ZhTw, AboutDescription) => {
+            "純 Rust 建構的輕量級原生 Windows ARGB 燈光工作室 — 極低佔用、無核心驅動、支援動態硬體拓撲與安全硬體遙測。"
+        }
+        (JaJp, AboutDescription) => {
+            "純 Rust 製の軽量ネイティブ Windows ARGB ライティングスタジオ — 超低負荷・カーネルドライバ不使用・動的ゾーントポロジーと安全なハードウェア計測に対応。"
+        }
+
+        (ZhCn, AboutVersion) => "版本",
+        (EnUs, AboutVersion) => "Version",
+        (ZhTw, AboutVersion) => "版本",
+        (JaJp, AboutVersion) => "バージョン",
+
+        // Common Feedback & Toasts
+        (ZhCn, BtnDismiss) => "知道了",
+        (EnUs, BtnDismiss) => "Dismiss",
+        (ZhTw, BtnDismiss) => "知道了",
+        (JaJp, BtnDismiss) => "閉じる",
+
+        (ZhCn, ToastAutostartEnabled) => "已开启开机静默启动到托盘",
+        (EnUs, ToastAutostartEnabled) => "Enabled silent startup to tray",
+        (ZhTw, ToastAutostartEnabled) => "已開啟開機靜默啟動至系統列",
+        (JaJp, ToastAutostartEnabled) => "起動時のトレイ最小化を有効にしました",
+
+        (ZhCn, ToastAutostartDisabled) => "已关闭开机自启",
+        (EnUs, ToastAutostartDisabled) => "Disabled launch at startup",
+        (ZhTw, ToastAutostartDisabled) => "已關閉開機自啟",
+        (JaJp, ToastAutostartDisabled) => "スタートアップ起動を無効にしました",
+
+        (ZhCn, ToastReconnecting) => "正在重新握手连接控制器...",
+        (EnUs, ToastReconnecting) => "Re-handshaking controller...",
+        (ZhTw, ToastReconnecting) => "正在重新握手連線控制器...",
+        (JaJp, ToastReconnecting) => "コントローラーへ再接続中...",
+
+        (ZhCn, ToastLightingServiceStopped) => "已停止 LightingService，正在重新连接控制器...",
+        (EnUs, ToastLightingServiceStopped) => "Stopped LightingService, reconnecting controller...",
+        (ZhTw, ToastLightingServiceStopped) => "已停止 LightingService，正在重新連線控制器...",
+        (JaJp, ToastLightingServiceStopped) => "LightingService を停止し、再接続しています...",
+
+        (ZhCn, ToastCloseHideToTray) => "已设为：关闭窗口时隐藏到系统托盘继续运行",
         (EnUs, ToastCloseHideToTray) => "Window close will minimize Aura Studio to system tray",
-        (ZhTw, ToastCloseHideToTray) => "已設為：關閉視窗時隱藏至右下角系統列背景執行",
+        (ZhTw, ToastCloseHideToTray) => "已設為：關閉視窗時隱藏至系統列背景執行",
         (JaJp, ToastCloseHideToTray) => "ウィンドウを閉じるとシステムトレイに常駐します",
 
         (ZhCn, ToastCloseQuitApp) => "已设为：关闭窗口时直接退出程序",
-        (EnUs, ToastCloseQuitApp) => "Window close will exit Aura Studio directly",
+        (EnUs, ToastCloseQuitApp) => "Window close will quit Aura Studio directly",
         (ZhTw, ToastCloseQuitApp) => "已設為：關閉視窗時直接結束程式",
         (JaJp, ToastCloseQuitApp) => "ウィンドウを閉じるとアプリを直接終了します",
     }
 }
 
-/// Localized label for an `EffectMode`.
-pub const fn effect_label(lang: ResolvedLang, mode: EffectMode) -> &'static str {
+// ---------------------------------------------------------------------------
+// Effect Modes (All 14 Modes) & Categories
+// ---------------------------------------------------------------------------
+
+/// Localized display name for all 14 `EffectMode` variants.
+pub const fn effect_mode_label(lang: ResolvedLang, mode: EffectMode) -> &'static str {
     use EffectMode::*;
     use ResolvedLang::*;
 
@@ -797,30 +1349,10 @@ pub const fn effect_label(lang: ResolvedLang, mode: EffectMode) -> &'static str 
         (ZhTw, Static) => "純色恆亮",
         (JaJp, Static) => "単色点灯",
 
-        (ZhCn, RainbowWave) => "彩虹流光",
-        (EnUs, RainbowWave) => "Rainbow Wave",
-        (ZhTw, RainbowWave) => "彩虹流光",
-        (JaJp, RainbowWave) => "レインボー",
-
-        (ZhCn, GradientFlow) => "双色流光",
-        (EnUs, GradientFlow) => "Gradient Flow",
-        (ZhTw, GradientFlow) => "雙色流光",
-        (JaJp, GradientFlow) => "2色フロー",
-
         (ZhCn, Breathing) => "呼吸渐变",
         (EnUs, Breathing) => "Breathing",
         (ZhTw, Breathing) => "呼吸漸層",
         (JaJp, Breathing) => "ブリージング",
-
-        (ZhCn, Comet) => "彗星追逐",
-        (EnUs, Comet) => "Comet",
-        (ZhTw, Comet) => "彗星追逐",
-        (JaJp, Comet) => "コメット",
-
-        (ZhCn, Starlight) => "星空闪烁",
-        (EnUs, Starlight) => "Starlight",
-        (ZhTw, Starlight) => "星空閃爍",
-        (JaJp, Starlight) => "スターライト",
 
         (ZhCn, ColorCycle) => "全彩循环",
         (EnUs, ColorCycle) => "Color Cycle",
@@ -828,18 +1360,302 @@ pub const fn effect_label(lang: ResolvedLang, mode: EffectMode) -> &'static str 
         (JaJp, ColorCycle) => "カラーサイクル",
 
         (ZhCn, Off) => "关闭灯光",
-        (EnUs, Off) => "Lights Off",
+        (EnUs, Off) => "Off",
         (ZhTw, Off) => "關閉燈光",
         (JaJp, Off) => "消灯",
+
+        (ZhCn, AuroraSilk) => "极光丝绸",
+        (EnUs, AuroraSilk) => "Aurora Silk",
+        (ZhTw, AuroraSilk) => "極光絲綢",
+        (JaJp, AuroraSilk) => "オーロラシルク",
+
+        (ZhCn, GradientFlow) => "流光渐变",
+        (EnUs, GradientFlow) => "Gradient Flow",
+        (ZhTw, GradientFlow) => "流光漸層",
+        (JaJp, GradientFlow) => "グラデフロー",
+
+        (ZhCn, PlasmaFlow) => "液态等离子",
+        (EnUs, PlasmaFlow) => "Plasma Flow",
+        (ZhTw, PlasmaFlow) => "液態電漿",
+        (JaJp, PlasmaFlow) => "プラズマフロー",
+
+        (ZhCn, Starlight) => "深空星尘",
+        (EnUs, Starlight) => "Starlight",
+        (ZhTw, Starlight) => "深空星塵",
+        (JaJp, Starlight) => "スターライト",
+
+        (ZhCn, RainbowWave) => "彩虹波浪",
+        (EnUs, RainbowWave) => "Rainbow Wave",
+        (ZhTw, RainbowWave) => "彩虹波浪",
+        (JaJp, RainbowWave) => "レインボーウェーブ",
+
+        (ZhCn, NeonPulse) => "霓虹脉冲",
+        (EnUs, NeonPulse) => "Neon Pulse",
+        (ZhTw, NeonPulse) => "霓虹脈衝",
+        (JaJp, NeonPulse) => "ネオンパルス",
+
+        (ZhCn, Comet) => "彗星追逐",
+        (EnUs, Comet) => "Comet",
+        (ZhTw, Comet) => "彗星追逐",
+        (JaJp, Comet) => "コメット",
+
+        (ZhCn, CyberFire) => "赛博余烬",
+        (EnUs, CyberFire) => "Cyber Fire",
+        (ZhTw, CyberFire) => "賽博餘燼",
+        (JaJp, CyberFire) => "サイバーファイア",
+
+        (ZhCn, TemperatureSync) => "温控光谱",
+        (EnUs, TemperatureSync) => "Thermal Sync",
+        (ZhTw, TemperatureSync) => "溫控光譜",
+        (JaJp, TemperatureSync) => "温度シンク",
+
+        (ZhCn, AudioReactive) => "声波律动",
+        (EnUs, AudioReactive) => "Audio Pulse",
+        (ZhTw, AudioReactive) => "聲波律動",
+        (JaJp, AudioReactive) => "オーディオ連動",
     }
 }
 
-/// Localized display name for a built-in preset ID, falling back to `fallback` for
-/// user-created custom presets.
+/// Alias for [`effect_mode_label`] preserving v1 call-site ergonomics.
+pub const fn effect_label(lang: ResolvedLang, mode: EffectMode) -> &'static str {
+    effect_mode_label(lang, mode)
+}
+
+/// Localized display name for an effect mode by string ID (`snake_case`, `kebab-case`,
+/// or `PascalCase`, e.g. `"aurora_silk"`, `"aurora-silk"`, `"AuroraSilk"`).
+pub fn effect_mode_name(lang: ResolvedLang, mode_id: &str) -> &'static str {
+    let mode = if mode_id.eq_ignore_ascii_case("static") {
+        EffectMode::Static
+    } else if mode_id.eq_ignore_ascii_case("breathing") {
+        EffectMode::Breathing
+    } else if mode_id.eq_ignore_ascii_case("color_cycle")
+        || mode_id.eq_ignore_ascii_case("color-cycle")
+        || mode_id.eq_ignore_ascii_case("colorcycle")
+    {
+        EffectMode::ColorCycle
+    } else if mode_id.eq_ignore_ascii_case("off") {
+        EffectMode::Off
+    } else if mode_id.eq_ignore_ascii_case("aurora_silk")
+        || mode_id.eq_ignore_ascii_case("aurora-silk")
+        || mode_id.eq_ignore_ascii_case("aurorasilk")
+    {
+        EffectMode::AuroraSilk
+    } else if mode_id.eq_ignore_ascii_case("gradient_flow")
+        || mode_id.eq_ignore_ascii_case("gradient-flow")
+        || mode_id.eq_ignore_ascii_case("gradientflow")
+    {
+        EffectMode::GradientFlow
+    } else if mode_id.eq_ignore_ascii_case("plasma_flow")
+        || mode_id.eq_ignore_ascii_case("plasma-flow")
+        || mode_id.eq_ignore_ascii_case("plasmaflow")
+    {
+        EffectMode::PlasmaFlow
+    } else if mode_id.eq_ignore_ascii_case("starlight") {
+        EffectMode::Starlight
+    } else if mode_id.eq_ignore_ascii_case("rainbow_wave")
+        || mode_id.eq_ignore_ascii_case("rainbow-wave")
+        || mode_id.eq_ignore_ascii_case("rainbowwave")
+    {
+        EffectMode::RainbowWave
+    } else if mode_id.eq_ignore_ascii_case("neon_pulse")
+        || mode_id.eq_ignore_ascii_case("neon-pulse")
+        || mode_id.eq_ignore_ascii_case("neonpulse")
+    {
+        EffectMode::NeonPulse
+    } else if mode_id.eq_ignore_ascii_case("comet") {
+        EffectMode::Comet
+    } else if mode_id.eq_ignore_ascii_case("cyber_fire")
+        || mode_id.eq_ignore_ascii_case("cyber-fire")
+        || mode_id.eq_ignore_ascii_case("cyberfire")
+    {
+        EffectMode::CyberFire
+    } else if mode_id.eq_ignore_ascii_case("temperature_sync")
+        || mode_id.eq_ignore_ascii_case("temperature-sync")
+        || mode_id.eq_ignore_ascii_case("temperaturesync")
+        || mode_id.eq_ignore_ascii_case("thermal_sync")
+    {
+        EffectMode::TemperatureSync
+    } else if mode_id.eq_ignore_ascii_case("audio_reactive")
+        || mode_id.eq_ignore_ascii_case("audio-reactive")
+        || mode_id.eq_ignore_ascii_case("audioreactive")
+    {
+        EffectMode::AudioReactive
+    } else {
+        EffectMode::Static
+    };
+    effect_mode_label(lang, mode)
+}
+
+/// Localized label for an effect category string (`"all"`, `"essential"`, `"ambient"`,
+/// `"dynamic"`, `"reactive"`).
+pub fn effect_category_label(lang: ResolvedLang, category_id: &str) -> &'static str {
+    let key = if category_id.eq_ignore_ascii_case("essential") {
+        TextKey::CatEssential
+    } else if category_id.eq_ignore_ascii_case("ambient") {
+        TextKey::CatAmbient
+    } else if category_id.eq_ignore_ascii_case("dynamic") {
+        TextKey::CatDynamic
+    } else if category_id.eq_ignore_ascii_case("reactive") {
+        TextKey::CatReactive
+    } else {
+        TextKey::CatAll
+    };
+    tr(lang, key)
+}
+
+// ---------------------------------------------------------------------------
+// Vibe Tags, Built-In Presets (All 12 Curated Presets) & Zone Kinds
+// ---------------------------------------------------------------------------
+
+/// Localized label for a preset gallery vibe tag (`"All"`, `"Cyberpunk"`, `"Nordic"`,
+/// `"Cozy Desk"`, `"Vaporwave"`, `"Stealth"`, `"Nature"`, `"Reactive"`, `"Minimal"`,
+/// `"Custom"` — case- and separator-insensitive).
+pub fn vibe_tag_label(lang: ResolvedLang, tag: &str) -> &'static str {
+    let trimmed = tag.trim();
+    let key = if trimmed.eq_ignore_ascii_case("all") {
+        TextKey::VibeAll
+    } else if trimmed.eq_ignore_ascii_case("cyberpunk") {
+        TextKey::VibeCyberpunk
+    } else if trimmed.eq_ignore_ascii_case("nordic") {
+        TextKey::VibeNordic
+    } else if trimmed.eq_ignore_ascii_case("cozy")
+        || trimmed.eq_ignore_ascii_case("cozy desk")
+        || trimmed.eq_ignore_ascii_case("cozy-desk")
+        || trimmed.eq_ignore_ascii_case("cozy_desk")
+    {
+        TextKey::VibeCozy
+    } else if trimmed.eq_ignore_ascii_case("vaporwave") {
+        TextKey::VibeVaporwave
+    } else if trimmed.eq_ignore_ascii_case("stealth") {
+        TextKey::VibeStealth
+    } else if trimmed.eq_ignore_ascii_case("nature") {
+        TextKey::VibeNature
+    } else if trimmed.eq_ignore_ascii_case("reactive") {
+        TextKey::VibeReactive
+    } else if trimmed.eq_ignore_ascii_case("minimal") {
+        TextKey::VibeMinimal
+    } else {
+        TextKey::VibeCustom
+    };
+    tr(lang, key)
+}
+
+/// Localized label for a `ZoneKind` identifier (`"case_fan"` / `"CaseFan"`, `"led_strip"`,
+/// `"aio_pump"`, `"motherboard"`, `"ram"`, `"custom"`).
+pub fn zone_kind_label(lang: ResolvedLang, kind_id: &str) -> &'static str {
+    let trimmed = kind_id.trim();
+    let key = if trimmed.eq_ignore_ascii_case("case_fan")
+        || trimmed.eq_ignore_ascii_case("case-fan")
+        || trimmed.eq_ignore_ascii_case("casefan")
+        || trimmed.eq_ignore_ascii_case("fan")
+    {
+        TextKey::ZoneKindCaseFan
+    } else if trimmed.eq_ignore_ascii_case("led_strip")
+        || trimmed.eq_ignore_ascii_case("led-strip")
+        || trimmed.eq_ignore_ascii_case("ledstrip")
+        || trimmed.eq_ignore_ascii_case("strip")
+    {
+        TextKey::ZoneKindLedStrip
+    } else if trimmed.eq_ignore_ascii_case("aio_pump")
+        || trimmed.eq_ignore_ascii_case("aio-pump")
+        || trimmed.eq_ignore_ascii_case("aiopump")
+        || trimmed.eq_ignore_ascii_case("aio")
+    {
+        TextKey::ZoneKindAioPump
+    } else if trimmed.eq_ignore_ascii_case("motherboard")
+        || trimmed.eq_ignore_ascii_case("mainboard")
+        || trimmed.eq_ignore_ascii_case("mb")
+    {
+        TextKey::ZoneKindMotherboard
+    } else if trimmed.eq_ignore_ascii_case("ram") || trimmed.eq_ignore_ascii_case("memory") {
+        TextKey::ZoneKindRam
+    } else {
+        TextKey::ZoneKindCustom
+    };
+    tr(lang, key)
+}
+
+/// Localized label for a thermal source identifier (`"gpu"` vs `"cpu_load"` / `"CpuLoad"`).
+pub fn temp_source_label(lang: ResolvedLang, source_id: &str) -> &'static str {
+    if source_id.eq_ignore_ascii_case("cpu")
+        || source_id.eq_ignore_ascii_case("cpu_load")
+        || source_id.eq_ignore_ascii_case("cpu-load")
+        || source_id.eq_ignore_ascii_case("cpuload")
+    {
+        tr(lang, TextKey::TempSourceCpuLoad)
+    } else {
+        tr(lang, TextKey::TempSourceGpu)
+    }
+}
+
+/// Localized display name for all 12 curated v2 built-in preset IDs (plus graceful v1
+/// legacy ID fallback), falling back to `fallback` for user-created custom presets.
 pub fn preset_name<'a>(lang: ResolvedLang, preset_id: &str, fallback: &'a str) -> &'a str {
     use ResolvedLang::*;
 
     match (lang, preset_id) {
+        // 12 Curated Aura Studio v2 Presets
+        (ZhCn, "aurora-borealis") => "极地极光",
+        (EnUs, "aurora-borealis") => "Aurora Borealis",
+        (ZhTw, "aurora-borealis") => "極地極光",
+        (JaJp, "aurora-borealis") => "オーロラ・ボレアリス",
+
+        (ZhCn, "neon-tokyo") => "赛博东京",
+        (EnUs, "neon-tokyo") => "Neon Tokyo",
+        (ZhTw, "neon-tokyo") => "賽博東京",
+        (JaJp, "neon-tokyo") => "ネオン東京",
+
+        (ZhCn, "vaporwave-sunset") => "蒸汽波日落",
+        (EnUs, "vaporwave-sunset") => "Vaporwave Sunset",
+        (ZhTw, "vaporwave-sunset") => "蒸汽波日落",
+        (JaJp, "vaporwave-sunset") => "ヴェイパーサンセット",
+
+        (ZhCn, "nordic-glacier") => "北欧冰川",
+        (EnUs, "nordic-glacier") => "Nordic Glacier",
+        (ZhTw, "nordic-glacier") => "北歐冰川",
+        (JaJp, "nordic-glacier") => "ノルディック氷河",
+
+        (ZhCn, "kyoto-warm-desk") => "暖木书桌",
+        (EnUs, "kyoto-warm-desk") => "Kyoto Warm Desk",
+        (ZhTw, "kyoto-warm-desk") => "暖木書桌",
+        (JaJp, "kyoto-warm-desk") => "京都ウォームデスク",
+
+        (ZhCn, "candlelight-hearth") => "炉火微醺",
+        (EnUs, "candlelight-hearth") => "Candlelight Hearth",
+        (ZhTw, "candlelight-hearth") => "爐火微醺",
+        (JaJp, "candlelight-hearth") => "暖炉キャンドル",
+
+        (ZhCn, "obsidian-stealth") => "黑曜隐匿",
+        (EnUs, "obsidian-stealth") => "Obsidian Stealth",
+        (ZhTw, "obsidian-stealth") => "黑曜隱匿",
+        (JaJp, "obsidian-stealth") => "オブシディアン隠密",
+
+        (ZhCn, "emerald-abyss") => "翡翠深海",
+        (EnUs, "emerald-abyss") => "Emerald Abyss",
+        (ZhTw, "emerald-abyss") => "翡翠深海",
+        (JaJp, "emerald-abyss") => "エメラルド深海",
+
+        (ZhCn, "solar-flare") => "日冕耀斑",
+        (EnUs, "solar-flare") => "Solar Flare",
+        (ZhTw, "solar-flare") => "日冕耀斑",
+        (JaJp, "solar-flare") => "ソーラーフレア",
+
+        (ZhCn, "midnight-starlight") => "午夜星尘",
+        (EnUs, "midnight-starlight") => "Midnight Starlight",
+        (ZhTw, "midnight-starlight") => "午夜星塵",
+        (JaJp, "midnight-starlight") => "ミッドナイト星屑",
+
+        (ZhCn, "thermal-pulse") => "温控光谱",
+        (EnUs, "thermal-pulse") => "Thermal Pulse",
+        (ZhTw, "thermal-pulse") => "溫控光譜",
+        (JaJp, "thermal-pulse") => "サーマルパルス",
+
+        (ZhCn, "pulse-visualizer") => "声波律动",
+        (EnUs, "pulse-visualizer") => "Pulse Visualizer",
+        (ZhTw, "pulse-visualizer") => "聲波律動",
+        (JaJp, "pulse-visualizer") => "パルスビジュアライザ",
+
+        // Legacy v1 preset IDs (graceful compatibility for migrated config.json)
         (ZhCn, "aurora") => "极光流光",
         (EnUs, "aurora") => "Aurora Flow",
         (ZhTw, "aurora") => "極光流光",
@@ -879,94 +1695,7 @@ pub fn preset_name<'a>(lang: ResolvedLang, preset_id: &str, fallback: &'a str) -
     }
 }
 
-/// Localized default display name for motherboard ARGB header index `0..=2`.
-pub const fn default_channel_name(lang: ResolvedLang, idx: usize) -> &'static str {
-    use ResolvedLang::*;
-
-    match (lang, idx) {
-        (ZhCn, 0) => "ARGB 1 (空口)",
-        (EnUs, 0) => "ARGB 1 (Unused)",
-        (ZhTw, 0) => "ARGB 1 (空埠)",
-        (JaJp, 0) => "ARGB 1 (未使用)",
-
-        (ZhCn, 1) => "ARGB 2 (单风扇 ×1)",
-        (EnUs, 1) => "ARGB 2 (Rear Fan ×1)",
-        (ZhTw, 1) => "ARGB 2 (單風扇 ×1)",
-        (JaJp, 1) => "ARGB 2 (単体ファン ×1)",
-
-        (ZhCn, 2) => "ARGB 3 (主风扇组 ×5)",
-        (EnUs, 2) => "ARGB 3 (Case Fans ×5)",
-        (ZhTw, 2) => "ARGB 3 (主風扇組 ×5)",
-        (JaJp, 2) => "ARGB 3 (メインファン ×5)",
-
-        _ => "ARGB",
-    }
-}
-
-/// Returns the localized default name if `stored_name` is empty or matches any
-/// built-in default channel name (e.g. persisted from a previous language in `config.json`),
-/// otherwise preserves the user's custom channel name verbatim.
-pub fn display_channel_name<'a>(lang: ResolvedLang, idx: usize, stored_name: &'a str) -> &'a str {
-    if stored_name.is_empty()
-        || ResolvedLang::ALL
-            .iter()
-            .any(|&l| default_channel_name(l, idx) == stored_name)
-    {
-        default_channel_name(lang, idx)
-    } else {
-        stored_name
-    }
-}
-
-/// Sidebar navigation primary title for motherboard ARGB header index `0..=2`.
-pub const fn channel_nav_title(lang: ResolvedLang, idx: usize) -> &'static str {
-    use ResolvedLang::*;
-
-    match (lang, idx) {
-        (ZhCn, 0) => "ARGB 1 · 空口",
-        (EnUs, 0) => "ARGB 1 · Unused",
-        (ZhTw, 0) => "ARGB 1 · 空埠",
-        (JaJp, 0) => "ARGB 1 · 未使用",
-
-        (ZhCn, 1) => "ARGB 2 · 单风扇 ×1",
-        (EnUs, 1) => "ARGB 2 · Single Fan ×1",
-        (ZhTw, 1) => "ARGB 2 · 單風扇 ×1",
-        (JaJp, 1) => "ARGB 2 · 単体ファン ×1",
-
-        (ZhCn, 2) => "ARGB 3 · 主风扇组 ×5",
-        (EnUs, 2) => "ARGB 3 · Fan Group ×5",
-        (ZhTw, 2) => "ARGB 3 · 主風扇組 ×5",
-        (JaJp, 2) => "ARGB 3 · メイン群 ×5",
-
-        _ => "ARGB",
-    }
-}
-
-/// Sidebar navigation subtitle for motherboard ARGB header index `0..=2`.
-pub const fn channel_nav_subtitle(lang: ResolvedLang, idx: usize) -> &'static str {
-    use ResolvedLang::*;
-
-    match (lang, idx) {
-        (ZhCn, 0) => "主板通道 0 · 预留扩展",
-        (EnUs, 0) => "Header 0 · Reserved",
-        (ZhTw, 0) => "主機板通道 0 · 預留擴充",
-        (JaJp, 0) => "ヘッダー 0 · 拡張予備",
-
-        (ZhCn, 1) => "主板通道 1 · 后置风扇",
-        (EnUs, 1) => "Header 1 · Rear Fan",
-        (ZhTw, 1) => "主機板通道 1 · 後置風扇",
-        (JaJp, 1) => "ヘッダー 1 · リアファン",
-
-        (ZhCn, 2) => "主板通道 2 · 5把并联",
-        (EnUs, 2) => "Header 2 · 5 Parallel",
-        (ZhTw, 2) => "主機板通道 2 · 5顆並聯",
-        (JaJp, 2) => "ヘッダー 2 · 5基並列",
-
-        _ => "",
-    }
-}
-
-/// Localized name for the 12 curated color swatches in `ui::theme::COLOR_SWATCHES` (`0..12`).
+/// Localized name for the 12 curated designer color swatches in `ui::theme::COLOR_SWATCHES`.
 pub const fn swatch_name(lang: ResolvedLang, idx: usize) -> &'static str {
     use ResolvedLang::*;
 
@@ -976,60 +1705,60 @@ pub const fn swatch_name(lang: ResolvedLang, idx: usize) -> &'static str {
         (ZhTw, 0) => "極光青",
         (JaJp, 0) => "オーロラシアン",
 
-        (ZhCn, 1) => "电光蓝",
-        (EnUs, 1) => "Electric Blue",
-        (ZhTw, 1) => "電光藍",
-        (JaJp, 1) => "エレクトリックブルー",
+        (ZhCn, 1) => "北欧冰蓝",
+        (EnUs, 1) => "Nordic Sky",
+        (ZhTw, 1) => "北歐冰藍",
+        (JaJp, 1) => "ノルディックスカイ",
 
-        (ZhCn, 2) => "幻影紫",
-        (EnUs, 2) => "Phantom Violet",
-        (ZhTw, 2) => "幻影紫",
-        (JaJp, 2) => "ファントムバイオレット",
+        (ZhCn, 2) => "电光蓝",
+        (EnUs, 2) => "Electric Blue",
+        (ZhTw, 2) => "電光藍",
+        (JaJp, 2) => "エレクトリックブルー",
 
-        (ZhCn, 3) => "霓虹粉",
-        (EnUs, 3) => "Neon Pink",
-        (ZhTw, 3) => "霓虹粉",
-        (JaJp, 3) => "ネオンピンク",
+        (ZhCn, 3) => "幻影紫",
+        (EnUs, 3) => "Phantom Violet",
+        (ZhTw, 3) => "幻影紫",
+        (JaJp, 3) => "ファントムバイオレット",
 
-        (ZhCn, 4) => "赤焰红",
-        (EnUs, 4) => "Crimson Red",
-        (ZhTw, 4) => "赤焰紅",
-        (JaJp, 4) => "クリムゾンレッド",
+        (ZhCn, 4) => "霓虹粉",
+        (EnUs, 4) => "Neon Pink",
+        (ZhTw, 4) => "霓虹粉",
+        (JaJp, 4) => "ネオンピンク",
 
-        (ZhCn, 5) => "烈日橙",
-        (EnUs, 5) => "Solar Orange",
-        (ZhTw, 5) => "烈日橙",
-        (JaJp, 5) => "ソーラーオレンジ",
+        (ZhCn, 5) => "赤焰玫红",
+        (EnUs, 5) => "Crimson Rose",
+        (ZhTw, 5) => "赤焰玫紅",
+        (JaJp, 5) => "クリムゾンローズ",
 
-        (ZhCn, 6) => "琥珀金",
-        (EnUs, 6) => "Amber Gold",
-        (ZhTw, 6) => "琥珀金",
-        (JaJp, 6) => "アンバーゴールド",
+        (ZhCn, 6) => "烈日余烬",
+        (EnUs, 6) => "Solar Flame",
+        (ZhTw, 6) => "烈日餘燼",
+        (JaJp, 6) => "ソーラーフレイム",
 
-        (ZhCn, 7) => "翡翠绿",
-        (EnUs, 7) => "Emerald Green",
-        (ZhTw, 7) => "翡翠綠",
-        (JaJp, 7) => "エメラルドグリーン",
+        (ZhCn, 7) => "琥珀金",
+        (EnUs, 7) => "Amber Gold",
+        (ZhTw, 7) => "琥珀金",
+        (JaJp, 7) => "アンバーゴールド",
 
-        (ZhCn, 8) => "荧光绿",
-        (EnUs, 8) => "Neon Lime",
-        (ZhTw, 8) => "螢光綠",
-        (JaJp, 8) => "ネオンライム",
+        (ZhCn, 8) => "翡翠绿",
+        (EnUs, 8) => "Emerald Glow",
+        (ZhTw, 8) => "翡翠綠",
+        (JaJp, 8) => "エメラルドグロー",
 
-        (ZhCn, 9) => "冰川白",
-        (EnUs, 9) => "Glacier White",
-        (ZhTw, 9) => "冰川白",
-        (JaJp, 9) => "グレイシャーホワイト",
+        (ZhCn, 9) => "薄荷极光",
+        (EnUs, 9) => "Mint Aurora",
+        (ZhTw, 9) => "薄荷極光",
+        (JaJp, 9) => "ミントオーロラ",
 
-        (ZhCn, 10) => "暖光白",
-        (EnUs, 10) => "Warm White",
-        (ZhTw, 10) => "暖光白",
-        (JaJp, 10) => "ウォームホワイト",
+        (ZhCn, 10) => "冰川白",
+        (EnUs, 10) => "Glacier White",
+        (ZhTw, 10) => "冰川白",
+        (JaJp, 10) => "グレイシャーホワイト",
 
-        (ZhCn, 11) => "深海靛",
-        (EnUs, 11) => "Deep Sky",
-        (ZhTw, 11) => "深海靛",
-        (JaJp, 11) => "ディープスカイ",
+        (ZhCn, 11) => "京都暖白",
+        (EnUs, 11) => "Kyoto Warm",
+        (ZhTw, 11) => "京都暖白",
+        (JaJp, 11) => "京都ウォーム",
 
         _ => "",
     }
@@ -1039,50 +1768,18 @@ pub const fn swatch_name(lang: ResolvedLang, idx: usize) -> &'static str {
 // Dynamic formatting helpers
 // ---------------------------------------------------------------------------
 
-/// Format hardware connected status pill: e.g. `"已直连 · 0B05:1BED"` / `"Direct USB · 0B05:1BED"`.
-pub fn connected_fmt(lang: ResolvedLang, vid_pid: &str) -> String {
+/// Format a tray menu preset entry: e.g. `"预设：极地极光"` / `"Preset: Aurora Borealis"`.
+pub fn tray_preset_fmt(lang: ResolvedLang, preset_id: &str, fallback: &str) -> String {
+    let name = preset_name(lang, preset_id, fallback);
     match lang {
-        ResolvedLang::ZhCn => format!("已直连 · {vid_pid}"),
-        ResolvedLang::EnUs => format!("Direct USB · {vid_pid}"),
-        ResolvedLang::ZhTw => format!("已直連 · {vid_pid}"),
-        ResolvedLang::JaJp => format!("直結接続 · {vid_pid}"),
+        ResolvedLang::ZhCn => format!("预设：{name}"),
+        ResolvedLang::EnUs => format!("Preset: {name}"),
+        ResolvedLang::ZhTw => format!("預設：{name}"),
+        ResolvedLang::JaJp => format!("プリセット：{name}"),
     }
 }
 
-/// Format firmware readout: e.g. `"固件 AULA3-AR36-0104"` / `"FW AULA3-AR36-0104"`.
-pub fn firmware_fmt(lang: ResolvedLang, firmware: &str) -> String {
-    match lang {
-        ResolvedLang::ZhCn => format!("固件 {firmware}"),
-        ResolvedLang::EnUs => format!("FW {firmware}"),
-        ResolvedLang::ZhTw => format!("韌體 {firmware}"),
-        ResolvedLang::JaJp => format!("FW {firmware}"),
-    }
-}
-
-/// Format live preview header summary: e.g. `"6 Fans · Gradient Flow · Hardware Synced"`.
-pub fn fans_status_fmt(
-    lang: ResolvedLang,
-    total_fans: u8,
-    mode_label: &str,
-    connected: bool,
-) -> String {
-    let state = if connected {
-        tr(lang, TextKey::PreviewHardwareSynced)
-    } else {
-        tr(lang, TextKey::PreviewDemoMode)
-    };
-    match lang {
-        ResolvedLang::ZhCn => format!("{total_fans} 把风扇 · {mode_label} · {state}"),
-        ResolvedLang::EnUs => {
-            let unit = if total_fans == 1 { "Fan" } else { "Fans" };
-            format!("{total_fans} {unit} · {mode_label} · {state}")
-        }
-        ResolvedLang::ZhTw => format!("{total_fans} 顆風扇 · {mode_label} · {state}"),
-        ResolvedLang::JaJp => format!("ファン {total_fans} 基 · {mode_label} · {state}"),
-    }
-}
-
-/// Format LED count slider readout: e.g. `"20 颗"` / `"20 LEDs"` / `"20 個"`.
+/// Format LED count readout: e.g. `"20 颗"` / `"20 LEDs"` / `"20 個"`.
 pub fn led_count_fmt(lang: ResolvedLang, count: u16) -> String {
     match lang {
         ResolvedLang::ZhCn => format!("{count} 颗"),
@@ -1098,7 +1795,7 @@ pub fn led_count_fmt(lang: ResolvedLang, count: u16) -> String {
     }
 }
 
-/// Format preview fan count slider readout: e.g. `"5 把"` / `"5 Fans"` / `"5 基"`.
+/// Format visual unit / fan count readout: e.g. `"5 把"` / `"5 Fans"` / `"5 基"`.
 pub fn fan_count_fmt(lang: ResolvedLang, count: u8) -> String {
     match lang {
         ResolvedLang::ZhCn => format!("{count} 把"),
@@ -1114,68 +1811,48 @@ pub fn fan_count_fmt(lang: ResolvedLang, count: u8) -> String {
     }
 }
 
-/// Format active channel editing badge: e.g. `"当前编辑：ARGB 2 (单风扇 ×1)"`.
-pub fn editing_channel_fmt(lang: ResolvedLang, channel_name: &str) -> String {
+/// Format compact active-zone summary for the Live Preview header / collapsed ribbon.
+pub fn zone_summary_fmt(lang: ResolvedLang, active_zones: usize, total_leds: usize) -> String {
     match lang {
-        ResolvedLang::ZhCn => format!("当前编辑：{channel_name}"),
-        ResolvedLang::EnUs => format!("Editing: {channel_name}"),
-        ResolvedLang::ZhTw => format!("目前編輯：{channel_name}"),
-        ResolvedLang::JaJp => format!("編集中：{channel_name}"),
-    }
-}
-
-/// Format left preview bay title (ARGB 2 single/rear fan).
-pub fn bay_title_single_fmt(lang: ResolvedLang, fan_count: u8, enabled: bool) -> String {
-    let suffix = if enabled {
-        ""
-    } else {
-        match lang {
-            ResolvedLang::ZhCn | ResolvedLang::ZhTw => " (停用)",
-            ResolvedLang::EnUs => " (Off)",
-            ResolvedLang::JaJp => " (無効)",
-        }
-    };
-    match lang {
-        ResolvedLang::ZhCn => format!("ARGB 2 · {fan_count} 把风扇{suffix}"),
+        ResolvedLang::ZhCn => format!("{active_zones} 个区域 · {total_leds} 颗灯珠"),
         ResolvedLang::EnUs => {
-            let unit = if fan_count == 1 { "Fan" } else { "Fans" };
-            format!("ARGB 2 · {fan_count} {unit}{suffix}")
+            let z = if active_zones == 1 { "Zone" } else { "Zones" };
+            let l = if total_leds == 1 { "LED" } else { "LEDs" };
+            format!("{active_zones} {z} · {total_leds} {l}")
         }
-        ResolvedLang::ZhTw => format!("ARGB 2 · {fan_count} 顆風扇{suffix}"),
-        ResolvedLang::JaJp => format!("ARGB 2 · ファン {fan_count} 基{suffix}"),
+        ResolvedLang::ZhTw => format!("{active_zones} 個區域 · {total_leds} 顆燈珠"),
+        ResolvedLang::JaJp => format!("{active_zones} ゾーン · {total_leds} LED"),
     }
 }
 
-/// Format right preview bay title (ARGB 3 parallel case fan group).
-pub fn bay_title_group_fmt(lang: ResolvedLang, fan_count: u8, enabled: bool) -> String {
-    let suffix = if enabled {
-        ""
-    } else {
-        match lang {
-            ResolvedLang::ZhCn | ResolvedLang::ZhTw => " (停用)",
-            ResolvedLang::EnUs => " (Off)",
-            ResolvedLang::JaJp => " (無効)",
-        }
+/// Format active zone editing scope label: e.g. `"当前作用域：Rear Fan"`.
+pub fn editing_zone_fmt(lang: ResolvedLang, zone_name: &str) -> String {
+    match lang {
+        ResolvedLang::ZhCn => format!("当前作用域：{zone_name}"),
+        ResolvedLang::EnUs => format!("Scope: {zone_name}"),
+        ResolvedLang::ZhTw => format!("目前作用域：{zone_name}"),
+        ResolvedLang::JaJp => format!("編集中：{zone_name}"),
+    }
+}
+
+/// Format a GPU fan telemetry line: e.g. `"风扇 #1 · 37% · 881 RPM"`.
+pub fn gpu_fan_fmt(
+    lang: ResolvedLang,
+    index: u32,
+    duty_pct: Option<u32>,
+    rpm: Option<u32>,
+) -> String {
+    let prefix = match lang {
+        ResolvedLang::ZhCn => format!("风扇 #{}", index + 1),
+        ResolvedLang::EnUs => format!("Fan #{}", index + 1),
+        ResolvedLang::ZhTw => format!("風扇 #{}", index + 1),
+        ResolvedLang::JaJp => format!("ファン #{}", index + 1),
     };
-    match lang {
-        ResolvedLang::ZhCn => format!("ARGB 3 · {fan_count} 把风扇 (并联同步){suffix}"),
-        ResolvedLang::EnUs => {
-            let unit = if fan_count == 1 { "Fan" } else { "Fans" };
-            format!("ARGB 3 · {fan_count} {unit} (Parallel){suffix}")
-        }
-        ResolvedLang::ZhTw => format!("ARGB 3 · {fan_count} 顆風扇 (並聯同步){suffix}"),
-        ResolvedLang::JaJp => format!("ARGB 3 · ファン {fan_count} 基 (並列同期){suffix}"),
-    }
-}
-
-/// Format a tray menu preset entry: e.g. `"预设：极光流光"` / `"Preset: Aurora Flow"`.
-pub fn tray_preset_fmt(lang: ResolvedLang, preset_id: &str, fallback: &str) -> String {
-    let name = preset_name(lang, preset_id, fallback);
-    match lang {
-        ResolvedLang::ZhCn => format!("预设：{name}"),
-        ResolvedLang::EnUs => format!("Preset: {name}"),
-        ResolvedLang::ZhTw => format!("預設：{name}"),
-        ResolvedLang::JaJp => format!("プリセット：{name}"),
+    match (duty_pct, rpm) {
+        (Some(pct), Some(r)) => format!("{prefix} · {pct}% · {r} RPM"),
+        (Some(pct), None) => format!("{prefix} · {pct}%"),
+        (None, Some(r)) => format!("{prefix} · {r} RPM"),
+        (None, None) => format!("{prefix} · --"),
     }
 }
 
@@ -1205,53 +1882,134 @@ mod tests {
     use crate::engine::config::builtin_presets;
     use crate::ui::theme::COLOR_SWATCHES;
 
+    const V2_PRESET_IDS: &[&str] = &[
+        "aurora-borealis",
+        "neon-tokyo",
+        "vaporwave-sunset",
+        "nordic-glacier",
+        "kyoto-warm-desk",
+        "candlelight-hearth",
+        "obsidian-stealth",
+        "emerald-abyss",
+        "solar-flare",
+        "midnight-starlight",
+        "thermal-pulse",
+        "pulse-visualizer",
+    ];
+
+    const VIBE_TAGS: &[&str] = &[
+        "All",
+        "Cyberpunk",
+        "Nordic",
+        "Cozy Desk",
+        "Vaporwave",
+        "Stealth",
+        "Nature",
+        "Reactive",
+        "Minimal",
+        "Custom",
+    ];
+
+    const ZONE_KINDS: &[&str] = &[
+        "CaseFan",
+        "LedStrip",
+        "AioPump",
+        "Motherboard",
+        "Ram",
+        "Custom",
+    ];
+
     #[test]
-    fn all_text_keys_non_empty_in_all_languages() {
+    fn brand_name_is_proper_title_case_and_no_zero_bloat_tagline() {
         for &lang in ResolvedLang::ALL {
+            assert_eq!(tr(lang, TextKey::BrandName), "Aura Studio");
             for &key in TextKey::ALL {
                 let s = tr(lang, key);
                 assert!(
                     !s.trim().is_empty(),
                     "Empty translation for ({lang:?}, {key:?})"
                 );
+                assert!(
+                    !s.to_ascii_uppercase().contains("ZERO BLOAT"),
+                    "Forbidden ZERO BLOAT copy found in ({lang:?}, {key:?}): {s}"
+                );
+                assert!(
+                    !s.to_ascii_uppercase().contains("GAMEPP")
+                        && !s.contains("游戏加加")
+                        && !s.contains("遊戲加加")
+                        && !s.to_ascii_uppercase().contains("GPP64"),
+                    "Forbidden third-party overlay mention found in ({lang:?}, {key:?}): {s}"
+                );
             }
         }
     }
 
     #[test]
-    fn all_effect_modes_non_empty_in_all_languages() {
+    fn all_14_effect_modes_and_ids_localized_in_all_languages() {
+        let mode_ids = [
+            "static",
+            "breathing",
+            "color_cycle",
+            "off",
+            "aurora_silk",
+            "gradient_flow",
+            "plasma_flow",
+            "starlight",
+            "rainbow_wave",
+            "neon_pulse",
+            "comet",
+            "cyber_fire",
+            "temperature_sync",
+            "audio_reactive",
+        ];
         for &lang in ResolvedLang::ALL {
             for &mode in EffectMode::ALL {
-                let s = effect_label(lang, mode);
+                let s = effect_mode_label(lang, mode);
                 assert!(
                     !s.trim().is_empty(),
                     "Empty effect label for ({lang:?}, {mode:?})"
                 );
+                assert_eq!(s, effect_label(lang, mode));
+                assert_eq!(s, effect_mode_name(lang, mode.id()));
+            }
+            for id in mode_ids {
+                let s = effect_mode_name(lang, id);
+                assert!(
+                    !s.trim().is_empty(),
+                    "Empty effect_mode_name for ({lang:?}, {id})"
+                );
             }
         }
     }
 
     #[test]
-    fn all_builtin_presets_channels_and_swatches_localized() {
+    fn all_12_presets_vibe_tags_zone_kinds_and_swatches_localized() {
         let presets = builtin_presets();
         for &lang in ResolvedLang::ALL {
+            for &id in V2_PRESET_IDS {
+                let name = preset_name(lang, id, "__FALLBACK__");
+                assert_ne!(
+                    name, "__FALLBACK__",
+                    "Missing localized v2 preset name for ({lang:?}, {id})"
+                );
+                assert!(!name.trim().is_empty());
+            }
             for p in &presets {
                 let name = preset_name(lang, &p.id, "__FALLBACK__");
                 assert_ne!(
                     name, "__FALLBACK__",
-                    "Missing localized preset name for ({lang:?}, {})",
+                    "Missing localized builtin preset name for ({lang:?}, {})",
                     p.id
                 );
-                assert!(!name.trim().is_empty());
             }
             assert_eq!(preset_name(lang, "custom-1234", "My Preset"), "My Preset");
 
-            for idx in 0..3 {
-                assert!(!default_channel_name(lang, idx).trim().is_empty());
-                assert!(!channel_nav_title(lang, idx).trim().is_empty());
-                assert!(!channel_nav_subtitle(lang, idx).trim().is_empty());
+            for &tag in VIBE_TAGS {
+                assert!(!vibe_tag_label(lang, tag).trim().is_empty());
             }
-
+            for &kind in ZONE_KINDS {
+                assert!(!zone_kind_label(lang, kind).trim().is_empty());
+            }
             for idx in 0..COLOR_SWATCHES.len() {
                 assert!(
                     !swatch_name(lang, idx).trim().is_empty(),
@@ -1300,33 +2058,20 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_formatters_and_channel_name_resolution() {
+    fn dynamic_formatters_non_empty_in_all_languages() {
         for &lang in ResolvedLang::ALL {
-            assert!(connected_fmt(lang, "0B05:1BED").contains("0B05:1BED"));
-            assert!(firmware_fmt(lang, "AULA3-AR36-0104").contains("AULA3-AR36-0104"));
-            assert!(fans_status_fmt(lang, 6, "Test", true).contains("6"));
-            assert!(fans_status_fmt(lang, 1, "Test", false).contains("1"));
             assert!(led_count_fmt(lang, 20).contains("20"));
             assert!(fan_count_fmt(lang, 5).contains("5"));
-            assert!(editing_channel_fmt(lang, "ARGB 2").contains("ARGB 2"));
-            assert!(bay_title_single_fmt(lang, 1, true).contains("ARGB 2"));
-            assert!(bay_title_single_fmt(lang, 1, false).contains("ARGB 2"));
-            assert!(bay_title_group_fmt(lang, 5, true).contains("ARGB 3"));
-            assert!(bay_title_group_fmt(lang, 5, false).contains("ARGB 3"));
-            assert!(!tray_preset_fmt(lang, "aurora", "Aurora").is_empty());
+            assert!(zone_summary_fmt(lang, 3, 64).contains("64"));
+            assert!(editing_zone_fmt(lang, "Case Fans").contains("Case Fans"));
+            assert!(gpu_fan_fmt(lang, 0, Some(37), Some(881)).contains("881"));
+            assert!(gpu_fan_fmt(lang, 1, Some(40), None).contains("40%"));
+            assert!(!tray_preset_fmt(lang, "aurora-borealis", "Aurora").is_empty());
             assert!(!language_switched_fmt(lang, Language::Auto).is_empty());
             assert!(!language_switched_fmt(lang, Language::JaJp).is_empty());
+            assert!(!effect_category_label(lang, "ambient").is_empty());
+            assert!(!temp_source_label(lang, "gpu").is_empty());
+            assert!(!temp_source_label(lang, "cpu_load").is_empty());
         }
-
-        // Stored Chinese default name adapts to English when switching languages.
-        assert_eq!(
-            display_channel_name(ResolvedLang::EnUs, 2, "ARGB 3 (主风扇组 ×5)"),
-            "ARGB 3 (Case Fans ×5)"
-        );
-        // Custom user channel name is preserved verbatim.
-        assert_eq!(
-            display_channel_name(ResolvedLang::EnUs, 2, "Top Radiator"),
-            "Top Radiator"
-        );
     }
 }

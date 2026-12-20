@@ -10,9 +10,9 @@ fn main() -> impl std::process::Termination {
     platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<aura_studio::App>()),
         platform::AppOptions {
-            title: "Aura Studio — ARGB 控制台".to_owned(),
+            title: "Aura Studio".to_owned(),
             app_id: "com.local.aurastudio".to_owned(),
-            size: (1140, 760),
+            size: (1240, 820),
             ..Default::default()
         },
     )

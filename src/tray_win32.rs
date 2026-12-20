@@ -429,7 +429,8 @@ unsafe extern "system" fn tray_wnd_proc(
         WM_DEVICECHANGE => {
             if wparam.0 == 0x8000 || wparam.0 == 0x0007 {
                 let eng = AuraEngine::global();
-                if !eng.snapshot().connected {
+                let status = eng.status_snapshot();
+                if !status.connected && !eng.config().demo_mode {
                     thread::spawn(move || {
                         thread::sleep(Duration::from_millis(500));
                         eng.request_reconnect();

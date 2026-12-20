@@ -1,17 +1,20 @@
-//! Aura Studio — Pure Rust + NSH native Windows RGB console for ASUS Aura USB motherboards.
+//! Aura Studio v2 — Pure Rust + NSH native Windows ARGB lighting studio.
 
 pub mod engine;
-pub mod hid;
+pub mod hal;
 pub mod i18n;
 pub mod store;
+pub mod telemetry;
 pub mod tray_win32;
 pub mod ui;
 
 use std::time::Duration;
 
-use nsh_core::desktop::QuitMode;
+use nsh_core::desktop::{
+    QuitMode, TitleBarControls, TitleBarOptions, TitleBarStyle, WindowAttributes,
+};
 use nsh_core::element::desktop::{
-    OpenChange, quit, register_global_shortcut, set_quit_mode, window,
+    self, OpenChange, quit, register_global_shortcut, set_quit_mode,
 };
 use nsh_core::prelude::*;
 
@@ -59,6 +62,7 @@ pub fn App() -> impl IntoElement {
             match cmd {
                 TrayCommand::OpenConsole => {
                     store::show_main_window();
+                    AuraEngine::global().set_ui_visible(true);
                     tray_win32::focus_existing_main_window();
                     std::thread::spawn(|| {
                         std::thread::sleep(Duration::from_millis(120));
@@ -73,32 +77,51 @@ pub fn App() -> impl IntoElement {
         }
     });
 
-    // 5. Register global hotkey Ctrl+Alt+L to toggle all case lights from any app/game.
+    // 5. Register global hotkey Ctrl+Alt+L to toggle all case lights from any app or game.
     let _ = register_global_shortcut("ctrl+alt+l", || {
         store::toggle_power();
     });
 
-    // 6. Wake and show the existing console if the user launches the EXE a second time.
+    // 6. Wake and show the existing window if the user launches the EXE a second time.
     spawn(async {
         loop {
             let _ = next_second_instance().await;
             store::show_main_window();
+            AuraEngine::global().set_ui_visible(true);
             tray_win32::focus_existing_main_window();
         }
     });
 
     let main_open = store::state().with(|s| s.main_open);
 
-    window()
+    // Keep background telemetry polling synchronized whenever main window visibility changes.
+    effect(move || {
+        AuraEngine::global().set_ui_visible(main_open.get());
+    });
+
+    // 7. Configure Win11 frameless unified titlebar (preserves native rounded corners, shadow,
+    //    resize edges, Aero Snap / Snap Layouts, and Segoe Fluent caption buttons).
+    let mut tb = TitleBarOptions::default();
+    tb.style = TitleBarStyle::Hidden;
+    tb.height = Some(px(40.0));
+    tb.controls = TitleBarControls::System;
+
+    let mut attrs = WindowAttributes::default();
+    attrs.title_bar = Some(tb);
+    attrs.min_size = Some(Some(size(px(980.0), px(660.0))));
+
+    desktop::window()
         .id("main")
         .title(move || tr(store::lang(), TextKey::WindowTitle).to_string())
-        .default_size(size(px(1140.0), px(760.0)))
+        .default_size(size(px(1240.0), px(820.0)))
+        .attributes(attrs)
         .open(main_open)
         .on_open_change(move |ev: &OpenChange| {
+            AuraEngine::global().set_ui_visible(ev.open);
             main_open.set(ev.open);
             if !ev.open && store::close_behavior_untracked() == CloseBehavior::QuitApp {
                 perform_full_quit();
             }
         })
-        .content(ui::dashboard::console_view)
+        .content(ui::app_shell)
 }
