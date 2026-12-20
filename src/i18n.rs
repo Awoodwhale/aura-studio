@@ -397,7 +397,7 @@ pub enum TextKey {
     BtnApplyGpuOnly,
     BtnSyncAllRig,
 
-    // Devices & Fans Page (Universal Topology + Live Telemetry)
+    // Device Info Page (Universal Topology + Live Telemetry)
     DevicesTitle,
     DevicesSubtitle,
     SectionTelemetry,
@@ -528,6 +528,9 @@ pub enum TextKey {
     ToastAutostartEnabled,
     ToastAutostartDisabled,
     ToastReconnecting,
+    ToastRefreshComplete,
+    ToastRefreshDoneVirtual,
+    ToastRefreshDoneNone,
     ToastLightingServiceStopped,
     ToastCloseHideToTray,
     ToastCloseQuitApp,
@@ -759,6 +762,9 @@ impl TextKey {
         TextKey::ToastAutostartEnabled,
         TextKey::ToastAutostartDisabled,
         TextKey::ToastReconnecting,
+        TextKey::ToastRefreshComplete,
+        TextKey::ToastRefreshDoneVirtual,
+        TextKey::ToastRefreshDoneNone,
         TextKey::ToastLightingServiceStopped,
         TextKey::ToastCloseHideToTray,
         TextKey::ToastCloseQuitApp,
@@ -816,10 +822,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, NavPresets) => "精選預設",
         (JaJp, NavPresets) => "プリセット",
 
-        (ZhCn, NavDevicesFans) => "设备与风扇",
-        (EnUs, NavDevicesFans) => "Devices & Fans",
-        (ZhTw, NavDevicesFans) => "裝置與風扇",
-        (JaJp, NavDevicesFans) => "デバイス・ファン",
+        (ZhCn, NavDevicesFans) => "设备信息",
+        (EnUs, NavDevicesFans) => "Device Info",
+        (ZhTw, NavDevicesFans) => "裝置資訊",
+        (JaJp, NavDevicesFans) => "デバイス情報",
 
         (ZhCn, NavSettings) => "应用设置",
         (EnUs, NavSettings) => "Settings",
@@ -1325,11 +1331,11 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, BtnSyncAllRig) => "同步全機",
         (JaJp, BtnSyncAllRig) => "全同期",
 
-        // Devices & Fans Page
-        (ZhCn, DevicesTitle) => "设备与散热监控",
-        (EnUs, DevicesTitle) => "Devices & Cooling",
-        (ZhTw, DevicesTitle) => "裝置與散熱監控",
-        (JaJp, DevicesTitle) => "デバイス・冷却モニター",
+        // Device Info Page
+        (ZhCn, DevicesTitle) => "设备信息",
+        (EnUs, DevicesTitle) => "Device Info",
+        (ZhTw, DevicesTitle) => "裝置資訊",
+        (JaJp, DevicesTitle) => "デバイス情報",
 
         (ZhCn, DevicesSubtitle) => "实时系统遥测读数与动态 ARGB 灯光区域校准",
         (EnUs, DevicesSubtitle) => "Live hardware telemetry and dynamic ARGB zone calibration",
@@ -1714,6 +1720,21 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, ToastReconnecting) => "Refreshing devices & sensors...",
         (ZhTw, ToastReconnecting) => "正在重新整理裝置與感測器...",
         (JaJp, ToastReconnecting) => "デバイスとセンサーを更新中...",
+
+        (ZhCn, ToastRefreshComplete) => "刷新完成",
+        (EnUs, ToastRefreshComplete) => "Refresh complete",
+        (ZhTw, ToastRefreshComplete) => "重新整理完成",
+        (JaJp, ToastRefreshComplete) => "更新完了",
+
+        (ZhCn, ToastRefreshDoneVirtual) => "刷新完成：虚拟演示模式已就绪",
+        (EnUs, ToastRefreshDoneVirtual) => "Refresh complete: Virtual demo mode ready",
+        (ZhTw, ToastRefreshDoneVirtual) => "重新整理完成：虛擬示範模式已就緒",
+        (JaJp, ToastRefreshDoneVirtual) => "更新完了：仮想デモモードが準備完了",
+
+        (ZhCn, ToastRefreshDoneNone) => "刷新完成：未检测到已连接的灯光控制器",
+        (EnUs, ToastRefreshDoneNone) => "Refresh complete: No connected lighting controllers found",
+        (ZhTw, ToastRefreshDoneNone) => "重新整理完成：未偵測到已連線的燈光控制器",
+        (JaJp, ToastRefreshDoneNone) => "更新完了：接続済みのライティングコントローラが見つかりません",
 
         // Aura Studio v3 — 3D Chassis, Sandbox Preview, Tutorial, Motherboard Fans & Clean Devices
         (ZhCn, Preview3dBadge) => "3D 交互机箱",
@@ -2548,6 +2569,32 @@ pub fn language_switched_fmt(lang: ResolvedLang, selected: Language) -> String {
     }
 }
 
+/// Format toast notification after an asynchronous hardware & sensor refresh completes.
+pub fn refresh_done_fmt(
+    lang: ResolvedLang,
+    connected: usize,
+    total: usize,
+    is_virtual: bool,
+) -> String {
+    if is_virtual {
+        return tr(lang, TextKey::ToastRefreshDoneVirtual).to_string();
+    }
+    if connected == 0 {
+        return tr(lang, TextKey::ToastRefreshDoneNone).to_string();
+    }
+    let total = total.max(connected);
+    let prefix = tr(lang, TextKey::ToastRefreshComplete);
+    match lang {
+        ResolvedLang::ZhCn => format!("{prefix}：{connected}/{total} 台设备已就绪"),
+        ResolvedLang::EnUs => {
+            let unit = if total == 1 { "device" } else { "devices" };
+            format!("{prefix}: {connected}/{total} {unit} ready")
+        }
+        ResolvedLang::ZhTw => format!("{prefix}：{connected}/{total} 台裝置已就緒"),
+        ResolvedLang::JaJp => format!("{prefix}：{connected}/{total} 台のデバイスが準備完了"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -2801,5 +2848,89 @@ mod tests {
             assert!(multi_device_ready_fmt(lang, 2, 2).contains("2/2"));
             assert!(multi_device_ready_fmt(lang, 1, 1).contains("1/1"));
         }
+    }
+
+    #[test]
+    fn device_info_nav_and_title_localized_across_all_languages() {
+        assert_eq!(tr(ResolvedLang::ZhCn, TextKey::NavDevicesFans), "设备信息");
+        assert_eq!(tr(ResolvedLang::ZhTw, TextKey::NavDevicesFans), "裝置資訊");
+        assert_eq!(tr(ResolvedLang::EnUs, TextKey::NavDevicesFans), "Device Info");
+        assert_eq!(tr(ResolvedLang::JaJp, TextKey::NavDevicesFans), "デバイス情報");
+
+        assert_eq!(tr(ResolvedLang::ZhCn, TextKey::DevicesTitle), "设备信息");
+        assert_eq!(tr(ResolvedLang::ZhTw, TextKey::DevicesTitle), "裝置資訊");
+        assert_eq!(tr(ResolvedLang::EnUs, TextKey::DevicesTitle), "Device Info");
+        assert_eq!(tr(ResolvedLang::JaJp, TextKey::DevicesTitle), "デバイス情報");
+    }
+
+    #[test]
+    fn refresh_done_fmt_covers_all_languages_and_states() {
+        for key in [
+            TextKey::ToastRefreshComplete,
+            TextKey::ToastRefreshDoneVirtual,
+            TextKey::ToastRefreshDoneNone,
+        ] {
+            assert!(
+                TextKey::ALL.contains(&key),
+                "Refresh TextKey missing from TextKey::ALL: {key:?}"
+            );
+        }
+
+        for &lang in ResolvedLang::ALL {
+            let prefix = tr(lang, TextKey::ToastRefreshComplete);
+
+            // Connected multiple controllers
+            let multi = refresh_done_fmt(lang, 2, 2, false);
+            assert!(multi.starts_with(prefix), "({lang:?}) multi={multi}");
+            assert!(multi.contains("2/2"), "({lang:?}) multi={multi}");
+
+            // Connected partial controllers
+            let partial = refresh_done_fmt(lang, 1, 2, false);
+            assert!(partial.starts_with(prefix), "({lang:?}) partial={partial}");
+            assert!(partial.contains("1/2"), "({lang:?}) partial={partial}");
+
+            // Connected single controller
+            let single = refresh_done_fmt(lang, 1, 1, false);
+            assert!(single.starts_with(prefix), "({lang:?}) single={single}");
+            assert!(single.contains("1/1"), "({lang:?}) single={single}");
+
+            // Virtual / demo mode (regardless of connected count)
+            let virt = refresh_done_fmt(lang, 2, 2, true);
+            assert_eq!(virt, tr(lang, TextKey::ToastRefreshDoneVirtual));
+            assert_eq!(
+                refresh_done_fmt(lang, 0, 1, true),
+                tr(lang, TextKey::ToastRefreshDoneVirtual)
+            );
+
+            // None connected (non-virtual)
+            let none = refresh_done_fmt(lang, 0, 0, false);
+            assert_eq!(none, tr(lang, TextKey::ToastRefreshDoneNone));
+            assert_eq!(
+                refresh_done_fmt(lang, 0, 2, false),
+                tr(lang, TextKey::ToastRefreshDoneNone)
+            );
+        }
+
+        // Exact English pluralization check
+        assert_eq!(
+            refresh_done_fmt(ResolvedLang::EnUs, 2, 2, false),
+            "Refresh complete: 2/2 devices ready"
+        );
+        assert_eq!(
+            refresh_done_fmt(ResolvedLang::EnUs, 1, 1, false),
+            "Refresh complete: 1/1 device ready"
+        );
+        assert_eq!(
+            refresh_done_fmt(ResolvedLang::ZhCn, 2, 2, false),
+            "刷新完成：2/2 台设备已就绪"
+        );
+        assert_eq!(
+            refresh_done_fmt(ResolvedLang::ZhTw, 2, 2, false),
+            "重新整理完成：2/2 台裝置已就緒"
+        );
+        assert_eq!(
+            refresh_done_fmt(ResolvedLang::JaJp, 2, 2, false),
+            "更新完了：2/2 台のデバイスが準備完了"
+        );
     }
 }

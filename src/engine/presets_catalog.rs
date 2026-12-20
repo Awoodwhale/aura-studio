@@ -512,10 +512,10 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             "深夜ゲームやサイバー風デスクに。高コントラストなシアンとマゼンタが交差します",
         ),
         tuning_tip_i18n: LocalizedText::new(
-            "区域相位差调至 22–28% 可在多组风扇间形成酷炫接力对撞，柔和度越低光束越锐利",
-            "Set Zone Phase to 22–28% for cross-chassis relay beams; lower Smoothness for sharper pulses",
-            "區域相位差調至 22–28% 可在多組風扇間形成酷炫接力對撞，柔和度越低光束越銳利",
-            "ゾーン位相差を 22–28% にすると筐体全体でリレー衝突感が増し、なめらかさを下げると鋭くなります",
+            "出厂区域相位差 0% 让风扇与显卡同步闪烁起落；如需错峰波浪感可手动调至 22–28%，柔和度越低光束越锐利",
+            "Defaults to 0% Zone Phase so fans and GPU flash in lockstep; raise to 22–28% for staggered relays, or lower Smoothness for sharper pulses",
+            "出廠區域相位差 0% 讓風扇與顯示卡同步閃爍起落；如需錯峰波浪感可手動調至 22–28%，柔和度越低光束越銳利",
+            "初期値の位相差 0% でファンと GPU が完全同期発光します。ずらしたい時は 22–28%、鋭くするならなめらかさを下げてください",
         ),
         vibe_tags: &["Cyberpunk"],
         mode: EffectMode::NeonPulse,
@@ -528,7 +528,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 92,
         speed: 55,
         scale: 110,
-        zone_phase: 25,
+        zone_phase: 0,
         smoothness: 55,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -738,7 +738,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 28,
         speed: 18,
         scale: 100,
-        zone_phase: 10,
+        zone_phase: 0,
         smoothness: 95,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -796,10 +796,10 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             "アクション・レースゲーム向け。灼熱のゴールドとオレンジの彗星が駆け抜けます",
         ),
         tuning_tip_i18n: LocalizedText::new(
-            "相位差 30% 可让彗星在不同风扇间错峰追逐；想拉长拖尾可将柔和度提升至 65–75%",
-            "30% Zone Phase staggers comets across zones; raise Smoothness to 65–75% for longer tails",
-            "相位差 30% 可讓彗星在不同風扇間錯峰追逐；想拉長拖尾可將柔和度提升至 65–75%",
-            "位相差 30% でファン間を駆け巡る立体感に。尾を長くしたい時はなめらかさ 65–75% がおすすめ",
+            "出厂 0% 相位差让风扇与显卡同步起落；想拉长拖尾可将柔和度提升至 65–75%，也可按需调高相位差实现错峰追逐",
+            "0% Zone Phase locks GPU and fan comet surges together; raise Smoothness to 65–75% for longer tails or add Zone Phase for staggered chases",
+            "出廠 0% 相位差讓風扇與顯示卡同步起落；想拉長拖尾可將柔和度提升至 65–75%，也可按需調高相位差實現錯峰追逐",
+            "初期値の位相差 0% で GPU とファンの閃光を完全同期。尾を伸ばすならなめらかさ 65–75%、ずらす時は位相差を調整してください",
         ),
         vibe_tags: &["Cyberpunk"],
         mode: EffectMode::Comet,
@@ -812,7 +812,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 90,
         speed: 58,
         scale: 105,
-        zone_phase: 30,
+        zone_phase: 0,
         smoothness: 50,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -854,7 +854,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 68,
         speed: 34,
         scale: 100,
-        zone_phase: 15,
+        zone_phase: 0,
         smoothness: 75,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -933,7 +933,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 90,
         speed: 60,
         scale: 100,
-        zone_phase: 12,
+        zone_phase: 0,
         smoothness: 65,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -1000,10 +1000,10 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             "FPS 対戦や黒赤ゲーミング PC に。鋭い深紅と炎オレンジの彗星が疾走します",
         ),
         tuning_tip_i18n: LocalizedText::new(
-            "将区域相位差保持在 24–30% 让赤焰在前后风扇间高速接力；想更激进可把速度提至 70%",
-            "Keep Zone Phase at 24–30% for aggressive chassis relays; push Speed to 70% for peak intensity",
-            "將區域相位差保持在 24–30% 讓赤焰在前後風扇間高速接力；想更激進可把速度提至 70%",
-            "位相差 24–30% で筐体前後のリレー疾走感が際立ちます。さらに攻めるなら速度 70% へ",
+            "出厂 0% 区域相位差让风扇与显卡同频爆发赤焰；想更激进可把速度提至 70%，或调高相位差实现前后接力",
+            "0% Zone Phase fires crimson comet surges across fans and GPU in lockstep; push Speed to 70% for peak intensity or add Zone Phase for relays",
+            "出廠 0% 區域相位差讓風扇與顯示卡同頻爆發赤焰；想更激進可把速度提至 70%，或調高相位差實現前後接力",
+            "初期値の位相差 0% でファンと GPU が同時に紅蓮発光。さらに攻めるなら速度 70%、リレー感を出したい時は位相差を上げてください",
         ),
         vibe_tags: &["Cyberpunk"],
         mode: EffectMode::Comet,
@@ -1016,7 +1016,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 92,
         speed: 64,
         scale: 112,
-        zone_phase: 26,
+        zone_phase: 0,
         smoothness: 42,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -1100,7 +1100,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 78,
         speed: 46,
         scale: 125,
-        zone_phase: 22,
+        zone_phase: 0,
         smoothness: 48,
         reverse: true,
         temp_source: TempSource::Gpu,
@@ -1137,7 +1137,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 24,
         speed: 14,
         scale: 100,
-        zone_phase: 12,
+        zone_phase: 0,
         smoothness: 92,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -1163,10 +1163,10 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             "クールな e スポーツ・ブルー構成に。鋭い氷青とコバルトのエネルギーパルスが交差",
         ),
         tuning_tip_i18n: LocalizedText::new(
-            "搭配 24% 区域相位差让电弧从前排风扇一路涌向后排；柔和度降至 35% 脉冲更凌厉",
-            "24% Zone Phase sweeps arcs across fan banks; drop Smoothness to 35% for razor-tight beams",
-            "搭配 24% 區域相位差讓電弧從前排風扇一路湧向後排；柔和度降至 35% 脈衝更凌厲",
-            "位相差 24% でファン群を駆け抜ける電撃演出に。なめらかさ 35% でさらに鋭く引き締まります",
+            "出厂 0% 相位差让电弧在风扇与显卡间同频点亮；柔和度降至 35% 脉冲更凌厉，也可调高相位差体验前后扫掠",
+            "0% Zone Phase synchronizes electric pulses across fans and GPU; drop Smoothness to 35% for razor-tight beams or raise Zone Phase to stagger",
+            "出廠 0% 相位差讓電弧在風扇與顯示卡間同頻點亮；柔和度降至 35% 脈衝更凌厲，也可調高相位差體驗前後掃掠",
+            "初期値の位相差 0% でファンと GPU の電撃パルスが完全一致。なめらかさ 35% でさらに鋭く引き締まります",
         ),
         vibe_tags: &["Cyberpunk", "Nordic"],
         mode: EffectMode::NeonPulse,
@@ -1179,7 +1179,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 88,
         speed: 54,
         scale: 115,
-        zone_phase: 24,
+        zone_phase: 0,
         smoothness: 48,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -1349,9 +1349,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         secondary: Rgb::new(0x1E, 0x29, 0x3B),
         tertiary: Rgb::new(0x09, 0x0D, 0x16),
         brightness: 22,
-        speed: 16,
+        speed: 20,
         scale: 100,
-        zone_phase: 10,
+        zone_phase: 0,
         smoothness: 95,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -1365,9 +1365,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             secondary: Rgb::new(0x00, 0xE5, 0xFF),
             tertiary: Rgb::new(0x1E, 0x3A, 0x8A),
             brightness: 88,
-            speed: 28,
+            speed: 20,
             scale: 90,
-            zone_phase: 15,
+            zone_phase: 0,
             smoothness: 84,
             reverse: false,
             temp_source: TempSource::Gpu,
@@ -1507,7 +1507,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 28,
         speed: 16,
         scale: 100,
-        zone_phase: 12,
+        zone_phase: 0,
         smoothness: 92,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -1721,7 +1721,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 92,
         speed: 52,
         scale: 112,
-        zone_phase: 20,
+        zone_phase: 0,
         smoothness: 48,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -1889,7 +1889,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 90,
         speed: 58,
         scale: 100,
-        zone_phase: 10,
+        zone_phase: 0,
         smoothness: 64,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -1926,7 +1926,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 90,
         speed: 48,
         scale: 110,
-        zone_phase: 18,
+        zone_phase: 0,
         smoothness: 52,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -2010,7 +2010,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 88,
         speed: 46,
         scale: 108,
-        zone_phase: 18,
+        zone_phase: 0,
         smoothness: 54,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -2289,7 +2289,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 74,
         speed: 30,
         scale: 102,
-        zone_phase: 12,
+        zone_phase: 0,
         smoothness: 72,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -2762,7 +2762,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 68,
         speed: 30,
         scale: 96,
-        zone_phase: 18,
+        zone_phase: 0,
         smoothness: 68,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -2836,7 +2836,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 90,
         speed: 56,
         scale: 112,
-        zone_phase: 24,
+        zone_phase: 0,
         smoothness: 56,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -2936,10 +2936,10 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             "極寒 SF スタイルの彗星トレイル。氷晶ホワイトと氷青が深いコバルトブルーを駆け抜けます",
         ),
         tuning_tip_i18n: LocalizedText::new(
-            "26% 相位差让冰蓝彗星在多组风扇间首尾相接，调高柔和度可延长冷光尾焰",
-            "26% Zone Phase relays ice comets across fan banks; increase Smoothness for longer trails",
-            "26% 相位差讓冰藍彗星在多組風扇間首尾相接，調高柔和度可延長冷光尾焰",
-            "位相差 26% でファン間を繋ぐ光の軌道に。なめらかさを上げると氷の残光が伸びます",
+            "出厂 0% 相位差让风扇与显卡同步触发冰蓝彗星，调高柔和度可延长冷光尾焰，也可按需调高相位差错峰接力",
+            "0% Zone Phase synchronizes ice comet bursts across fans and GPU; raise Smoothness for longer trails or add Zone Phase for staggered relays",
+            "出廠 0% 相位差讓風扇與顯示卡同步觸發冰藍彗星，調高柔和度可延長冷光尾焰，也可按需調高相位差錯峰接力",
+            "初期値の位相差 0% でファンと GPU の氷彗星が完全同期。なめらかさを上げると氷の残光が伸びます",
         ),
         vibe_tags: &["Cyberpunk", "Nordic"],
         mode: EffectMode::Comet,
@@ -2952,7 +2952,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 86,
         speed: 52,
         scale: 104,
-        zone_phase: 26,
+        zone_phase: 0,
         smoothness: 58,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -2989,7 +2989,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 58,
         speed: 20,
         scale: 95,
-        zone_phase: 12,
+        zone_phase: 0,
         smoothness: 90,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3094,10 +3094,10 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             "名作 iCUE Visor 着想。レーザー深紅の走査光が漆黒の筐体をシャープに駆け巡ります",
         ),
         tuning_tip_i18n: LocalizedText::new(
-            "保持低柔和度 45–55% 呈现利落扫描光头，28% 区域相位差形成全机巡航轨迹",
-            "Keep Smoothness at 45–55% for a razor-sharp visor head; 28% Zone Phase sweeps case-wide",
-            "保持低柔和度 45–55% 呈現俐落掃描光頭，28% 區域相位差形成全機巡航軌跡",
-            "なめらかさ 45–55% で鋭い走査ヘッドを維持し、位相差 28% で筐体全体を巡回させます",
+            "保持低柔和度 45–55% 呈现利落扫描光头，0% 相位差让风扇与显卡同步闪耀，也可按需调高相位差形成接力巡航",
+            "Keep Smoothness at 45–55% for a crisp visor head; 0% Zone Phase locks GPU and fans in unison (raise Zone Phase for staggered patrols)",
+            "保持低柔和度 45–55% 呈現俐落掃描光頭，0% 相位差讓風扇與顯示卡同步閃耀，也可按需調高相位差形成接力巡航",
+            "なめらかさ 45–55% で鋭い走査ヘッドを維持。位相差 0% で GPU とファンが同時発光します",
         ),
         vibe_tags: &["Cyberpunk", "Stealth"],
         mode: EffectMode::Comet,
@@ -3110,7 +3110,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 88,
         speed: 56,
         scale: 108,
-        zone_phase: 28,
+        zone_phase: 0,
         smoothness: 52,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3136,10 +3136,10 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             "グリーン系ゲーミング構成に。鮮やかなエメラルドとティールの鼓動が力強く響きます",
         ),
         tuning_tip_i18n: LocalizedText::new(
-            "速度 45–55% 与 24% 相位差带来充满活力的能量波，夜间可降至 65% 亮度",
-            "45–55% Speed with 24% Zone Phase gives energetic pulses; dim to 65% for late sessions",
-            "速度 45–55% 與 24% 相位差帶來充滿活力的能量波，夜間可降至 65% 亮度",
-            "速度 45–55%・位相差 24% で躍動感あるエネルギー波に。深夜は輝度 65% が快適です",
+            "速度 45–55% 与 0% 同步相位差让风扇与显卡同频跃动，夜间可降至 65% 亮度",
+            "45–55% Speed with 0% lockstep Zone Phase keeps fans and GPU pulsing together; dim to 65% for late sessions",
+            "速度 45–55% 與 0% 同步相位差讓風扇與顯示卡同頻躍動，夜間可降至 65% 亮度",
+            "速度 45–55%・位相差 0% でファンと GPU が揃って躍動。深夜は輝度 65% が快適です",
         ),
         vibe_tags: &["Cyberpunk", "Nature"],
         mode: EffectMode::NeonPulse,
@@ -3152,7 +3152,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 86,
         speed: 48,
         scale: 105,
-        zone_phase: 24,
+        zone_phase: 0,
         smoothness: 60,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3194,7 +3194,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 68,
         speed: 22,
         scale: 96,
-        zone_phase: 14,
+        zone_phase: 0,
         smoothness: 90,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3482,7 +3482,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 82,
         speed: 26,
         scale: 100,
-        zone_phase: 10,
+        zone_phase: 0,
         smoothness: 88,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3608,7 +3608,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 84,
         speed: 44,
         scale: 104,
-        zone_phase: 18,
+        zone_phase: 0,
         smoothness: 64,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3650,7 +3650,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 68,
         speed: 22,
         scale: 96,
-        zone_phase: 10,
+        zone_phase: 0,
         smoothness: 90,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3734,7 +3734,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 90,
         speed: 60,
         scale: 100,
-        zone_phase: 12,
+        zone_phase: 0,
         smoothness: 64,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3835,9 +3835,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         secondary: Rgb::new(0x06, 0xB6, 0xD4),
         tertiary: Rgb::new(0x0A, 0x26, 0x2E),
         brightness: 76,
-        speed: 28,
+        speed: 36,
         scale: 90,
-        zone_phase: 18,
+        zone_phase: 0,
         smoothness: 84,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3851,9 +3851,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             secondary: Rgb::new(0xEC, 0x48, 0x99),
             tertiary: Rgb::new(0x1E, 0x09, 0x36),
             brightness: 88,
-            speed: 44,
+            speed: 36,
             scale: 104,
-            zone_phase: 16,
+            zone_phase: 0,
             smoothness: 68,
             reverse: false,
             temp_source: TempSource::Gpu,
@@ -3894,7 +3894,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         brightness: 72,
         speed: 24,
         scale: 88,
-        zone_phase: 18,
+        zone_phase: 0,
         smoothness: 88,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3908,9 +3908,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             secondary: Rgb::new(0xFF, 0xB3, 0xC6),
             tertiary: Rgb::new(0x3D, 0x0E, 0x1E),
             brightness: 80,
-            speed: 22,
+            speed: 24,
             scale: 96,
-            zone_phase: 12,
+            zone_phase: 0,
             smoothness: 90,
             reverse: false,
             temp_source: TempSource::Gpu,
@@ -3949,9 +3949,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         secondary: Rgb::new(0x0F, 0x29, 0x33),
         tertiary: Rgb::new(0x06, 0x0B, 0x12),
         brightness: 24,
-        speed: 18,
+        speed: 22,
         scale: 100,
-        zone_phase: 10,
+        zone_phase: 0,
         smoothness: 94,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -3965,9 +3965,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             secondary: Rgb::new(0x22, 0xC5, 0x5E),
             tertiary: Rgb::new(0x06, 0x24, 0x0B),
             brightness: 86,
-            speed: 26,
+            speed: 22,
             scale: 92,
-            zone_phase: 14,
+            zone_phase: 0,
             smoothness: 84,
             reverse: false,
             temp_source: TempSource::Gpu,
@@ -4006,9 +4006,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         secondary: Rgb::new(0xF4, 0x3F, 0x5E),
         tertiary: Rgb::new(0x3B, 0x07, 0x1C),
         brightness: 78,
-        speed: 34,
+        speed: 40,
         scale: 96,
-        zone_phase: 20,
+        zone_phase: 0,
         smoothness: 78,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -4022,9 +4022,9 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             secondary: Rgb::new(0x3B, 0x82, 0xF6),
             tertiary: Rgb::new(0x09, 0x13, 0x30),
             brightness: 90,
-            speed: 48,
+            speed: 40,
             scale: 106,
-            zone_phase: 16,
+            zone_phase: 0,
             smoothness: 62,
             reverse: false,
             temp_source: TempSource::Gpu,
@@ -4063,7 +4063,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         secondary: Rgb::new(0xCB, 0xD5, 0xE1),
         tertiary: Rgb::new(0x47, 0x55, 0x69),
         brightness: 48,
-        speed: 20,
+        speed: 22,
         scale: 100,
         zone_phase: 0,
         smoothness: 92,
@@ -4081,7 +4081,7 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
             brightness: 76,
             speed: 22,
             scale: 96,
-            zone_phase: 10,
+            zone_phase: 0,
             smoothness: 90,
             reverse: false,
             temp_source: TempSource::Gpu,
@@ -4233,22 +4233,22 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
             "eスポーツ没入リレー",
         ),
         badge_i18n: LocalizedText::new(
-            "高对比 · 相位接力",
-            "High Contrast · Relay",
-            "高對比 · 相位接力",
-            "高コントラスト · リレー",
+            "高对比 · 全机同步脉冲",
+            "High Contrast · Lockstep Pulse",
+            "高對比 · 全機同步脈衝",
+            "高コントラスト · 同期パルス",
         ),
         why_it_works_i18n: LocalizedText::new(
-            "80–90% 亮度的高对比青粉/赤焰双色脉冲可穿透深色熏黑钢化玻璃；关键在于把「区域相位差」设为 25%，让多组风扇与灯带之间产生由前到后的流动接力波浪感。",
-            "80–90% high-contrast cyan/magenta or crimson pulses punch cleanly through tinted tempered glass. Setting Zone Phase to 25% staggers each fan group so energy sweeps across the chassis like a relay wave.",
-            "80–90% 亮度的高對比青粉/赤焰雙色脈衝可穿透深色燻黑強化玻璃；關鍵在於把「區域相位差」設為 25%，讓多組風扇與燈條之間產生由前到後的流動接力波浪感。",
-            "輝度 80–90% の高コントラストなシアン×マゼンタがスモークガラス越しに鮮烈に映えます。ゾーン位相差を 25% にすることで各ファン群が連動する波紋リレーを生み出します。",
+            "80–90% 亮度的高对比青粉/赤焰双色脉冲可穿透深色熏黑钢化玻璃；默认将「区域相位差」设为 0%，让所有风扇与显卡同一时间点亮、同频收尾，展示观感更整齐震撼（也可按需调高相位差体验错峰接力）。",
+            "80–90% high-contrast cyan/magenta pulses punch cleanly through tinted tempered glass. Defaulting Zone Phase to 0% fires every fan and GPU bar in crisp visual lockstep (raise Zone Phase anytime if you prefer staggered relay waves).",
+            "80–90% 亮度的高對比青粉/赤焰雙色脈衝可穿透深色燻黑強化玻璃；預設將「區域相位差」設為 0%，讓所有風扇與顯示卡同一時間點亮、同頻收尾，展示觀感更整齊震撼（也可按需調高相位差體驗錯峰接力）。",
+            "輝度 80–90% の高コントラストなシアン×マゼンタがスモークガラス越しに鮮烈に映えます。ゾーン位相差 0% で全ファンと GPU が同時に点灯・減衰し、圧巻の統一感を生み出します。",
         ),
         recommended_params_summary_i18n: LocalizedText::new(
-            "霓虹脉冲 · 亮度 80–90%（一键 88%）· 相位差 25% · 柔和度 55%",
-            "Neon Pulse · Brightness 80–90% (88%) · Zone Phase 25% · Smoothness 55%",
-            "霓虹脈衝 · 亮度 80–90%（一鍵 88%）· 相位差 25% · 柔和度 55%",
-            "ネオンパルス · 輝度 80–90%（適用値 88%）· 位相差 25% · なめらかさ 55%",
+            "霓虹脉冲 · 亮度 80–90%（一键 88%）· 相位差 0% 同步 · 柔和度 55%",
+            "Neon Pulse · Brightness 80–90% (88%) · Zone Phase 0% Sync · Smoothness 55%",
+            "霓虹脈衝 · 亮度 80–90%（一鍵 88%）· 相位差 0% 同步 · 柔和度 55%",
+            "ネオンパルス · 輝度 80–90%（適用値 88%）· 位相差 0% 同期 · なめらかさ 55%",
         ),
         preview_colors: [
             Rgb::new(0x00, 0xF0, 0xFF),
@@ -4259,7 +4259,7 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         brightness: 88,
         speed: 55,
         scale: 110,
-        zone_phase: 25,
+        zone_phase: 0,
         smoothness: 55,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -4306,7 +4306,7 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         brightness: 24,
         speed: 14,
         scale: 100,
-        zone_phase: 12,
+        zone_phase: 0,
         smoothness: 92,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -4447,7 +4447,7 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         brightness: 88,
         speed: 60,
         scale: 100,
-        zone_phase: 12,
+        zone_phase: 0,
         smoothness: 65,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -4492,9 +4492,9 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         ],
         mode: EffectMode::Breathing,
         brightness: 22,
-        speed: 16,
+        speed: 20,
         scale: 100,
-        zone_phase: 10,
+        zone_phase: 0,
         smoothness: 95,
         reverse: false,
         temp_source: TempSource::Gpu,
@@ -4507,9 +4507,9 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
             secondary: Rgb::new(0x00, 0xE5, 0xFF),
             tertiary: Rgb::new(0x1E, 0x3A, 0x8A),
             brightness: 88,
-            speed: 28,
+            speed: 20,
             scale: 90,
-            zone_phase: 15,
+            zone_phase: 0,
             smoothness: 84,
             reverse: false,
             temp_source: TempSource::Gpu,
@@ -5378,7 +5378,7 @@ mod tests {
 
         let esports = find_setup_recipe("esports-relay").unwrap();
         assert!((80..=90).contains(&esports.brightness));
-        assert_eq!(esports.zone_phase, 25);
+        assert_eq!(esports.zone_phase, 0);
         assert!(esports.gpu_effect_override.is_none());
 
         let cinema = find_setup_recipe("cinema-zero-glare").unwrap();
@@ -5459,5 +5459,102 @@ mod tests {
             }
         }
         assert!(find_parameter_tip("non-existent-tip").is_none());
+    }
+
+    #[test]
+    fn all_pulsing_presets_and_recipes_default_to_zero_zone_phase() {
+        fn is_pulsing(mode: EffectMode) -> bool {
+            matches!(
+                mode,
+                EffectMode::Breathing
+                    | EffectMode::NeonPulse
+                    | EffectMode::Comet
+                    | EffectMode::Starlight
+                    | EffectMode::AudioReactive
+            )
+        }
+
+        let mut pulsing_preset_count = 0usize;
+        for meta in PRESET_CATALOG {
+            let main_pulsing = is_pulsing(meta.mode);
+            let gpu_pulsing = meta
+                .gpu_effect_override
+                .map(|g| is_pulsing(g.mode))
+                .unwrap_or(false);
+
+            if main_pulsing {
+                pulsing_preset_count += 1;
+                assert_eq!(
+                    meta.zone_phase, 0,
+                    "Pulsing preset '{}' ({:?}) must default to zone_phase == 0, found {}",
+                    meta.id, meta.mode, meta.zone_phase
+                );
+            }
+            if let Some(gpu) = meta.gpu_effect_override {
+                if gpu_pulsing {
+                    assert_eq!(
+                        gpu.zone_phase, 0,
+                        "Pulsing gpu_effect on preset '{}' ({:?}) must default to zone_phase == 0, found {}",
+                        meta.id, gpu.mode, gpu.zone_phase
+                    );
+                }
+                if main_pulsing || gpu_pulsing {
+                    assert_eq!(
+                        meta.zone_phase, 0,
+                        "Dual-zone pulsing preset '{}' fan zone_phase must be 0, found {}",
+                        meta.id, meta.zone_phase
+                    );
+                    assert_eq!(
+                        gpu.zone_phase, 0,
+                        "Dual-zone pulsing preset '{}' GPU zone_phase must be 0, found {}",
+                        meta.id, gpu.zone_phase
+                    );
+                    assert_eq!(
+                        meta.speed, gpu.speed,
+                        "Dual-zone pulsing preset '{}' must match fan speed ({}) and GPU speed ({})",
+                        meta.id, meta.speed, gpu.speed
+                    );
+                }
+            }
+        }
+        assert!(
+            pulsing_preset_count >= 30,
+            "Expected at least 30 pulsing built-in presets, found {pulsing_preset_count}"
+        );
+
+        for recipe in SETUP_RECIPES {
+            let main_pulsing = is_pulsing(recipe.mode);
+            let gpu_pulsing = recipe
+                .gpu_effect_override
+                .map(|g| is_pulsing(g.mode))
+                .unwrap_or(false);
+
+            if main_pulsing {
+                assert_eq!(
+                    recipe.zone_phase, 0,
+                    "Pulsing recipe '{}' ({:?}) must default to zone_phase == 0, found {}",
+                    recipe.id, recipe.mode, recipe.zone_phase
+                );
+            }
+            if let Some(gpu) = recipe.gpu_effect_override {
+                if main_pulsing || gpu_pulsing {
+                    assert_eq!(
+                        recipe.zone_phase, 0,
+                        "Dual-zone pulsing recipe '{}' fan zone_phase must be 0",
+                        recipe.id
+                    );
+                    assert_eq!(
+                        gpu.zone_phase, 0,
+                        "Dual-zone pulsing recipe '{}' GPU zone_phase must be 0",
+                        recipe.id
+                    );
+                    assert_eq!(
+                        recipe.speed, gpu.speed,
+                        "Dual-zone pulsing recipe '{}' must match fan speed ({}) and GPU speed ({})",
+                        recipe.id, recipe.speed, gpu.speed
+                    );
+                }
+            }
+        }
     }
 }

@@ -261,12 +261,12 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
             let floor = cfg.tertiary.scale(bright * 0.18);
             let zone_salt = (ctx.zone_index as f32) * 13.37;
             let exponent = 2.0 + (1.0 - smoothness) * 2.5;
+            let zp = zone_phase * TAU;
             if n == 1 {
                 // Single-LED GPU lightbar: dual gentle starlight glints over a twilight floor
-                // so the GPU shimmers continuously in tempo with multi-LED twinkling fans.
-                let zp = zone_phase * TAU;
+                // aligned cleanly to the zero-phase crest so the GPU shimmers in tempo with fans.
                 let s1 = 0.5 + 0.5 * (phase * 0.85 * scale.sqrt() * dir + zp).sin();
-                let s2 = 0.5 + 0.5 * (phase * 1.32 * scale.sqrt() * dir + 2.1 + zp).sin();
+                let s2 = 0.5 + 0.5 * (phase * 1.32 * scale.sqrt() * dir + zp).sin();
                 let glint = (s1.powf(1.6 + (1.0 - smoothness) * 1.4) * 0.65
                     + s2.powf(2.0 + (1.0 - smoothness) * 1.4) * 0.55)
                     .clamp(0.0, 1.0);
@@ -279,7 +279,7 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
                     let seed = (idx_f * 1.618_034 + 0.37).fract() * TAU;
                     let freq = (0.65 + ((i * 7 + ctx.zone_index * 5 + 3) % 11) as f32 * 0.11)
                         * scale.sqrt();
-                    let s = (phase * freq * dir + seed).sin();
+                    let s = (phase * freq * dir + seed + zp).sin();
                     let glint = if s > 0.30 {
                         ((s - 0.30) / 0.70).clamp(0.0, 1.0).powf(exponent)
                     } else {
@@ -305,34 +305,53 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
         }
 
         EffectMode::NeonPulse => {
-            // Dual counter-traveling Gaussian-eased energy beams colliding additively
-            // over a subtle tertiary ambient floor (0.14).
-            let pos_a = (phase * 0.65 * dir + zone_phase).rem_euclid(1.0);
-            let pos_b = (-phase * 0.58 * dir + 0.5 - zone_phase * 0.5).rem_euclid(1.0);
+            // Shared synchronized rhythmic pulse envelope across GPU (n == 1) and multi-LED fans
+            // (n > 1): cycle 0..1 = primary neon surge, cycle 1..2 = secondary neon surge,
+            // fast smooth attack (0..0.22) -> crisp peak at 0.22 -> smooth decay (0.22..1.0).
+            let pulse_cycle = (phase * 0.65 * dir + zone_phase).rem_euclid(2.0);
+            let use_secondary = pulse_cycle >= 1.0;
+            let local = if cfg.reverse {
+                1.0 - pulse_cycle.fract()
+            } else {
+                pulse_cycle.fract()
+            };
+            let attack_end = 0.22;
+            let raw_env = if local < attack_end {
+                smoothstep(0.0, attack_end, local)
+            } else {
+                let decay_t = (1.0 - (local - attack_end) / (1.0 - attack_end)).clamp(0.0, 1.0);
+                decay_t.powf(1.35 + (1.0 - smoothness) * 1.65)
+            };
+            let pulse_env = 0.06 + 0.94 * raw_env;
+
+            let active_color = if use_secondary {
+                cfg.secondary
+            } else {
+                cfg.primary
+            };
+            let accent_color = if use_secondary {
+                cfg.primary
+            } else {
+                cfg.secondary
+            };
 
             if n == 1 {
-                // Single-LED GPU lightbar: widen the optical diffuser envelope so the GPU
-                // smoothly swells cyan <-> magenta in exact tempo (`0.65` / `-0.58`) with the
-                // fans instead of sitting dark between narrow stroboscopic spikes.
-                let sigma_1d = 0.22 + smoothness * 0.16;
-                let inv_sigma = 1.0 / sigma_1d;
-                let u = 0.5;
-                let da_raw = (u - pos_a).abs();
-                let da = da_raw.min(1.0 - da_raw);
-                let db_raw = (u - pos_b).abs();
-                let db = db_raw.min(1.0 - db_raw);
-
-                let ea = (-(da * inv_sigma) * (da * inv_sigma)).exp();
-                let eb = (-(db * inv_sigma) * (db * inv_sigma)).exp();
-                let ambient = cfg.tertiary.scale(bright * 0.28);
-                let ca = cfg.primary.scale(bright * ea);
-                let cb = cfg.secondary.scale(bright * eb);
+                // Single-LED GPU lightbar: rises from the shared ambient floor to peak in the
+                // active pulse color using the exact same `pulse_env` as multi-LED fans.
+                let ambient = cfg.tertiary.scale(bright * 0.16);
+                let pulse = active_color.scale(bright * pulse_env);
                 out[0] = [
-                    ambient.r.saturating_add(ca.r).saturating_add(cb.r),
-                    ambient.g.saturating_add(ca.g).saturating_add(cb.g),
-                    ambient.b.saturating_add(ca.b).saturating_add(cb.b),
+                    ambient.r.saturating_add(pulse.r),
+                    ambient.g.saturating_add(pulse.g),
+                    ambient.b.saturating_add(pulse.b),
                 ];
             } else {
+                // Multi-LED fans: counter-traveling twin neon energy beams sweeping around the
+                // ring, modulated directly by the exact same `pulse_env` over the shared ambient
+                // floor so fans keep spatial ring motion while igniting/peaking/fading in lockstep
+                // with the GPU.
+                let pos_a = (phase * 0.65 * dir + zone_phase).rem_euclid(1.0);
+                let pos_b = (-phase * 0.58 * dir + 0.5 - zone_phase * 0.5).rem_euclid(1.0);
                 let sigma = 0.055 + smoothness * 0.145;
                 let inv_sigma = 1.0 / sigma;
                 let ambient = cfg.tertiary.scale(bright * 0.14);
@@ -347,8 +366,9 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
                     let ea = (-(da * inv_sigma) * (da * inv_sigma)).exp();
                     let eb = (-(db * inv_sigma) * (db * inv_sigma)).exp();
 
-                    let ca = cfg.primary.scale(bright * ea);
-                    let cb = cfg.secondary.scale(bright * eb);
+                    let (active_beam, accent_beam) = if use_secondary { (eb, ea) } else { (ea, eb) };
+                    let ca = active_color.scale(bright * pulse_env * (0.28 + 0.72 * active_beam));
+                    let cb = accent_color.scale(bright * pulse_env * (0.45 * accent_beam));
                     *px = [
                         ambient.r.saturating_add(ca.r).saturating_add(cb.r),
                         ambient.g.saturating_add(ca.g).saturating_add(cb.g),
@@ -360,17 +380,22 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
 
         EffectMode::Comet => {
             if n == 1 {
-                // Single-LED GPU lightbar: lock to the exact comet orbit frequency (`t * 0.72`)
-                // with a continuous smooth rise + trailing decay (zero discontinuous flash snap).
+                // Single-LED GPU lightbar: lock peak surge cleanly to `lap == 0.0` (matching LED 0
+                // head arrival on multi-LED fans) with C1-continuous trailing decay and pre-arrival
+                // smooth rise (zero discontinuous flash snap).
                 let lap = (t * 0.72).rem_euclid(1.0);
-                let u = if cfg.reverse { 1.0 - lap } else { lap };
-                let rise_end = 0.18;
-                let surge = if u < rise_end {
-                    smoothstep(0.0, rise_end, u)
+                let u = if cfg.reverse {
+                    (1.0 - lap).rem_euclid(1.0)
                 } else {
-                    let decay = ((1.0 - (u - rise_end) / (1.0 - rise_end)).clamp(0.0, 1.0))
-                        .powf(1.4 + (1.0 - smoothness) * 1.6);
-                    decay
+                    lap
+                };
+                let rise_len = 0.18;
+                let decay_end = 1.0 - rise_len;
+                let surge = if u <= decay_end {
+                    let decay_t = (1.0 - u / decay_end).clamp(0.0, 1.0);
+                    smoothstep(0.0, 1.0, decay_t).powf(0.85 + (1.0 - smoothness) * 1.15)
+                } else {
+                    smoothstep(decay_end, 1.0, u)
                 };
                 let ambient = cfg.tertiary.scale(bright * 0.22);
                 let head_mix = lerp_rgb(cfg.secondary, cfg.primary, surge);
@@ -904,6 +929,255 @@ mod tests {
             (rev_loud[0] as u32 + rev_loud[1] as u32 + rev_loud[2] as u32) > 180,
             "1-LED reversed AudioReactive unexpectedly stayed dark: {rev_loud:?}"
         );
+    }
+
+    #[test]
+    fn flashing_effects_sync_gpu_and_fans_in_lockstep_at_zero_phase() {
+        fn frame_luma(frame: &[[u8; 3]]) -> f64 {
+            let sum: f64 = frame
+                .iter()
+                .map(|px| 0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64)
+                .sum();
+            sum / frame.len() as f64
+        }
+
+        fn pearson_corr(xs: &[f64], ys: &[f64]) -> f64 {
+            assert_eq!(xs.len(), ys.len());
+            let n = xs.len() as f64;
+            let mean_x = xs.iter().sum::<f64>() / n;
+            let mean_y = ys.iter().sum::<f64>() / n;
+            let mut cov = 0.0;
+            let mut var_x = 0.0;
+            let mut var_y = 0.0;
+            for (&x, &y) in xs.iter().zip(ys.iter()) {
+                let dx = x - mean_x;
+                let dy = y - mean_y;
+                cov += dx * dy;
+                var_x += dx * dx;
+                var_y += dy * dy;
+            }
+            cov / (var_x.sqrt() * var_y.sqrt())
+        }
+
+        let steps = 120usize;
+        let dt = 6.0 / steps as f64; // 0.05s per frame over t = 0.0..6.0s
+
+        for mode in [EffectMode::Breathing, EffectMode::NeonPulse] {
+            let cfg = EffectConfig {
+                mode,
+                primary: Rgb::new(0, 240, 255),
+                secondary: Rgb::new(255, 42, 133),
+                tertiary: Rgb::new(27, 11, 46),
+                brightness: 92,
+                speed: 55,
+                scale: 110,
+                zone_phase: 0,
+                smoothness: 55,
+                reverse: false,
+                ..EffectConfig::default()
+            };
+
+            let mut fan0_curve = Vec::with_capacity(steps);
+            let mut fan1_curve = Vec::with_capacity(steps);
+            let mut gpu_curve = Vec::with_capacity(steps);
+
+            for step in 0..steps {
+                let t = step as f64 * dt;
+                let fan0 = render_effect(
+                    &cfg,
+                    20,
+                    &RenderContext {
+                        time_s: t,
+                        zone_index: 0,
+                        ..Default::default()
+                    },
+                );
+                let fan1 = render_effect(
+                    &cfg,
+                    20,
+                    &RenderContext {
+                        time_s: t,
+                        zone_index: 1,
+                        ..Default::default()
+                    },
+                );
+                let gpu = render_effect(
+                    &cfg,
+                    1,
+                    &RenderContext {
+                        time_s: t,
+                        zone_index: 2,
+                        ..Default::default()
+                    },
+                );
+                assert_eq!(
+                    fan0, fan1,
+                    "{mode:?}: fan zones 0 and 1 diverged at zone_phase=0 (t={t:.2}s)"
+                );
+                fan0_curve.push(frame_luma(&fan0));
+                fan1_curve.push(frame_luma(&fan1));
+                gpu_curve.push(frame_luma(&gpu));
+            }
+
+            // High normalized brightness correlation across the full 6s trace
+            let corr = pearson_corr(&fan0_curve, &gpu_curve);
+            assert!(
+                corr >= 0.92,
+                "{mode:?}: expected GPU/fan brightness correlation >= 0.92, got {corr:.4}"
+            );
+            assert!((pearson_corr(&fan0_curve, &fan1_curve) - 1.0).abs() < 1e-9);
+
+            // First-cycle peak and trough timestamps must match within 1 frame (<= 0.05s)
+            // Also verify every local peak/trough across the 6s window aligns within 1 frame.
+            let first_cycle_len = 36usize; // covers > 1 full beat at speed=55
+            let fan_peak_idx = (0..first_cycle_len)
+                .max_by(|&a, &b| fan0_curve[a].total_cmp(&fan0_curve[b]))
+                .unwrap();
+            let gpu_peak_idx = (0..first_cycle_len)
+                .max_by(|&a, &b| gpu_curve[a].total_cmp(&gpu_curve[b]))
+                .unwrap();
+            let peak_delta_s = (fan_peak_idx as f64 - gpu_peak_idx as f64).abs() * dt;
+            assert!(
+                peak_delta_s <= 0.05 + 1e-9,
+                "{mode:?}: peak brightness mismatch fan={:.2}s vs gpu={:.2}s (delta={peak_delta_s:.3}s)",
+                fan_peak_idx as f64 * dt,
+                gpu_peak_idx as f64 * dt
+            );
+
+            let fan_trough_idx = (0..first_cycle_len)
+                .min_by(|&a, &b| fan0_curve[a].total_cmp(&fan0_curve[b]))
+                .unwrap();
+            let gpu_trough_idx = (0..first_cycle_len)
+                .min_by(|&a, &b| gpu_curve[a].total_cmp(&gpu_curve[b]))
+                .unwrap();
+            let trough_delta_s = (fan_trough_idx as f64 - gpu_trough_idx as f64).abs() * dt;
+            assert!(
+                trough_delta_s <= 0.05 + 1e-9,
+                "{mode:?}: dark-trough mismatch fan={:.2}s vs gpu={:.2}s (delta={trough_delta_s:.3}s)",
+                fan_trough_idx as f64 * dt,
+                gpu_trough_idx as f64 * dt
+            );
+
+            // Verify global peak and global trough across all 120 samples also align within 1 frame
+            // (for modes with distinct primary/secondary peaks, check every GPU local extremum has
+            // a matching fan local extremum within <= 1 frame).
+            let gpu_min = gpu_curve.iter().copied().fold(f64::INFINITY, f64::min);
+            let gpu_max = gpu_curve.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let span = gpu_max - gpu_min;
+            for i in 1..(steps - 1) {
+                if gpu_curve[i] >= gpu_curve[i - 1]
+                    && gpu_curve[i] >= gpu_curve[i + 1]
+                    && gpu_curve[i] > gpu_min + span * 0.5
+                {
+                    let win_lo = i.saturating_sub(2);
+                    let win_hi = (i + 2).min(steps - 1);
+                    let fan_local_peak = (win_lo..=win_hi)
+                        .max_by(|&a, &b| fan0_curve[a].total_cmp(&fan0_curve[b]))
+                        .unwrap();
+                    let delta = (fan_local_peak as f64 - i as f64).abs() * dt;
+                    assert!(
+                        delta <= 0.05 + 1e-9,
+                        "{mode:?}: local peak at t={:.2}s misaligned with fan peak at t={:.2}s",
+                        i as f64 * dt,
+                        fan_local_peak as f64 * dt
+                    );
+                }
+                if gpu_curve[i] <= gpu_curve[i - 1]
+                    && gpu_curve[i] <= gpu_curve[i + 1]
+                    && gpu_curve[i] < gpu_min + span * 0.25
+                {
+                    let win_lo = i.saturating_sub(2);
+                    let win_hi = (i + 2).min(steps - 1);
+                    let fan_local_trough = (win_lo..=win_hi)
+                        .min_by(|&a, &b| fan0_curve[a].total_cmp(&fan0_curve[b]))
+                        .unwrap();
+                    let delta = (fan_local_trough as f64 - i as f64).abs() * dt;
+                    assert!(
+                        delta <= 0.05 + 1e-9,
+                        "{mode:?}: local trough at t={:.2}s misaligned with fan trough at t={:.2}s",
+                        i as f64 * dt,
+                        fan_local_trough as f64 * dt
+                    );
+                }
+            }
+        }
+
+        // Comet peak on n == 1 GPU aligns cleanly to lap == 0.0 (matching LED 0 arrival on n == 20 fans)
+        let comet_cfg = EffectConfig {
+            mode: EffectMode::Comet,
+            primary: Rgb::new(255, 195, 0),
+            secondary: Rgb::new(255, 77, 0),
+            tertiary: Rgb::new(42, 8, 0),
+            brightness: 95,
+            speed: 58,
+            scale: 100,
+            zone_phase: 0,
+            smoothness: 50,
+            reverse: false,
+            ..EffectConfig::default()
+        };
+        let comet_fan_0 = render_effect(
+            &comet_cfg,
+            20,
+            &RenderContext {
+                time_s: 0.0,
+                zone_index: 0,
+                ..Default::default()
+            },
+        );
+        let comet_gpu_0 = render_effect(
+            &comet_cfg,
+            1,
+            &RenderContext {
+                time_s: 0.0,
+                zone_index: 2,
+                ..Default::default()
+            },
+        );
+        // At t = 0.0 (lap == 0.0), both fan LED 0 and 1-LED GPU must be at full peak surge!
+        assert!(frame_luma(&comet_fan_0[..1]) > 180.0);
+        assert!(frame_luma(&comet_gpu_0) > 180.0);
+
+        // Verify all factory NeonPulse and Breathing presets from PRESET_CATALOG stay in lockstep
+        for meta in crate::engine::presets_catalog::PRESET_CATALOG {
+            if !matches!(meta.mode, EffectMode::Breathing | EffectMode::NeonPulse) {
+                continue;
+            }
+            let cfg = meta.effect_config();
+            assert_eq!(cfg.zone_phase, 0, "preset {} must have zone_phase=0", meta.id);
+            let mut fan_curve = Vec::with_capacity(steps);
+            let mut gpu_curve = Vec::with_capacity(steps);
+            for step in 0..steps {
+                let t = step as f64 * dt;
+                let fan = render_effect(
+                    &cfg,
+                    20,
+                    &RenderContext {
+                        time_s: t,
+                        zone_index: 0,
+                        ..Default::default()
+                    },
+                );
+                let gpu = render_effect(
+                    &cfg,
+                    1,
+                    &RenderContext {
+                        time_s: t,
+                        zone_index: 2,
+                        ..Default::default()
+                    },
+                );
+                fan_curve.push(frame_luma(&fan));
+                gpu_curve.push(frame_luma(&gpu));
+            }
+            let corr = pearson_corr(&fan_curve, &gpu_curve);
+            assert!(
+                corr >= 0.92,
+                "Factory preset '{}' ({:?}) GPU/fan brightness correlation dropped to {corr:.4}",
+                meta.id,
+                meta.mode
+            );
+        }
     }
 
     #[test]

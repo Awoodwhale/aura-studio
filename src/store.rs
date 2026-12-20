@@ -3,6 +3,9 @@
 //! Splits low-frequency controller/telemetry snapshots from high-frequency 30 FPS LED frames
 //! so collapsed previews, non-Studio pages, and static/off effects cause zero idle GPU redraws.
 
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
 use nsh_core::prelude::*;
 
 use crate::engine::asus_guard::{self, AsusConflictStatus};
@@ -12,7 +15,7 @@ use crate::engine::config::{
     EffectConfig, EffectMode, Preset, ZoneConfig,
 };
 use crate::engine::effects::{RenderContext, render_effect};
-use crate::engine::{AuraEngine, DeviceStatusSnapshot, LiveFrameSnapshot};
+use crate::engine::{AuraEngine, ControllerStatus, DeviceStatusSnapshot, LiveFrameSnapshot};
 use crate::i18n::{self, Language, ResolvedLang, TextKey, tr};
 use crate::telemetry::{TelemetryService, TelemetrySnapshot};
 
@@ -70,6 +73,8 @@ pub struct AppStore {
     pub draft_anim_time: Signal<f32>,
     /// Inline collapsible tuning tutorial state inside Color/Motion cards.
     pub show_tuning_tutorial: Signal<bool>,
+    /// True while an asynchronous hardware & telemetry refresh is running in the background.
+    pub is_refreshing: Signal<bool>,
 }
 
 fn default_target_for_config(cfg: &AppConfig) -> EditTarget {
@@ -150,6 +155,7 @@ impl Default for AppStore {
             draft_config: signal(None),
             draft_anim_time: signal(0.0_f32),
             show_tuning_tutorial: signal(false),
+            is_refreshing: signal(false),
         }
     }
 }
@@ -1152,16 +1158,195 @@ pub fn delete_preset(id: &str) {
     });
 }
 
-pub fn reconnect_hardware() {
-    let cur_lang = state()
-        .with(|s| s.config.get_untracked().language)
-        .resolve();
-    refresh_asus_conflict();
-    AuraEngine::global().request_reconnect();
-    state().with(|s| {
+const MIN_REFRESH_SPIN_DURATION: Duration = Duration::from_millis(450);
+const MAX_REFRESH_WAIT_DURATION: Duration = Duration::from_millis(2000);
+const REFRESH_BG_POLL_STEP: Duration = Duration::from_millis(25);
+const REFRESH_UI_POLL_STEP: Duration = Duration::from_millis(30);
+
+struct RefreshCompletion {
+    status: DeviceStatusSnapshot,
+    telemetry: TelemetrySnapshot,
+    engine_cfg: AppConfig,
+    base_frame: LiveFrameSnapshot,
+    asus_conflict: AsusConflictStatus,
+}
+
+fn refresh_summary_counts(status: &DeviceStatusSnapshot, demo_mode: bool) -> (usize, usize, bool) {
+    if demo_mode {
+        let total = status.controllers.len().max(1);
+        let connected = status.controllers.iter().filter(|c| c.connected).count();
+        return (connected, total, true);
+    }
+    let physical: Vec<&ControllerStatus> = status
+        .controllers
+        .iter()
+        .filter(|c| !c.is_virtual)
+        .collect();
+    if !physical.is_empty() {
+        let total = physical.len();
+        let connected = physical.iter().filter(|c| c.connected).count();
+        (connected, total, false)
+    } else if !status.is_virtual {
+        (usize::from(status.connected), 1, false)
+    } else {
+        // Demo mode is off and hardware discovery fell back to an offline virtual placeholder.
+        (0, 0, false)
+    }
+}
+
+fn apply_refresh_completion(completed: Option<RefreshCompletion>) {
+    batch(|| {
+        state().with(|s| {
+            if let Some(res) = completed {
+                let cur_cfg = s.config.get_untracked();
+                let demo_mode = res.engine_cfg.demo_mode;
+                let cur_lang = cur_cfg.language.resolve();
+
+                if s.status.get_untracked() != res.status {
+                    s.status.set(res.status.clone());
+                }
+                if s.telemetry.get_untracked() != res.telemetry {
+                    s.telemetry.set(res.telemetry.clone());
+                }
+                if s.asus_conflict.get_untracked() != res.asus_conflict {
+                    s.asus_conflict.set(res.asus_conflict);
+                }
+
+                let active_cfg = if cur_cfg.zones != res.engine_cfg.zones {
+                    let cur_target = s.target.get_untracked();
+                    if let EditTarget::Zone(ref z_id) = cur_target {
+                        if !res.engine_cfg.zones.iter().any(|z| &z.id == z_id) {
+                            s.target.set(default_target_for_config(&res.engine_cfg));
+                        }
+                    }
+                    s.config.set(res.engine_cfg.clone());
+                    res.engine_cfg
+                } else {
+                    cur_cfg
+                };
+
+                let frame_cfg = s.draft_config.get_untracked().unwrap_or(active_cfg);
+                let mut clock_base = res.base_frame;
+                if s.draft_config.get_untracked().is_some() {
+                    clock_base.anim_time = s
+                        .draft_anim_time
+                        .get_untracked()
+                        .max(clock_base.anim_time);
+                }
+                let rendered = render_sync_frame(&frame_cfg, &clock_base, &res.telemetry);
+                s.frame.set(rendered);
+
+                let (connected, total, is_virtual) =
+                    refresh_summary_counts(&res.status, demo_mode);
+                s.is_refreshing.set(false);
+                s.toast_msg.set(Some(i18n::refresh_done_fmt(
+                    cur_lang, connected, total, is_virtual,
+                )));
+            } else {
+                s.is_refreshing.set(false);
+            }
+        });
+    });
+}
+
+/// Reactive indicator of whether a hardware & telemetry refresh is currently in progress.
+pub fn is_refreshing() -> bool {
+    state().with(|s| s.is_refreshing.get())
+}
+
+/// Asynchronously re-probes lighting controllers, refreshes cooling telemetry, and checks ASUS
+/// LightingService conflicts off the UI thread, then delivers all signal updates and the
+/// localized completion toast back on the NSH UI main thread.
+pub fn refresh_devices() {
+    let started_refresh = state().with(|s| {
+        if s.is_refreshing.get_untracked() {
+            return false;
+        }
+        let cur_lang = s.config.get_untracked().language.resolve();
+        s.is_refreshing.set(true);
         s.toast_msg
             .set(Some(tr(cur_lang, TextKey::ToastReconnecting).to_string()));
+        true
     });
+    if !started_refresh {
+        return;
+    }
+
+    let (tx, rx) = mpsc::channel::<RefreshCompletion>();
+    let spawn_res = std::thread::Builder::new()
+        .name("aura-refresh".to_string())
+        .spawn(move || {
+            let started = Instant::now();
+            let engine = AuraEngine::global();
+            let telemetry_svc = TelemetryService::global();
+
+            let seq_before = engine.frame_snapshot().frame_seq;
+            telemetry_svc.refresh_now();
+            engine.request_reconnect();
+
+            // Run subprocess-based ASUS service conflict check off the UI thread in parallel
+            // with controller discovery and sensor polling.
+            let asus_conflict = asus_guard::check_asus_conflict();
+
+            // Enforce the minimum ~450ms visual spin floor on this background thread (never on UI).
+            let remaining_floor = MIN_REFRESH_SPIN_DURATION.saturating_sub(started.elapsed());
+            if !remaining_floor.is_zero() {
+                std::thread::sleep(remaining_floor);
+            }
+
+            // Ensure the engine's reconnect pass has finished before reading snapshots:
+            // - In Static/Off modes, `frame_seq != seq_before` confirms the reconnect pass ran.
+            // - In animated modes, waiting for one post-floor tick guarantees we aren't mid-probe.
+            let wait_target_seq = if engine.config().needs_animation() {
+                engine.frame_snapshot().frame_seq
+            } else {
+                seq_before
+            };
+            while engine.frame_snapshot().frame_seq == wait_target_seq
+                && started.elapsed() < MAX_REFRESH_WAIT_DURATION
+            {
+                std::thread::sleep(REFRESH_BG_POLL_STEP);
+            }
+
+            let completion = RefreshCompletion {
+                status: engine.status_snapshot(),
+                telemetry: telemetry_svc.snapshot(),
+                engine_cfg: engine.config(),
+                base_frame: engine.frame_snapshot(),
+                asus_conflict,
+            };
+            let _ = tx.send(completion);
+        });
+
+    if let Err(err) = spawn_res {
+        log::warn!("Failed to spawn background hardware refresh thread: {err}");
+        state().with(|s| {
+            s.is_refreshing.set(false);
+        });
+        return;
+    }
+
+    // Deliver the result on the NSH UI main thread under a detached owner so page switches or
+    // minimizing to tray cannot cancel the task and leave `is_refreshing` stuck at `true`.
+    Owner::detached().run(move || {
+        spawn(async move {
+            timer(MIN_REFRESH_SPIN_DURATION).await;
+            let completed = loop {
+                match rx.try_recv() {
+                    Ok(res) => break Some(res),
+                    Err(mpsc::TryRecvError::Empty) => {
+                        timer(REFRESH_UI_POLL_STEP).await;
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => break None,
+                }
+            };
+            apply_refresh_completion(completed);
+        });
+    });
+}
+
+pub fn reconnect_hardware() {
+    refresh_devices();
 }
 
 /// Polled at 1 Hz while the main window is open. Updates low-frequency controller status,
@@ -1567,5 +1752,79 @@ mod tests {
             seeded.last_gpu_preset_id.as_deref(),
             Some("gpu-geforce-emerald")
         );
+    }
+
+    #[test]
+    fn refresh_summary_counts_distinguishes_physical_virtual_and_offline() {
+        // 1. Virtual demo mode enabled
+        let demo_snap = DeviceStatusSnapshot {
+            connected: true,
+            is_virtual: true,
+            controllers: vec![
+                ControllerStatus {
+                    display_name: "Virtual Studio PC".to_string(),
+                    connected: true,
+                    is_virtual: true,
+                    ..Default::default()
+                },
+                ControllerStatus {
+                    display_name: "Virtual GPU".to_string(),
+                    connected: true,
+                    is_virtual: true,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(refresh_summary_counts(&demo_snap, true), (2, 2, true));
+
+        // 2. Demo mode off with zero physical hardware (fallback virtual placeholder)
+        let offline_fallback = DeviceStatusSnapshot {
+            connected: false,
+            is_virtual: true,
+            controllers: vec![ControllerStatus {
+                display_name: "Virtual Studio PC".to_string(),
+                connected: false,
+                is_virtual: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            refresh_summary_counts(&offline_fallback, false),
+            (0, 0, false)
+        );
+
+        // 3. Two physical controllers, both connected
+        let two_connected = DeviceStatusSnapshot {
+            connected: true,
+            is_virtual: false,
+            controllers: vec![
+                ControllerStatus {
+                    display_name: "ASUS TUF B850M-PLUS".to_string(),
+                    connected: true,
+                    is_virtual: false,
+                    ..Default::default()
+                },
+                ControllerStatus {
+                    display_name: "NVIDIA RTX 5070 Ti".to_string(),
+                    connected: true,
+                    is_virtual: false,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(refresh_summary_counts(&two_connected, false), (2, 2, false));
+
+        // 4. Two physical controllers, 1 connected / 1 offline
+        let mut partial = two_connected;
+        partial.controllers[1].connected = false;
+        assert_eq!(refresh_summary_counts(&partial, false), (1, 2, false));
+
+        // 5. Physical controller present but disconnected
+        partial.controllers[0].connected = false;
+        partial.connected = false;
+        assert_eq!(refresh_summary_counts(&partial, false), (0, 2, false));
     }
 }

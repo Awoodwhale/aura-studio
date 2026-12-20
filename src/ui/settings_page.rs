@@ -452,24 +452,55 @@ fn effective_controllers(st: &DeviceStatusSnapshot) -> Vec<ControllerStatus> {
 
 fn refresh_devices_button() -> impl IntoElement {
     button()
-        .on_press(|| store::reconnect_hardware())
+        .on_press(|| store::refresh_devices())
         .cursor_pointer()
         .px_3()
         .py_1p5()
         .rounded(px(8.0))
         .border_1()
-        .border_color(theme::border_default())
+        .border_color(move || {
+            if store::is_refreshing() {
+                theme::accent_cyan()
+            } else {
+                theme::border_default()
+            }
+        })
         .bg(theme::bg_elevated())
         .hover(|s| {
-            s.bg(theme::bg_hover())
-                .border_color(theme::border_strong())
+            s.bg(theme::bg_hover()).border_color(move || {
+                if store::is_refreshing() {
+                    theme::accent_cyan()
+                } else {
+                    theme::border_strong()
+                }
+            })
         })
         .active(|s| s.opacity(0.78))
+        .transition_colors()
+        .duration(180.0_f32)
+        .ease_out()
         .flex_row()
         .items_center()
         .justify_center()
         .gap_1p5()
-        .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+        .child(
+            when(store::is_refreshing, || {
+                view()
+                    .size(px(14.0))
+                    .items_center()
+                    .justify_center()
+                    .animate_spin()
+                    .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+            })
+            .otherwise(|| {
+                view()
+                    .size(px(14.0))
+                    .items_center()
+                    .justify_center()
+                    .animate_none()
+                    .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+            }),
+        )
         .child(
             text(move || tr(store::lang(), TextKey::BtnReconnect))
                 .text_xs()

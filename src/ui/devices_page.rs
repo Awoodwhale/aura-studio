@@ -19,9 +19,7 @@ use crate::engine::config::{EffectMode, ZoneConfig, ZoneKind};
 use crate::engine::{ControllerStatus, DeviceStatusSnapshot};
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store;
-use crate::telemetry::{
-    GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry, TelemetryService,
-};
+use crate::telemetry::{GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry};
 use crate::ui::controls::{card, labeled_slider, section_title};
 use crate::ui::icons::{
     self, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU, ICON_DEVICES, ICON_FAN,
@@ -64,8 +62,7 @@ fn page_header() -> impl IntoElement {
         .child(
             button()
                 .on_press(|| {
-                    TelemetryService::global().refresh_now();
-                    store::reconnect_hardware();
+                    store::refresh_devices();
                 })
                 .cursor_pointer()
                 .px_3()
@@ -73,16 +70,47 @@ fn page_header() -> impl IntoElement {
                 .rounded(px(8.0))
                 .bg(theme::bg_elevated())
                 .border_1()
-                .border_color(theme::border_default())
+                .border_color(move || {
+                    if store::is_refreshing() {
+                        theme::accent_cyan()
+                    } else {
+                        theme::border_default()
+                    }
+                })
                 .hover(|s| {
-                    s.bg(theme::bg_hover())
-                        .border_color(theme::border_strong())
+                    s.bg(theme::bg_hover()).border_color(move || {
+                        if store::is_refreshing() {
+                            theme::accent_cyan()
+                        } else {
+                            theme::border_strong()
+                        }
+                    })
                 })
                 .active(|s| s.opacity(0.78))
+                .transition_colors()
+                .duration(180.0_f32)
+                .ease_out()
                 .flex_row()
                 .items_center()
                 .gap_1p5()
-                .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+                .child(
+                    when(store::is_refreshing, || {
+                        view()
+                            .size(px(14.0))
+                            .items_center()
+                            .justify_center()
+                            .animate_spin()
+                            .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+                    })
+                    .otherwise(|| {
+                        view()
+                            .size(px(14.0))
+                            .items_center()
+                            .justify_center()
+                            .animate_none()
+                            .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+                    }),
+                )
                 .child(
                     text(move || tr(store::lang(), TextKey::BtnReconnect))
                         .text_xs()
