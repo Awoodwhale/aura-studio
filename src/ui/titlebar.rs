@@ -1,8 +1,4 @@
-//! Unified 40pt frameless Windows 11 integrated titlebar for Aura Studio v2.
-//!
-//! Built on `nsh_base::title_bar()` so empty header regions drag/maximize natively while
-//! right-side padding automatically reserves space for authentic Win11 `TitleBarControls::System`
-//! caption buttons (preserving native rounded corners, DWM shadow, and Snap Layouts).
+//! Unified 40pt frameless Windows 11 integrated titlebar (adaptive Light & Dark).
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -20,9 +16,9 @@ pub fn unified_titlebar() -> impl IntoElement {
     title_bar()
         .w_full()
         .h(px(40.0))
-        .bg(rgb(theme::BG_TITLEBAR))
+        .bg(theme::bg_titlebar())
         .border_b_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .justify_between()
         .child(brand_section())
         .child(page_and_preset_section())
@@ -40,19 +36,20 @@ fn brand_section() -> impl IntoElement {
         .items_center()
         .gap_2p5()
         .border_r_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .child(brand_logo_mark())
         .child(
             text(move || tr(store::lang(), TextKey::BrandName))
                 .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY)),
+                .text_color(theme::text_primary()),
         )
 }
 
 /// Crisp 22x22 Direct2D vector Aura Studio brand emblem (luminous conic ring + aurora prism core).
 fn brand_logo_mark() -> impl IntoElement {
     canvas(|| {
+        let is_dark = nsh_core::prelude::dark();
         let s = 22.0_f32;
         let c = s * 0.5;
         let ring_r = 7.4_f32;
@@ -74,9 +71,12 @@ fn brand_logo_mark() -> impl IntoElement {
         .add_color_stop(percentage(1.0), theme::rgba_u8(139, 92, 246, 0));
 
         Painter::new()
-            // Dark obsidian rounded squircle tile
-            .fill_color(rgb(0x111725))
-            .stroke_color(theme::rgba_u8(148, 163, 184, 48))
+            .fill_color(if is_dark { rgb(0x111725) } else { rgb(0x0F172A) })
+            .stroke_color(if is_dark {
+                theme::rgba_u8(148, 163, 184, 48)
+            } else {
+                theme::rgba_u8(15, 23, 42, 60)
+            })
             .line_width(1.0)
             .begin_path()
             .round_rect(
@@ -85,19 +85,16 @@ fn brand_logo_mark() -> impl IntoElement {
             )
             .fill()
             .stroke()
-            // Inner ambient glow
             .fill_style(core_glow)
             .begin_path()
             .arc(c, c, 5.2, 0.0, TAU)
             .fill()
-            // Luminous conic ARGB ring
             .stroke_style(conic)
             .line_width(2.0)
             .begin_path()
             .arc(c, c, ring_r, 0.0, TAU)
             .stroke()
-            // Crisp prism diamond core
-            .fill_color(rgb(theme::TEXT_PRIMARY))
+            .fill_color(rgb(0xF8FAFC))
             .begin_path()
             .move_to(c, c - 3.2)
             .line_to(c + 2.6, c)
@@ -132,54 +129,54 @@ fn page_and_preset_section() -> impl IntoElement {
             })
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(theme::TEXT_PRIMARY)),
+            .text_color(theme::text_primary()),
         )
-        .child(view().w(px(1.0)).h(px(14.0)).bg(rgb(theme::BORDER_DEFAULT)))
+        .child(view().w(px(1.0)).h(px(14.0)).bg(theme::border_default()))
         .child(
             view().window_drag(false).child(
                 button()
                     .cursor_pointer()
                     .on_press(|| store::set_page(AppPage::Presets))
-                .px_2p5()
-                .py_1()
-                .rounded_full()
-                .bg(rgb(theme::BG_SURFACE))
-                .border_1()
-                .border_color(rgb(theme::BORDER_SUBTLE))
-                .hover(|s| {
-                    s.bg(rgb(theme::BG_HOVER))
-                        .border_color(rgb(theme::BORDER_DEFAULT))
-                })
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(view().size(px(7.0)).rounded_full().bg(move || {
-                    let cfg = store::state().with(|s| s.config.get());
-                    if !cfg.master_power {
-                        return rgb(theme::TEXT_MUTED);
-                    }
-                    let c = store::current_effect().primary;
-                    theme::rgb_u8(c.r, c.g, c.b)
-                }))
-                .child(
-                    text(move || {
-                        let lang = store::lang();
-                        let cfg = store::state().with(|s| s.config.get());
-                        if !cfg.master_power {
-                            return tr(lang, TextKey::PreviewLightsOff).to_string();
-                        }
-                        if let Some(ref pid) = cfg.active_preset_id {
-                            if let Some(preset) = cfg.presets.iter().find(|p| &p.id == pid) {
-                                return i18n::preset_name(lang, &preset.id, &preset.name)
-                                    .to_string();
-                            }
-                        }
-                        i18n::effect_mode_label(lang, store::current_effect().mode).to_string()
+                    .px_2p5()
+                    .py_1()
+                    .rounded_full()
+                    .bg(theme::bg_surface())
+                    .border_1()
+                    .border_color(theme::border_subtle())
+                    .hover(|s| {
+                        s.bg(theme::bg_hover())
+                            .border_color(theme::border_default())
                     })
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(theme::TEXT_SECONDARY)),
-                ),
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(view().size(px(7.0)).rounded_full().bg(move || {
+                        let cfg = store::effective_studio_config();
+                        if !cfg.master_power {
+                            return theme::text_muted();
+                        }
+                        let c = store::current_effect().primary;
+                        theme::solid(theme::rgb_u8(c.r, c.g, c.b))
+                    }))
+                    .child(
+                        text(move || {
+                            let lang = store::lang();
+                            let cfg = store::effective_studio_config();
+                            if !cfg.master_power {
+                                return tr(lang, TextKey::PreviewLightsOff).to_string();
+                            }
+                            if let Some(ref pid) = cfg.active_preset_id {
+                                if let Some(preset) = cfg.presets.iter().find(|p| &p.id == pid) {
+                                    return i18n::preset_name(lang, &preset.id, &preset.name)
+                                        .to_string();
+                                }
+                            }
+                            i18n::effect_mode_label(lang, store::current_effect().mode).to_string()
+                        })
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::text_secondary()),
+                    ),
             ),
         )
 }
@@ -202,22 +199,24 @@ fn right_actions_section() -> impl IntoElement {
                     .h(px(26.0))
                     .px_2p5()
                     .rounded(px(7.0))
-                    .bg(rgb(theme::BG_SURFACE))
+                    .bg(theme::bg_surface())
                     .border_1()
-                    .border_color(rgb(theme::BORDER_SUBTLE))
+                    .border_color(theme::border_subtle())
                     .hover(|s| {
-                        s.bg(rgb(theme::BG_HOVER))
-                            .border_color(rgb(theme::BORDER_DEFAULT))
+                        s.bg(theme::bg_hover())
+                            .border_color(theme::border_default())
                     })
                     .active(|s| s.opacity(0.8))
                     .flex_row()
                     .items_center()
                     .gap_1p5()
                     .child(
-                        when(collapsed, || icons::svg_icon(ICON_EYE, 13.0, theme::TEXT_SECONDARY))
-                            .otherwise(|| {
-                                icons::svg_icon(ICON_EYE_OFF, 13.0, theme::TEXT_SECONDARY)
-                            }),
+                        when(collapsed, || {
+                            icons::svg_icon_adaptive(ICON_EYE, 13.0, theme::text_secondary())
+                        })
+                        .otherwise(|| {
+                            icons::svg_icon_adaptive(ICON_EYE_OFF, 13.0, theme::text_secondary())
+                        }),
                     )
                     .child(
                         text(move || {
@@ -230,7 +229,7 @@ fn right_actions_section() -> impl IntoElement {
                         })
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                        .text_color(theme::text_secondary()),
                     )
             },
         ))
@@ -249,28 +248,28 @@ fn master_power_pill() -> impl IntoElement {
         .border_1()
         .border_color(move || {
             if is_on() {
-                rgb(theme::ACCENT_CYAN)
+                theme::accent_cyan()
             } else {
-                rgb(theme::BORDER_DEFAULT)
+                theme::border_default()
             }
         })
         .bg(move || {
             if is_on() {
-                rgb(theme::ACCENT_CYAN_DIM)
+                theme::accent_cyan_dim()
             } else {
-                rgb(theme::BG_SURFACE)
+                theme::bg_surface()
             }
         })
-        .hover(|s| s.bg(rgb(theme::BG_HOVER)))
+        .hover(|s| s.bg(theme::bg_hover()))
         .active(|s| s.opacity(0.78))
         .flex_row()
         .items_center()
         .gap_1p5()
-        .child(icons::svg_icon_reactive(ICON_POWER, 13.0, move || {
+        .child(icons::svg_icon_adaptive_reactive(ICON_POWER, 13.0, move || {
             if is_on() {
-                rgb(theme::ACCENT_CYAN)
+                theme::accent_cyan()
             } else {
-                rgb(theme::TEXT_MUTED)
+                theme::text_muted()
             }
         }))
         .child(
@@ -279,17 +278,17 @@ fn master_power_pill() -> impl IntoElement {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(move || {
                     if is_on() {
-                        rgb(theme::ACCENT_CYAN)
+                        theme::accent_cyan()
                     } else {
-                        rgb(theme::TEXT_SECONDARY)
+                        theme::text_secondary()
                     }
                 }),
         )
         .child(view().size(px(6.0)).rounded_full().bg(move || {
             if is_on() {
-                rgb(theme::ACCENT_EMERALD)
+                theme::accent_emerald()
             } else {
-                rgb(theme::TEXT_MUTED)
+                theme::text_muted()
             }
         }))
 }

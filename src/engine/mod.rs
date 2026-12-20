@@ -1113,6 +1113,7 @@ mod tests {
             max_leds: 120,
             parallel_units: true,
             effect: EffectConfig::default(),
+            layout: None,
         };
         let fan_cap = ZoneCapability::Addressable {
             max_leds: 120,
@@ -1137,6 +1138,7 @@ mod tests {
             max_leds: 1,
             parallel_units: false,
             effect: EffectConfig::default(),
+            layout: None,
         };
         let gpu_cap = ZoneCapability::FixedMultiLed {
             led_count: 1,

@@ -435,6 +435,10 @@ pub enum TextKey {
     SettingsGroupRendering,
     SettingsGroupDiagnostics,
     SettingsGroupAbout,
+    LabelAppTheme,
+    ThemeSystem,
+    ThemeDark,
+    ThemeLight,
     LabelLanguage,
     LabelCloseBehavior,
     CloseHideToTray,
@@ -460,6 +464,55 @@ pub enum TextKey {
     BtnStopAsus,
     AboutDescription,
     AboutVersion,
+
+    // Aura Studio v3 — 3D Chassis, Sandbox Preview, Tuning Tutorial, Fan RPMs & Clean Devices
+    Preview3dBadge,
+    BtnEditLayout,
+    BtnDoneLayout,
+    BtnResetLayout,
+    PreviewClickHint,
+    PreviewDragHint,
+    MountAuto,
+    MountRear,
+    MountTop,
+    MountSide,
+    MountBottom,
+    MountFront,
+    MountGpuHorizontal,
+    MountGpuVertical,
+    ModeLiveSync,
+    ModePreviewSandbox,
+    BtnApplyToHardware,
+    BtnDiscardDraft,
+    DraftPendingHint,
+    BtnTuningTutorial,
+    LabelLiveEffectStrip,
+    TutorialColorTitle,
+    TutorialColorBody,
+    TutorialMotionTitle,
+    TutorialMotionBody,
+    BtnTuneInStudio,
+    BtnBrowsePresets,
+    LabelCurrentPreset,
+    TelemetryMbFans,
+    TelemetryCpuTemp,
+    TelemetryFanZeroRpm,
+    TelemetryMbFansMissingTitle,
+    TelemetryMbFansMissingBody,
+    TelemetrySensorSource,
+    ZoneStatusOn,
+    ZoneStatusOff,
+    BtnTuneZone,
+    BtnAdvancedCalib,
+    HintAdvancedCalib,
+    ToastThemeSystem,
+    ToastThemeDark,
+    ToastThemeLight,
+    ToastLayoutReset,
+    ToastPreviewSandboxOn,
+    ToastPreviewLiveOn,
+    ToastDraftApplied,
+    ToastDraftDiscarded,
 
     // Common Feedback & Toasts
     BtnDismiss,
@@ -608,6 +661,10 @@ impl TextKey {
         TextKey::SettingsGroupRendering,
         TextKey::SettingsGroupDiagnostics,
         TextKey::SettingsGroupAbout,
+        TextKey::LabelAppTheme,
+        TextKey::ThemeSystem,
+        TextKey::ThemeDark,
+        TextKey::ThemeLight,
         TextKey::LabelLanguage,
         TextKey::LabelCloseBehavior,
         TextKey::CloseHideToTray,
@@ -633,6 +690,53 @@ impl TextKey {
         TextKey::BtnStopAsus,
         TextKey::AboutDescription,
         TextKey::AboutVersion,
+        TextKey::Preview3dBadge,
+        TextKey::BtnEditLayout,
+        TextKey::BtnDoneLayout,
+        TextKey::BtnResetLayout,
+        TextKey::PreviewClickHint,
+        TextKey::PreviewDragHint,
+        TextKey::MountAuto,
+        TextKey::MountRear,
+        TextKey::MountTop,
+        TextKey::MountSide,
+        TextKey::MountBottom,
+        TextKey::MountFront,
+        TextKey::MountGpuHorizontal,
+        TextKey::MountGpuVertical,
+        TextKey::ModeLiveSync,
+        TextKey::ModePreviewSandbox,
+        TextKey::BtnApplyToHardware,
+        TextKey::BtnDiscardDraft,
+        TextKey::DraftPendingHint,
+        TextKey::BtnTuningTutorial,
+        TextKey::LabelLiveEffectStrip,
+        TextKey::TutorialColorTitle,
+        TextKey::TutorialColorBody,
+        TextKey::TutorialMotionTitle,
+        TextKey::TutorialMotionBody,
+        TextKey::BtnTuneInStudio,
+        TextKey::BtnBrowsePresets,
+        TextKey::LabelCurrentPreset,
+        TextKey::TelemetryMbFans,
+        TextKey::TelemetryCpuTemp,
+        TextKey::TelemetryFanZeroRpm,
+        TextKey::TelemetryMbFansMissingTitle,
+        TextKey::TelemetryMbFansMissingBody,
+        TextKey::TelemetrySensorSource,
+        TextKey::ZoneStatusOn,
+        TextKey::ZoneStatusOff,
+        TextKey::BtnTuneZone,
+        TextKey::BtnAdvancedCalib,
+        TextKey::HintAdvancedCalib,
+        TextKey::ToastThemeSystem,
+        TextKey::ToastThemeDark,
+        TextKey::ToastThemeLight,
+        TextKey::ToastLayoutReset,
+        TextKey::ToastPreviewSandboxOn,
+        TextKey::ToastPreviewLiveOn,
+        TextKey::ToastDraftApplied,
+        TextKey::ToastDraftDiscarded,
         TextKey::BtnDismiss,
         TextKey::ToastAutostartEnabled,
         TextKey::ToastAutostartDisabled,
@@ -668,10 +772,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, TrayToggleLights) => "開關全部燈光 (Ctrl+Alt+L)",
         (JaJp, TrayToggleLights) => "全ライト切替 (Ctrl+Alt+L)",
 
-        (ZhCn, TrayReconnect) => "重新连接控制器",
-        (EnUs, TrayReconnect) => "Reconnect Controller",
-        (ZhTw, TrayReconnect) => "重新連線控制器",
-        (JaJp, TrayReconnect) => "コントローラー再接続",
+        (ZhCn, TrayReconnect) => "刷新设备",
+        (EnUs, TrayReconnect) => "Refresh Devices",
+        (ZhTw, TrayReconnect) => "重新整理裝置",
+        (JaJp, TrayReconnect) => "デバイスを更新",
 
         (ZhCn, TrayQuit) => "退出 Aura Studio",
         (EnUs, TrayQuit) => "Quit Aura Studio",
@@ -1347,10 +1451,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, LabelDeviceCount) => "預覽單元 / 風扇數",
         (JaJp, LabelDeviceCount) => "プレビュー基数",
 
-        (ZhCn, SwitchZoneEnabled) => "启用该区域输出",
-        (EnUs, SwitchZoneEnabled) => "Enable Zone Output",
-        (ZhTw, SwitchZoneEnabled) => "啟用此區域輸出",
-        (JaJp, SwitchZoneEnabled) => "このゾーンを有効化",
+        (ZhCn, SwitchZoneEnabled) => "灯光开关",
+        (EnUs, SwitchZoneEnabled) => "Zone Lighting",
+        (ZhTw, SwitchZoneEnabled) => "燈光開關",
+        (JaJp, SwitchZoneEnabled) => "ライト電源",
 
         (ZhCn, BadgeVirtualDemo) => "虚拟演示",
         (EnUs, BadgeVirtualDemo) => "Virtual Demo",
@@ -1389,6 +1493,26 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, SettingsGroupAbout) => "About Aura Studio",
         (ZhTw, SettingsGroupAbout) => "關於 Aura Studio",
         (JaJp, SettingsGroupAbout) => "Aura Studio について",
+
+        (ZhCn, LabelAppTheme) => "外观主题",
+        (EnUs, LabelAppTheme) => "Appearance",
+        (ZhTw, LabelAppTheme) => "外觀主題",
+        (JaJp, LabelAppTheme) => "外観テーマ",
+
+        (ZhCn, ThemeSystem) => "跟随系统",
+        (EnUs, ThemeSystem) => "System",
+        (ZhTw, ThemeSystem) => "跟隨系統",
+        (JaJp, ThemeSystem) => "システム",
+
+        (ZhCn, ThemeDark) => "深色",
+        (EnUs, ThemeDark) => "Dark",
+        (ZhTw, ThemeDark) => "深色",
+        (JaJp, ThemeDark) => "ダーク",
+
+        (ZhCn, ThemeLight) => "浅色",
+        (EnUs, ThemeLight) => "Light",
+        (ZhTw, ThemeLight) => "淺色",
+        (JaJp, ThemeLight) => "ライト",
 
         (ZhCn, LabelLanguage) => "界面语言",
         (EnUs, LabelLanguage) => "Language",
@@ -1431,16 +1555,16 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, SwitchGammaCorrection) => "ガンマ 2.2 知覚色補正",
 
         (ZhCn, DescGammaCorrection) => {
-            "仅在硬件输出端应用 WS2812B 伽马映射，消除低亮度泛白，使灯珠发色精准匹配屏幕预览"
+            "开启：按人眼视觉对物理灯珠做 Gamma 2.2 校正，颜色更饱满深邃且低亮度不泛白（推荐）。关闭：直接输出原始线性 RGB，低亮度下灯珠会明显偏亮泛白。"
         }
         (EnUs, DescGammaCorrection) => {
-            "Applied only at HID hardware output to prevent washed-out low brightness and match screen colors"
+            "ON: Applies perceptual Gamma 2.2 to physical LEDs for rich, screen-accurate colors without washed-out low brightness (recommended). OFF: Sends raw linear RGB, making dim colors look noticeably brighter and paler."
         }
         (ZhTw, DescGammaCorrection) => {
-            "僅在硬體輸出端套用 WS2812B 伽瑪映射，消除低亮度泛白，使燈珠發色精準匹配螢幕預覽"
+            "開啟：按人眼視覺對實體燈珠套用 Gamma 2.2 校正，色彩更飽滿深邃且低亮度不泛白（推薦）。關閉：直接輸出原始線性 RGB，低亮度下燈珠會明顯偏亮泛白。"
         }
         (JaJp, DescGammaCorrection) => {
-            "HID 出力時のみ WS2812B ガンマ補正を適用し、低輝度時の白飛びを抑えてプレビュー色に近づけます"
+            "オン：物理 LED に Gamma 2.2 補正を適用し、低輝度でも白飛びしない深みのある発色にします（推奨）。オフ：リニア RGB をそのまま出力するため、暗めの色が明るく白っぽくなります。"
         }
 
         (ZhCn, SwitchDemoMode) => "虚拟演示模式",
@@ -1448,13 +1572,17 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, SwitchDemoMode) => "虛擬展示模式",
         (JaJp, SwitchDemoMode) => "バーチャルデモモード",
 
-        (ZhCn, DescDemoMode) => "挂载内置 3 区域虚拟主机，无需连接物理控制器即可体验全部灯效与预设",
-        (EnUs, DescDemoMode) => {
-            "Mount a built-in 3-zone virtual chassis to explore all effects and presets without physical hardware"
+        (ZhCn, DescDemoMode) => {
+            "开启：挂载内置虚拟主机（含风扇、灯带、水冷与显卡），未接硬件或离线时也能体验全部灯效与 3D 机箱。关闭：直接控制您本机的真实 RGB 硬件设备。"
         }
-        (ZhTw, DescDemoMode) => "掛載內建 3 區域虛擬主機，無需連線實體控制器即可體驗全部燈效與預設",
+        (EnUs, DescDemoMode) => {
+            "ON: Simulates a complete virtual PC (fans, strip, AIO & GPU) so you can try every effect and the 3D chassis without physical hardware. OFF: Connects directly to your real PC lighting hardware."
+        }
+        (ZhTw, DescDemoMode) => {
+            "開啟：掛載內建虛擬主機（含風扇、燈條、水冷與顯示卡），未接硬體也能體驗全部燈效與 3D 機殼。關閉：直接控制本機真實 RGB 硬體裝置。"
+        }
         (JaJp, DescDemoMode) => {
-            "仮想 3 ゾーン筐体を使い、物理コントローラー無しで全エフェクトとプリセットを試せます"
+            "オン：仮想 PC（ファン・ストリップ・水冷・GPU）を表示し、実機無しでも全エフェクトと 3D 筐体を試せます。オフ：接続済みの実機 RGB ハードウェアを直接制御します。"
         }
 
         (ZhCn, SmartIdleTitle) => "智能节能预览",
@@ -1497,10 +1625,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, DiagChannels) => "硬體通道摘要",
         (JaJp, DiagChannels) => "物理チャンネル構成",
 
-        (ZhCn, BtnReconnect) => "重新握手连接",
-        (EnUs, BtnReconnect) => "Reconnect",
-        (ZhTw, BtnReconnect) => "重新握手連線",
-        (JaJp, BtnReconnect) => "再接続",
+        (ZhCn, BtnReconnect) => "刷新设备",
+        (EnUs, BtnReconnect) => "Refresh",
+        (ZhTw, BtnReconnect) => "重新整理",
+        (JaJp, BtnReconnect) => "更新",
 
         (ZhCn, AsusGuardTitle) => "ASUS LightingService 冲突防护",
         (EnUs, AsusGuardTitle) => "ASUS LightingService Conflict Guard",
@@ -1564,10 +1692,278 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, ToastAutostartDisabled) => "已關閉開機自啟",
         (JaJp, ToastAutostartDisabled) => "スタートアップ起動を無効にしました",
 
-        (ZhCn, ToastReconnecting) => "正在重新握手连接控制器...",
-        (EnUs, ToastReconnecting) => "Re-handshaking controller...",
-        (ZhTw, ToastReconnecting) => "正在重新握手連線控制器...",
-        (JaJp, ToastReconnecting) => "コントローラーへ再接続中...",
+        (ZhCn, ToastReconnecting) => "正在刷新设备与传感器...",
+        (EnUs, ToastReconnecting) => "Refreshing devices & sensors...",
+        (ZhTw, ToastReconnecting) => "正在重新整理裝置與感測器...",
+        (JaJp, ToastReconnecting) => "デバイスとセンサーを更新中...",
+
+        // Aura Studio v3 — 3D Chassis, Sandbox Preview, Tutorial, Motherboard Fans & Clean Devices
+        (ZhCn, Preview3dBadge) => "3D 交互机箱",
+        (EnUs, Preview3dBadge) => "3D Interactive Case",
+        (ZhTw, Preview3dBadge) => "3D 互動機殼",
+        (JaJp, Preview3dBadge) => "3D ケース表示",
+
+        (ZhCn, BtnEditLayout) => "编辑机箱布局",
+        (EnUs, BtnEditLayout) => "Edit Layout",
+        (ZhTw, BtnEditLayout) => "編輯機殼佈局",
+        (JaJp, BtnEditLayout) => "配置を編集",
+
+        (ZhCn, BtnDoneLayout) => "完成布局",
+        (EnUs, BtnDoneLayout) => "Done Editing",
+        (ZhTw, BtnDoneLayout) => "完成佈局",
+        (JaJp, BtnDoneLayout) => "編集完了",
+
+        (ZhCn, BtnResetLayout) => "重置布局",
+        (EnUs, BtnResetLayout) => "Reset Layout",
+        (ZhTw, BtnResetLayout) => "重設佈局",
+        (JaJp, BtnResetLayout) => "配置リセット",
+
+        (ZhCn, PreviewClickHint) => "点击机箱内任意配件直接选中调光 · 点击空白区域切回全机同步",
+        (EnUs, PreviewClickHint) => "Click any component inside the 3D case to tune it · Click empty space for Sync All",
+        (ZhTw, PreviewClickHint) => "點擊機殼內任意配件直接選中調光 · 點擊空白處切回全機同步",
+        (JaJp, PreviewClickHint) => "ケース内のパーツをクリックして個別調光 · 空白クリックで全同期",
+
+        (ZhCn, PreviewDragHint) => "布局编辑模式：按住拖拽配件调整 3D 机箱内位置，或选择下方安装朝向",
+        (EnUs, PreviewDragHint) => "Layout Edit Mode: Drag components inside the 3D chassis or pick a mount style below",
+        (ZhTw, PreviewDragHint) => "佈局編輯模式：按住拖曳配件調整 3D 機殼內位置，或選擇下方安裝朝向",
+        (JaJp, PreviewDragHint) => "配置編集モード：パーツをドラッグ移動するか、下の取付位置を選択してください",
+
+        (ZhCn, MountAuto) => "自动排布",
+        (EnUs, MountAuto) => "Auto",
+        (ZhTw, MountAuto) => "自動排布",
+        (JaJp, MountAuto) => "自動",
+
+        (ZhCn, MountRear) => "后置排风",
+        (EnUs, MountRear) => "Rear",
+        (ZhTw, MountRear) => "後置排風",
+        (JaJp, MountRear) => "背面",
+
+        (ZhCn, MountTop) => "顶部冷排",
+        (EnUs, MountTop) => "Top",
+        (ZhTw, MountTop) => "頂部冷排",
+        (JaJp, MountTop) => "上面",
+
+        (ZhCn, MountSide) => "侧面进风",
+        (EnUs, MountSide) => "Side",
+        (ZhTw, MountSide) => "側面進風",
+        (JaJp, MountSide) => "側面",
+
+        (ZhCn, MountBottom) => "底部进风",
+        (EnUs, MountBottom) => "Bottom",
+        (ZhTw, MountBottom) => "底部進風",
+        (JaJp, MountBottom) => "底面",
+
+        (ZhCn, MountFront) => "前面板",
+        (EnUs, MountFront) => "Front",
+        (ZhTw, MountFront) => "前面板",
+        (JaJp, MountFront) => "前面",
+
+        (ZhCn, MountGpuHorizontal) => "显卡横装",
+        (EnUs, MountGpuHorizontal) => "Horizontal GPU",
+        (ZhTw, MountGpuHorizontal) => "顯示卡橫裝",
+        (JaJp, MountGpuHorizontal) => "GPU 横置き",
+
+        (ZhCn, MountGpuVertical) => "显卡竖装",
+        (EnUs, MountGpuVertical) => "Vertical GPU",
+        (ZhTw, MountGpuVertical) => "顯示卡豎裝",
+        (JaJp, MountGpuVertical) => "GPU 縦置き",
+
+        (ZhCn, ModeLiveSync) => "实时同步硬件",
+        (EnUs, ModeLiveSync) => "Live Sync",
+        (ZhTw, ModeLiveSync) => "即時同步硬體",
+        (JaJp, ModeLiveSync) => "即時反映",
+
+        (ZhCn, ModePreviewSandbox) => "仅试看预览",
+        (EnUs, ModePreviewSandbox) => "Preview Only",
+        (ZhTw, ModePreviewSandbox) => "僅試看預覽",
+        (JaJp, ModePreviewSandbox) => "プレビュー試作",
+
+        (ZhCn, BtnApplyToHardware) => "应用到设备",
+        (EnUs, BtnApplyToHardware) => "Apply to Hardware",
+        (ZhTw, BtnApplyToHardware) => "套用到裝置",
+        (JaJp, BtnApplyToHardware) => "実機に適用",
+
+        (ZhCn, BtnDiscardDraft) => "撤销还原",
+        (EnUs, BtnDiscardDraft) => "Discard",
+        (ZhTw, BtnDiscardDraft) => "復原",
+        (JaJp, BtnDiscardDraft) => "破棄",
+
+        (ZhCn, DraftPendingHint) => "试看中：当前颜色与动态参数仅在 3D 机箱与预览条内模拟，点击右侧按钮后才写入真实硬件",
+        (EnUs, DraftPendingHint) => "Previewing draft locally in 3D chassis — hardware is untouched until you click Apply",
+        (ZhTw, DraftPendingHint) => "試看中：目前顏色與動態參數僅在 3D 機殼與預覽條內模擬，點擊右側按鈕後才寫入真實硬體",
+        (JaJp, DraftPendingHint) => "試作中：3D ケースのみでプレビューしています。実機へ反映するには「実機に適用」を押してください",
+
+        (ZhCn, BtnTuningTutorial) => "调光教程",
+        (EnUs, BtnTuningTutorial) => "Tuning Guide",
+        (ZhTw, BtnTuningTutorial) => "調光教學",
+        (JaJp, BtnTuningTutorial) => "調光ガイド",
+
+        (ZhCn, LabelLiveEffectStrip) => "动态波形与渐变实时模拟",
+        (EnUs, LabelLiveEffectStrip) => "Live Motion & Gradient Preview",
+        (ZhTw, LabelLiveEffectStrip) => "動態波形與漸層即時模擬",
+        (JaJp, LabelLiveEffectStrip) => "モーション＆グラデーション即時プレビュー",
+
+        (ZhCn, TutorialColorTitle) => "三段色彩怎么配更高级？",
+        (EnUs, TutorialColorTitle) => "How to pair the 3-color palette",
+        (ZhTw, TutorialColorTitle) => "三段色彩怎麼配更高級？",
+        (JaJp, TutorialColorTitle) => "3 色パレットの上手な組み合わせ方",
+
+        (ZhCn, TutorialColorBody) => {
+            "主色决定机箱的主氛围（建议高饱和亮色）；辅色负责流动过渡（同色系如青+蓝更柔和，撞色如青+粉更赛博）；点缀色作为波谷暗部过渡（保持偏深更有立体层次）。建议开启「仅试看预览」先在上方 3D 机箱里看到满意再应用！"
+        }
+        (EnUs, TutorialColorBody) => {
+            "Primary sets the core mood (bright saturated tones work best); Secondary creates gradient motion (analogous hues feel calm, contrasting hues feel cyberpunk); Tertiary anchors wave valleys (keep darker for rich depth). Toggle Preview Only to experiment in the 3D case before applying!"
+        }
+        (ZhTw, TutorialColorBody) => {
+            "主色決定機殼的主氛圍（建議高飽和亮色）；輔色負責流動過渡（同色系如青+藍更柔和，撞色如青+粉更賽博）；點綴色作為波谷暗部過渡（保持偏深更有立體層次）。建議開啟「僅試看預覽」先在上方 3D 機殼裡看到滿意再套用！"
+        }
+        (JaJp, TutorialColorBody) => {
+            "メイン色は全体の雰囲気（鮮やかな色が映えます）、サブ色はグラデーション変化（同系色は穏やか、対比色はサイバー感）、アクセント色は波の谷の陰影（暗めにすると立体感が出ます）。「プレビュー試作」で 3D 確認してから適用できます。"
+        }
+
+        (ZhCn, TutorialMotionTitle) => "五个核心动态参数有什么区别？",
+        (EnUs, TutorialMotionTitle) => "What each motion slider changes",
+        (ZhTw, TutorialMotionTitle) => "五個核心動態參數有什麼區別？",
+        (JaJp, TutorialMotionTitle) => "5 つのモーション項目の効果",
+
+        (ZhCn, TutorialMotionBody) => {
+            "亮度 65%–85% 色彩最通透不刺眼 · 速度 25–45 流动最耐看 · 波长密度越小色带越宽广，越大光效越细碎紧凑 · 区域相位调高可让风扇与显卡错峰接力流动 · 柔和度高如丝绸过渡，调低则呈现利落的赛博光斑。"
+        }
+        (EnUs, TutorialMotionBody) => {
+            "Brightness 65–85% keeps colors rich without glare · Speed 25–45 feels natural · Lower Wave Scale stretches wide ribbons, higher packs tighter ripples · Zone Phase staggers flow across fans & GPU · Higher Smoothness blends like silk, lower creates crisp neon bands."
+        }
+        (ZhTw, TutorialMotionBody) => {
+            "亮度 65%–85% 色彩最通透不刺眼 · 速度 25–45 流動最耐看 · 波長密度越小色帶越寬廣，越大光效越細碎緊湊 · 區域相位調高可讓風扇與顯示卡錯峰接力流動 · 柔和度高如絲綢過渡，調低則呈現俐落的賽博光斑。"
+        }
+        (JaJp, TutorialMotionBody) => {
+            "輝度 65–85% が最も自然 · 速度 25–45 が見やすく快適 · 波長が低いほど広い帯、高いほど細かな波に · ゾーン位相を上げるとファン間で光がリレー連動 · 滑らかさ高めでシルク調、低めでシャープなネオン表現になります。"
+        }
+
+        (ZhCn, BtnTuneInStudio) => "去工作室微调",
+        (EnUs, BtnTuneInStudio) => "Fine-Tune",
+        (ZhTw, BtnTuneInStudio) => "去工作室微調",
+        (JaJp, BtnTuneInStudio) => "スタジオで微調整",
+
+        (ZhCn, BtnBrowsePresets) => "浏览全部预设",
+        (EnUs, BtnBrowsePresets) => "All Presets",
+        (ZhTw, BtnBrowsePresets) => "瀏覽全部預設",
+        (JaJp, BtnBrowsePresets) => "プリセット一覧",
+
+        (ZhCn, LabelCurrentPreset) => "当前预设",
+        (EnUs, LabelCurrentPreset) => "Active Preset",
+        (ZhTw, LabelCurrentPreset) => "目前預設",
+        (JaJp, LabelCurrentPreset) => "適用中プリセット",
+
+        (ZhCn, TelemetryMbFans) => "主板与机箱风扇转速",
+        (EnUs, TelemetryMbFans) => "Motherboard & Case Fan RPM",
+        (ZhTw, TelemetryMbFans) => "主機板與機殼風扇轉速",
+        (JaJp, TelemetryMbFans) => "マザーボード＆ケースファン回転数",
+
+        (ZhCn, TelemetryCpuTemp) => "处理器温度",
+        (EnUs, TelemetryCpuTemp) => "CPU Temp",
+        (ZhTw, TelemetryCpuTemp) => "處理器溫度",
+        (JaJp, TelemetryCpuTemp) => "CPU 温度",
+
+        (ZhCn, TelemetryFanZeroRpm) => "0 RPM · 智能停转",
+        (EnUs, TelemetryFanZeroRpm) => "0 RPM · Zero-RPM Idle",
+        (ZhTw, TelemetryFanZeroRpm) => "0 RPM · 智慧停轉",
+        (JaJp, TelemetryFanZeroRpm) => "0 RPM · ファン停止中",
+
+        (ZhCn, TelemetryMbFansMissingTitle) => "暂未接入主板风扇传感器",
+        (EnUs, TelemetryMbFansMissingTitle) => "Motherboard Fan Sensors Not Connected",
+        (ZhTw, TelemetryMbFansMissingTitle) => "暫未接入主機板風扇感測器",
+        (JaJp, TelemetryMbFansMissingTitle) => "マザーボードファンセンサー未検出",
+
+        (ZhCn, TelemetryMbFansMissingBody) => {
+            "Windows 默认屏蔽了主板测速芯片（如 Nuvoton NCT6701D）的用户态读取。在不安装高危内核驱动的前提下，只需在后台运行 HWiNFO64（开启 Shared Memory 共享内存）或 LibreHardwareMonitor，点击右上角「刷新设备」即可实时显示 CPU、机箱风扇与水冷泵转速。"
+        }
+        (EnUs, TelemetryMbFansMissingBody) => {
+            "Windows restricts direct user-mode reads from motherboard SuperIO chips. While keeping Aura Studio 100% free of Ring-0 kernel drivers, simply run HWiNFO64 (with Shared Memory enabled) or LibreHardwareMonitor in the background and click Refresh to stream live CPU, case fan, and AIO pump RPMs here."
+        }
+        (ZhTw, TelemetryMbFansMissingBody) => {
+            "Windows 預設屏蔽了主機板測速晶片的使用者態讀取。在不安裝高危核心驅動的前提下，只需在背景執行 HWiNFO64（開啟 Shared Memory 共享記憶體）或 LibreHardwareMonitor，點擊右上角「重新整理」即可即時顯示 CPU、機殼風扇與水冷泵轉速。"
+        }
+        (JaJp, TelemetryMbFansMissingBody) => {
+            "Windows ではユーザーモードからマザーボードの SuperIO チップへ直接アクセスできません。Aura Studio をゼロカーネルドライバのまま保つため、HWiNFO64（Shared Memory 有効）または LibreHardwareMonitor を起動して右上の「更新」を押すと CPU・ケース・水冷ファンの RPM がリアルタイム表示されます。"
+        }
+
+        (ZhCn, TelemetrySensorSource) => "数据来源",
+        (EnUs, TelemetrySensorSource) => "Source",
+        (ZhTw, TelemetrySensorSource) => "資料來源",
+        (JaJp, TelemetrySensorSource) => "取得元",
+
+        (ZhCn, ZoneStatusOn) => "运行中",
+        (EnUs, ZoneStatusOn) => "Active",
+        (ZhTw, ZoneStatusOn) => "運行中",
+        (JaJp, ZoneStatusOn) => "点灯中",
+
+        (ZhCn, ZoneStatusOff) => "已关闭",
+        (EnUs, ZoneStatusOff) => "Off",
+        (ZhTw, ZoneStatusOff) => "已關閉",
+        (JaJp, ZoneStatusOff) => "消灯",
+
+        (ZhCn, BtnTuneZone) => "去调光",
+        (EnUs, BtnTuneZone) => "Tune Lights",
+        (ZhTw, BtnTuneZone) => "去調光",
+        (JaJp, BtnTuneZone) => "調光する",
+
+        (ZhCn, BtnAdvancedCalib) => "高级硬件校准",
+        (EnUs, BtnAdvancedCalib) => "Hardware Calibration",
+        (ZhTw, BtnAdvancedCalib) => "進階硬體校準",
+        (JaJp, BtnAdvancedCalib) => "ハードウェア詳細校正",
+
+        (ZhCn, HintAdvancedCalib) => {
+            "仅在您更换风扇/灯带硬件、修正灯珠数量或修改 3D 机箱配件造型时才需要调整，日常使用直接开关灯光或点击「去调光」即可。"
+        }
+        (EnUs, HintAdvancedCalib) => {
+            "Only needed if you swap fans/strips, change LED counts, or adjust how a component looks in the 3D chassis. For daily use, just toggle lights or click Tune Lights."
+        }
+        (ZhTw, HintAdvancedCalib) => {
+            "僅在您更換風扇/燈條硬體、修正燈珠數量或修改 3D 機殼配件造型時才需要調整，日常使用直接開關燈光或點擊「去調光」即可。"
+        }
+        (JaJp, HintAdvancedCalib) => {
+            "ファンやストリップを換装した際や LED 数・3D 表示タイプを変更したい場合のみ使用します。普段はライト電源と「調光する」だけで完結します。"
+        }
+
+        (ZhCn, ToastThemeSystem) => "外观主题已设为跟随系统自动切换",
+        (EnUs, ToastThemeSystem) => "Appearance set to follow system theme",
+        (ZhTw, ToastThemeSystem) => "外觀主題已設為跟隨系統自動切換",
+        (JaJp, ToastThemeSystem) => "外観をシステム設定に追従するよう変更しました",
+
+        (ZhCn, ToastThemeDark) => "已切换为深色主题",
+        (EnUs, ToastThemeDark) => "Switched to Dark theme",
+        (ZhTw, ToastThemeDark) => "已切換為深色主題",
+        (JaJp, ToastThemeDark) => "ダークテーマに切り替えました",
+
+        (ZhCn, ToastThemeLight) => "已切换为浅色主题",
+        (EnUs, ToastThemeLight) => "Switched to Light theme",
+        (ZhTw, ToastThemeLight) => "已切換為淺色主題",
+        (JaJp, ToastThemeLight) => "ライトテーマに切り替えました",
+
+        (ZhCn, ToastLayoutReset) => "已恢复默认 3D 机箱配件布局",
+        (EnUs, ToastLayoutReset) => "Reset 3D chassis component layout to default",
+        (ZhTw, ToastLayoutReset) => "已恢復預設 3D 機殼配件佈局",
+        (JaJp, ToastLayoutReset) => "3D ケースのパーツ配置を初期状態に戻しました",
+
+        (ZhCn, ToastPreviewSandboxOn) => "已开启试看预览：调光仅在机箱中模拟，点击「应用到设备」后生效",
+        (EnUs, ToastPreviewSandboxOn) => "Preview Only enabled: edits simulate in 3D until you click Apply",
+        (ZhTw, ToastPreviewSandboxOn) => "已開啟試看預覽：調光僅在機殼中模擬，點擊「套用到裝置」後生效",
+        (JaJp, ToastPreviewSandboxOn) => "プレビュー試作オン：適用を押すまで実機には反映されません",
+
+        (ZhCn, ToastPreviewLiveOn) => "已切回实时同步：调光将即时生效到物理设备",
+        (EnUs, ToastPreviewLiveOn) => "Live Sync enabled: changes apply to hardware immediately",
+        (ZhTw, ToastPreviewLiveOn) => "已切回即時同步：調光將即時生效到實體裝置",
+        (JaJp, ToastPreviewLiveOn) => "即時反映オン：変更がすぐにハードウェアへ反映されます",
+
+        (ZhCn, ToastDraftApplied) => "已将试看方案应用到物理设备",
+        (EnUs, ToastDraftApplied) => "Applied previewed lighting to hardware",
+        (ZhTw, ToastDraftApplied) => "已將試看方案套用到實體裝置",
+        (JaJp, ToastDraftApplied) => "プレビュー設定を実機に適用しました",
+
+        (ZhCn, ToastDraftDiscarded) => "已撤销未应用的试看更改",
+        (EnUs, ToastDraftDiscarded) => "Discarded unapplied preview changes",
+        (ZhTw, ToastDraftDiscarded) => "已撤銷未套用的試看變更",
+        (JaJp, ToastDraftDiscarded) => "未適用の試作変更を破棄しました",
 
         (ZhCn, ToastLightingServiceStopped) => "已停止 LightingService，正在重新连接控制器...",
         (EnUs, ToastLightingServiceStopped) => "Stopped LightingService, reconnecting controller...",
@@ -2232,10 +2628,10 @@ mod tests {
     }
 
     #[test]
-    fn all_50_presets_vibe_tags_zone_kinds_and_swatches_localized() {
-        assert_eq!(BUILTIN_PRESET_IDS.len(), 50);
+    fn all_86_presets_vibe_tags_zone_kinds_and_swatches_localized() {
+        assert_eq!(BUILTIN_PRESET_IDS.len(), 86);
         let presets = builtin_presets();
-        assert_eq!(presets.len(), 50);
+        assert_eq!(presets.len(), 86);
         let gpu_kind_name = format!("{:?}", ZoneKind::Gpu);
 
         for &lang in ResolvedLang::ALL {
@@ -2243,7 +2639,7 @@ mod tests {
                 let name = preset_name(lang, id, "__FALLBACK__");
                 assert_ne!(
                     name, "__FALLBACK__",
-                    "Missing localized 50-catalog preset name for ({lang:?}, {id})"
+                    "Missing localized 86-catalog preset name for ({lang:?}, {id})"
                 );
                 assert!(!name.trim().is_empty());
             }

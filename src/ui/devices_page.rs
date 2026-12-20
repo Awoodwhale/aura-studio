@@ -1,28 +1,32 @@
-//! Devices, Live Cooling Telemetry & Universal Zone Topology Editor page.
+//! Devices, Live Cooling Telemetry & Clean Lighting Zone Management page.
 //!
 //! Displays:
-//! 1. Multi-vendor GPU Telemetry Card (NVIDIA NVML full Temp/Load/Power/VRAM/Per-Fan RPM & %,
-//!    AMD ADL/DXGI, Intel DXGI) with thermal color coding and sleek gradient progress bars.
-//! 2. System Processor & Memory Card (`cpu_name`, thread count badge, live CPU % and RAM GiB).
-//! 3. Clean informational strip explaining passive 1-to-3 PWM fan splitter tachometer physics
-//!    and Aura Studio's zero-Ring-0 kernel driver commitment.
-//! 4. Connected Lighting Controller header + universal dynamic Zone Topology Editor
-//!    (rename, enable output, `ZoneKind` selector with vector icons, LED count & unit count).
+//! 1. Multi-vendor GPU Telemetry Card (NVIDIA NVML Temp/Load/Power/VRAM/Per-Fan RPM & %,
+//!    Zero-RPM stop detection, AMD ADL/DXGI, Intel DXGI) with adaptive Light & Dark styling.
+//! 2. Pure User-Mode Motherboard & Case Fan RPM Card (HWiNFO64 Shared Memory +
+//!    LibreHardwareMonitor/OpenHardwareMonitor WMI fallback, zero Ring-0 kernel drivers).
+//! 3. System Processor (with live CPU package/Tctl temperature when available) & Memory Cards.
+//! 4. Connected Lighting Controllers & clean two-layer Zone Cards:
+//!    - Primary face: hardware icon, live RGB status dot, friendly name, human status subtitle,
+//!      direct Zone Lighting switch, and "Tune Lights ->" Studio shortcut.
+//!    - Collapsed-by-default "Hardware Calibration" accordion for renaming, zone kind,
+//!      LED count, and visual unit count adjustments.
 
-use nsh_base::{button, input};
+use nsh_base::{button, input, switch};
 use nsh_core::prelude::*;
 
-use crate::engine::config::{ZoneConfig, ZoneKind};
+use crate::engine::config::{EffectMode, ZoneConfig, ZoneKind};
 use crate::engine::{ControllerStatus, DeviceStatusSnapshot};
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store;
-use crate::telemetry::{GpuFanTelemetry, GpuTelemetry};
-use crate::ui::controls::{
-    action_button, card, labeled_slider, section_title, status_badge, styled_switch,
+use crate::telemetry::{
+    GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry, TelemetryService,
 };
+use crate::ui::controls::{card, labeled_slider, section_title};
 use crate::ui::icons::{
-    self, ICON_CPU, ICON_DEVICES, ICON_FAN, ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY,
-    ICON_THERMOMETER, ICON_ZAP, svg_icon, svg_icon_reactive,
+    self, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU, ICON_DEVICES, ICON_FAN,
+    ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY, ICON_REFRESH, ICON_SETTINGS, ICON_THERMOMETER,
+    ICON_ZAP, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -49,23 +53,47 @@ fn page_header() -> impl IntoElement {
                     text(move || tr(store::lang(), TextKey::DevicesTitle))
                         .text_xl()
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                        .text_color(theme::text_primary()),
                 )
                 .child(
                     text(move || tr(store::lang(), TextKey::DevicesSubtitle))
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                        .text_color(theme::text_secondary()),
                 ),
         )
-        .child(action_button(
-            move || tr(store::lang(), TextKey::BtnReconnect),
-            false,
-            || store::reconnect_hardware(),
-        ))
+        .child(
+            button()
+                .on_press(|| {
+                    TelemetryService::global().refresh_now();
+                    store::reconnect_hardware();
+                })
+                .cursor_pointer()
+                .px_3()
+                .py_1p5()
+                .rounded(px(8.0))
+                .bg(theme::bg_elevated())
+                .border_1()
+                .border_color(theme::border_default())
+                .hover(|s| {
+                    s.bg(theme::bg_hover())
+                        .border_color(theme::border_strong())
+                })
+                .active(|s| s.opacity(0.78))
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+                .child(
+                    text(move || tr(store::lang(), TextKey::BtnReconnect))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text_primary()),
+                ),
+        )
 }
 
 // ---------------------------------------------------------------------------
-// Section 1 — Live Cooling & System Telemetry (SaaS Metrics Dashboard)
+// Section 1 — Live Cooling & Fan Speeds Dashboard
 // ---------------------------------------------------------------------------
 
 fn telemetry_section() -> impl IntoElement {
@@ -81,8 +109,8 @@ fn telemetry_section() -> impl IntoElement {
             )
             .otherwise(no_gpu_card),
         )
+        .child(motherboard_fans_card())
         .child(cpu_memory_card())
-        .child(pwm_splitter_info_strip())
 }
 
 fn gpu_telemetry_card() -> impl IntoElement {
@@ -110,12 +138,12 @@ fn gpu_telemetry_card() -> impl IntoElement {
                                 .size(px(36.0))
                                 .flex_shrink_0()
                                 .rounded(px(9.0))
-                                .bg(rgb(theme::ACCENT_CYAN_DIM))
+                                .bg(theme::accent_cyan_dim())
                                 .border_1()
-                                .border_color(rgb(theme::BORDER_DEFAULT))
+                                .border_color(theme::border_default())
                                 .items_center()
                                 .justify_center()
-                                .child(svg_icon(ICON_GAUGE, 18.0, theme::ACCENT_CYAN)),
+                                .child(svg_icon_adaptive(ICON_GPU, 18.0, theme::accent_cyan())),
                         )
                         .child(
                             view()
@@ -134,7 +162,7 @@ fn gpu_telemetry_card() -> impl IntoElement {
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .truncate()
-                                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                                    .text_color(theme::text_primary()),
                                 )
                                 .child(
                                     text(move || {
@@ -147,7 +175,7 @@ fn gpu_telemetry_card() -> impl IntoElement {
                                     })
                                     .text_xs()
                                     .tabular_nums()
-                                    .text_color(rgb(theme::TEXT_MUTED)),
+                                    .text_color(theme::text_muted()),
                                 ),
                         ),
                 )
@@ -168,7 +196,7 @@ fn gpu_telemetry_card() -> impl IntoElement {
             view()
                 .pt_3()
                 .border_t_1()
-                .border_color(rgb(theme::BORDER_SUBTLE))
+                .border_color(theme::border_subtle())
                 .gap_2p5()
                 .child(
                     view()
@@ -180,12 +208,12 @@ fn gpu_telemetry_card() -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .gap_1p5()
-                                .child(svg_icon(ICON_FAN, 13.0, theme::ACCENT_CYAN))
+                                .child(svg_icon_adaptive(ICON_FAN, 13.0, theme::accent_cyan()))
                                 .child(
                                     text(move || tr(store::lang(), TextKey::TelemetryGpuFans))
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                                        .text_color(theme::text_secondary()),
                                 ),
                         )
                         .child(
@@ -199,7 +227,7 @@ fn gpu_telemetry_card() -> impl IntoElement {
                             })
                             .text_xs()
                             .tabular_nums()
-                            .text_color(rgb(theme::TEXT_MUTED)),
+                            .text_color(theme::text_muted()),
                         ),
                 )
                 .child(
@@ -218,9 +246,9 @@ fn gpu_telemetry_card() -> impl IntoElement {
                             .px_3()
                             .py_2()
                             .rounded(px(8.0))
-                            .bg(rgb(theme::BG_SURFACE))
+                            .bg(theme::bg_surface())
                             .border_1()
-                            .border_color(rgb(theme::BORDER_SUBTLE))
+                            .border_color(theme::border_subtle())
                             .flex_row()
                             .items_center()
                             .justify_between()
@@ -229,18 +257,18 @@ fn gpu_telemetry_card() -> impl IntoElement {
                                     .flex_row()
                                     .items_center()
                                     .gap_2()
-                                    .child(svg_icon(ICON_FAN, 14.0, theme::TEXT_MUTED))
+                                    .child(svg_icon_adaptive(ICON_FAN, 14.0, theme::text_muted()))
                                     .child(
                                         text(move || fan_prefix(store::lang(), 0))
                                             .text_xs()
-                                            .text_color(rgb(theme::TEXT_MUTED)),
+                                            .text_color(theme::text_muted()),
                                     ),
                             )
                             .child(
                                 text("-- RPM  ·  --%")
                                     .text_xs()
                                     .tabular_nums()
-                                    .text_color(rgb(theme::TEXT_MUTED)),
+                                    .text_color(theme::text_muted()),
                             )
                     }),
                 ),
@@ -250,17 +278,11 @@ fn gpu_telemetry_card() -> impl IntoElement {
 fn gpu_vendor_badge(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
     view()
         .px_2p5()
-        .py_1()
+        .py_0p5()
         .rounded_full()
         .border_1()
-        .border_color(move || {
-            let (fg, _) = vendor_badge_colors(&gpu_sig.get().vendor);
-            rgb(fg)
-        })
-        .bg(move || {
-            let (_, bg) = vendor_badge_colors(&gpu_sig.get().vendor);
-            rgb(bg)
-        })
+        .border_color(move || vendor_badge_colors(&gpu_sig.get().vendor).0)
+        .bg(move || vendor_badge_colors(&gpu_sig.get().vendor).1)
         .child(
             text(move || {
                 let v = gpu_sig.get().vendor;
@@ -272,10 +294,7 @@ fn gpu_vendor_badge(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
             })
             .text_xs()
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(move || {
-                let (fg, _) = vendor_badge_colors(&gpu_sig.get().vendor);
-                rgb(fg)
-            }),
+            .text_color(move || vendor_badge_colors(&gpu_sig.get().vendor).0),
         )
 }
 
@@ -286,13 +305,15 @@ fn gpu_temp_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_1p5()
-                .child(svg_icon_reactive(ICON_THERMOMETER, 13.0, move || {
-                    rgb(thermal_color_hex(gpu_sig.get().temp_c))
-                }))
+                .child(svg_icon_adaptive_reactive(
+                    ICON_THERMOMETER,
+                    13.0,
+                    move || thermal_color_adaptive(gpu_sig.get().temp_c.map(|t| t as f32)),
+                ))
                 .child(
                     text(move || tr(store::lang(), TextKey::TelemetryGpuTemp))
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED)),
+                        .text_color(theme::text_muted()),
                 ),
         )
         .child(
@@ -303,20 +324,20 @@ fn gpu_temp_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
             .text_lg()
             .font_weight(FontWeight::BOLD)
             .tabular_nums()
-            .text_color(move || rgb(thermal_color_hex(gpu_sig.get().temp_c))),
+            .text_color(move || thermal_color_adaptive(gpu_sig.get().temp_c.map(|t| t as f32))),
         )
         .child(
             view()
                 .w_full()
                 .h(px(4.0))
                 .rounded_full()
-                .bg(rgb(theme::BG_TRACK))
+                .bg(theme::bg_track())
                 .overflow_hidden()
                 .child(
                     view()
                         .h_full()
                         .rounded_full()
-                        .bg(move || rgb(thermal_color_hex(gpu_sig.get().temp_c)))
+                        .bg(move || thermal_color_adaptive(gpu_sig.get().temp_c.map(|t| t as f32)))
                         .style_with(move |s| {
                             let frac = gpu_sig
                                 .get()
@@ -336,11 +357,11 @@ fn gpu_load_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_1p5()
-                .child(svg_icon(ICON_GAUGE, 13.0, theme::ACCENT_CYAN))
+                .child(svg_icon_adaptive(ICON_GAUGE, 13.0, theme::accent_cyan()))
                 .child(
                     text(move || tr(store::lang(), TextKey::TelemetryGpuLoad))
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED)),
+                        .text_color(theme::text_muted()),
                 ),
         )
         .child(
@@ -351,7 +372,7 @@ fn gpu_load_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
             .text_lg()
             .font_weight(FontWeight::BOLD)
             .tabular_nums()
-            .text_color(rgb(theme::TEXT_PRIMARY)),
+            .text_color(theme::text_primary()),
         )
         .child(gradient_progress_bar(
             move || {
@@ -362,8 +383,8 @@ fn gpu_load_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                     .unwrap_or(0.0)
             },
             4.0,
-            theme::ACCENT_CYAN,
-            theme::ACCENT_VIOLET,
+            theme::accent_cyan(),
+            theme::accent_violet(),
         ))
 }
 
@@ -374,11 +395,11 @@ fn gpu_power_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_1p5()
-                .child(svg_icon(ICON_ZAP, 13.0, theme::ACCENT_AMBER))
+                .child(svg_icon_adaptive(ICON_ZAP, 13.0, theme::accent_amber()))
                 .child(
                     text(move || tr(store::lang(), TextKey::TelemetryGpuPower))
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED)),
+                        .text_color(theme::text_muted()),
                 ),
         )
         .child(
@@ -394,7 +415,7 @@ fn gpu_power_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                     .text_lg()
                     .font_weight(FontWeight::BOLD)
                     .tabular_nums()
-                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                    .text_color(theme::text_primary()),
                 )
                 .child(
                     text(move || match gpu_sig.get().power_limit_w {
@@ -403,7 +424,7 @@ fn gpu_power_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                     })
                     .text_xs()
                     .tabular_nums()
-                    .text_color(rgb(theme::TEXT_MUTED)),
+                    .text_color(theme::text_muted()),
                 ),
         )
         .child(gradient_progress_bar(
@@ -416,8 +437,8 @@ fn gpu_power_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                 }
             },
             4.0,
-            theme::ACCENT_AMBER,
-            theme::ACCENT_PINK,
+            theme::accent_amber(),
+            theme::accent_pink(),
         ))
 }
 
@@ -428,11 +449,11 @@ fn gpu_vram_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_1p5()
-                .child(svg_icon(ICON_MEMORY, 13.0, theme::ACCENT_VIOLET))
+                .child(svg_icon_adaptive(ICON_MEMORY, 13.0, theme::accent_violet()))
                 .child(
                     text(move || tr(store::lang(), TextKey::TelemetryVram))
                         .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED)),
+                        .text_color(theme::text_muted()),
                 ),
         )
         .child(
@@ -456,7 +477,7 @@ fn gpu_vram_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
             .text_sm()
             .font_weight(FontWeight::BOLD)
             .tabular_nums()
-            .text_color(rgb(theme::TEXT_PRIMARY)),
+            .text_color(theme::text_primary()),
         )
         .child(gradient_progress_bar(
             move || {
@@ -467,19 +488,24 @@ fn gpu_vram_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                 }
             },
             4.0,
-            theme::ACCENT_VIOLET,
-            theme::ACCENT_CYAN,
+            theme::accent_violet(),
+            theme::accent_cyan(),
         ))
 }
 
 fn gpu_fan_row(fan_sig: ReadSignal<GpuFanTelemetry>) -> impl IntoElement {
+    let is_zero_rpm = move || {
+        let f = fan_sig.get();
+        f.duty_pct == Some(0) && f.rpm == Some(0)
+    };
+
     view()
         .px_3()
         .py_2p5()
         .rounded(px(9.0))
-        .bg(rgb(theme::BG_SURFACE))
+        .bg(theme::bg_surface())
         .border_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .gap_2()
         .child(
             view()
@@ -492,12 +518,18 @@ fn gpu_fan_row(fan_sig: ReadSignal<GpuFanTelemetry>) -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(svg_icon(ICON_FAN, 15.0, theme::ACCENT_CYAN))
+                        .child(svg_icon_adaptive_reactive(ICON_FAN, 15.0, move || {
+                            if is_zero_rpm() {
+                                theme::text_muted()
+                            } else {
+                                theme::accent_cyan()
+                            }
+                        }))
                         .child(
                             text(move || fan_prefix(store::lang(), fan_sig.get().index))
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::TEXT_PRIMARY)),
+                                .text_color(theme::text_primary()),
                         ),
                 )
                 .child(
@@ -506,23 +538,65 @@ fn gpu_fan_row(fan_sig: ReadSignal<GpuFanTelemetry>) -> impl IntoElement {
                         .items_center()
                         .gap_2()
                         .child(
-                            text(move || match fan_sig.get().rpm {
-                                Some(rpm) => format!("{rpm} RPM"),
-                                None => "-- RPM".to_string(),
+                            text(move || {
+                                let f = fan_sig.get();
+                                if f.duty_pct == Some(0) && f.rpm == Some(0) {
+                                    tr(store::lang(), TextKey::TelemetryFanZeroRpm).to_string()
+                                } else {
+                                    match f.rpm {
+                                        Some(rpm) => format!("{rpm} RPM"),
+                                        None => "-- RPM".to_string(),
+                                    }
+                                }
                             })
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .tabular_nums()
-                            .text_color(rgb(theme::TEXT_PRIMARY)),
+                            .text_color(move || {
+                                if is_zero_rpm() {
+                                    theme::text_secondary()
+                                } else {
+                                    theme::text_primary()
+                                }
+                            }),
                         )
-                        .child(status_badge(
-                            move || match fan_sig.get().duty_pct {
-                                Some(pct) => format!("{pct}%"),
-                                None => "--".to_string(),
-                            },
-                            theme::ACCENT_CYAN,
-                            theme::ACCENT_CYAN_DIM,
-                        )),
+                        .child(
+                            view()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_full()
+                                .border_1()
+                                .border_color(move || {
+                                    if is_zero_rpm() {
+                                        theme::border_default()
+                                    } else {
+                                        theme::accent_cyan()
+                                    }
+                                })
+                                .bg(move || {
+                                    if is_zero_rpm() {
+                                        theme::bg_elevated()
+                                    } else {
+                                        theme::accent_cyan_dim()
+                                    }
+                                })
+                                .child(
+                                    text(move || match fan_sig.get().duty_pct {
+                                        Some(pct) => format!("{pct}%"),
+                                        None => "--".to_string(),
+                                    })
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .tabular_nums()
+                                    .text_color(move || {
+                                        if is_zero_rpm() {
+                                            theme::text_muted()
+                                        } else {
+                                            theme::accent_cyan()
+                                        }
+                                    }),
+                                ),
+                        ),
                 ),
         )
         .child(gradient_progress_bar(
@@ -534,8 +608,8 @@ fn gpu_fan_row(fan_sig: ReadSignal<GpuFanTelemetry>) -> impl IntoElement {
                     .unwrap_or(0.0)
             },
             6.0,
-            theme::ACCENT_CYAN,
-            theme::ACCENT_VIOLET,
+            theme::accent_cyan(),
+            theme::accent_violet(),
         ))
 }
 
@@ -550,20 +624,235 @@ fn no_gpu_card() -> impl IntoElement {
                     .size(px(32.0))
                     .flex_shrink_0()
                     .rounded(px(8.0))
-                    .bg(rgb(theme::BG_SURFACE))
+                    .bg(theme::bg_surface())
                     .border_1()
-                    .border_color(rgb(theme::BORDER_SUBTLE))
+                    .border_color(theme::border_subtle())
                     .items_center()
                     .justify_center()
-                    .child(svg_icon(ICON_INFO, 16.0, theme::TEXT_MUTED)),
+                    .child(svg_icon_adaptive(ICON_INFO, 16.0, theme::text_muted())),
             )
             .child(
                 text(move || tr(store::lang(), TextKey::TelemetryNoGpu))
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_SECONDARY)),
+                    .text_color(theme::text_secondary()),
             ),
     )
 }
+
+// ---------------------------------------------------------------------------
+// Motherboard & Case Fan RPM Card (Pure User-Mode HWiNFO64 / LHM WMI)
+// ---------------------------------------------------------------------------
+
+fn motherboard_fans_card() -> impl IntoElement {
+    let fans_sig = computed(|| store::state().with(|s| s.telemetry.get().motherboard_fans));
+    let source_sig = computed(|| store::state().with(|s| s.telemetry.get().fan_sensor_source));
+
+    card()
+        .gap_3p5()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2p5()
+                        .min_w(px(0.0))
+                        .flex_1()
+                        .child(
+                            view()
+                                .size(px(32.0))
+                                .flex_shrink_0()
+                                .rounded(px(8.0))
+                                .bg(theme::accent_emerald_dim())
+                                .border_1()
+                                .border_color(theme::border_default())
+                                .items_center()
+                                .justify_center()
+                                .child(svg_icon_adaptive(ICON_FAN, 16.0, theme::accent_emerald())),
+                        )
+                        .child(
+                            text(move || tr(store::lang(), TextKey::TelemetryMbFans))
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .truncate()
+                                .text_color(theme::text_primary()),
+                        ),
+                )
+                .child(when(
+                    move || !fans_sig.get().is_empty() && source_sig.get().is_some(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .flex_shrink_0()
+                            .child(adaptive_pill(
+                                move || {
+                                    let src = source_sig.get().unwrap_or_default();
+                                    format!(
+                                        "{}: {src}",
+                                        tr(store::lang(), TextKey::TelemetrySensorSource)
+                                    )
+                                },
+                                theme::accent_emerald(),
+                                theme::accent_emerald_dim(),
+                                theme::border_default(),
+                            ))
+                            .child(
+                                text(move || {
+                                    i18n::fan_count_fmt(store::lang(), fans_sig.get().len() as u8)
+                                })
+                                .text_xs()
+                                .tabular_nums()
+                                .text_color(theme::text_muted()),
+                            )
+                    },
+                )),
+        )
+        .child(
+            when(
+                move || !fans_sig.get().is_empty(),
+                move || {
+                    view()
+                        .w_full()
+                        .grid()
+                        .grid_cols(2)
+                        .gap_2p5()
+                        .child(each(
+                            move || fans_sig.get(),
+                            |f| f.name.clone(),
+                            |fan_sig, _| mb_fan_tile(fan_sig),
+                        ))
+                },
+            )
+            .otherwise(|| {
+                view()
+                    .px_3p5()
+                    .py_3()
+                    .rounded(px(10.0))
+                    .bg(theme::bg_surface())
+                    .border_1()
+                    .border_color(theme::border_subtle())
+                    .flex_row()
+                    .items_start()
+                    .gap_3()
+                    .child(
+                        view()
+                            .size(px(28.0))
+                            .flex_shrink_0()
+                            .rounded(px(7.0))
+                            .bg(theme::accent_cyan_dim())
+                            .items_center()
+                            .justify_center()
+                            .child(svg_icon_adaptive(ICON_INFO, 15.0, theme::accent_cyan())),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(
+                                text(move || {
+                                    tr(store::lang(), TextKey::TelemetryMbFansMissingTitle)
+                                })
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::text_primary()),
+                            )
+                            .child(
+                                text(move || {
+                                    tr(store::lang(), TextKey::TelemetryMbFansMissingBody)
+                                })
+                                .text_xs()
+                                .text_color(theme::text_secondary()),
+                            ),
+                    )
+            }),
+        )
+}
+
+fn mb_fan_tile(fan_sig: ReadSignal<MotherboardFanTelemetry>) -> impl IntoElement {
+    let is_stopped = move || fan_sig.get().rpm == 0;
+
+    view()
+        .px_3()
+        .py_2p5()
+        .rounded(px(9.0))
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .gap_2()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(svg_icon_adaptive_reactive(ICON_FAN, 14.0, move || {
+                            if is_stopped() {
+                                theme::text_muted()
+                            } else {
+                                theme::accent_emerald()
+                            }
+                        }))
+                        .child(
+                            text(move || fan_sig.get().name)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .truncate()
+                                .text_color(theme::text_primary()),
+                        ),
+                )
+                .child(
+                    text(move || {
+                        let rpm = fan_sig.get().rpm;
+                        if rpm == 0 {
+                            tr(store::lang(), TextKey::TelemetryFanZeroRpm).to_string()
+                        } else {
+                            format!("{rpm} RPM")
+                        }
+                    })
+                    .text_xs()
+                    .font_weight(FontWeight::BOLD)
+                    .tabular_nums()
+                    .flex_shrink_0()
+                    .text_color(move || {
+                        if is_stopped() {
+                            theme::text_muted()
+                        } else {
+                            theme::text_primary()
+                        }
+                    }),
+                ),
+        )
+        .child(gradient_progress_bar(
+            move || {
+                let f = fan_sig.get();
+                let is_pump = f.name.to_ascii_lowercase().contains("pump")
+                    || f.name.to_ascii_lowercase().contains("aio");
+                let max_rpm = if is_pump { 3600.0 } else { 2400.0 };
+                (f.rpm as f32 / max_rpm).clamp(0.0, 1.0)
+            },
+            5.0,
+            theme::accent_emerald(),
+            theme::accent_cyan(),
+        ))
+}
+
+// ---------------------------------------------------------------------------
+// CPU (with Live Temp when available) & Memory Cards
+// ---------------------------------------------------------------------------
 
 fn cpu_memory_card() -> impl IntoElement {
     let telem_sig = computed(|| store::state().with(|s| s.telemetry.get()));
@@ -588,18 +877,19 @@ fn cpu_memory_card() -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .gap_2()
-                                .child(svg_icon(ICON_CPU, 15.0, theme::ACCENT_VIOLET))
+                                .child(svg_icon_adaptive(ICON_CPU, 15.0, theme::accent_violet()))
                                 .child(
                                     text(move || tr(store::lang(), TextKey::TelemetryCpu))
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                                        .text_color(theme::text_secondary()),
                                 ),
                         )
-                        .child(status_badge(
+                        .child(adaptive_pill(
                             move || cpu_cores_label(store::lang(), telem_sig.get().cpu_cores),
-                            theme::ACCENT_VIOLET,
-                            theme::ACCENT_VIOLET_DIM,
+                            theme::accent_violet(),
+                            theme::accent_violet_dim(),
+                            theme::border_default(),
                         )),
                 )
                 .child(
@@ -614,7 +904,7 @@ fn cpu_memory_card() -> impl IntoElement {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .truncate()
-                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                    .text_color(theme::text_primary()),
                 )
                 .child(
                     view()
@@ -627,25 +917,105 @@ fn cpu_memory_card() -> impl IntoElement {
                                 .child(
                                     text(move || tr(store::lang(), TextKey::TelemetryCpuLoad))
                                         .text_xs()
-                                        .text_color(rgb(theme::TEXT_MUTED)),
+                                        .text_color(theme::text_muted()),
                                 )
                                 .child(
                                     text(move || {
-                                        format!("{:.0}%", telem_sig.get().cpu_usage_pct.clamp(0.0, 100.0))
+                                        format!(
+                                            "{:.0}%",
+                                            telem_sig.get().cpu_usage_pct.clamp(0.0, 100.0)
+                                        )
                                     })
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .tabular_nums()
-                                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                                    .text_color(theme::text_primary()),
                                 ),
                         )
                         .child(gradient_progress_bar(
                             move || telem_sig.get().cpu_usage_pct / 100.0,
                             6.0,
-                            theme::ACCENT_VIOLET,
-                            theme::ACCENT_PINK,
+                            theme::accent_violet(),
+                            theme::accent_pink(),
                         )),
-                ),
+                )
+                .child(when(
+                    move || telem_sig.get().cpu_temp_c.is_some(),
+                    move || {
+                        view()
+                            .px_2p5()
+                            .py_2()
+                            .rounded(px(8.0))
+                            .bg(theme::bg_surface())
+                            .border_1()
+                            .border_color(theme::border_subtle())
+                            .gap_1p5()
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(svg_icon_adaptive_reactive(
+                                                ICON_THERMOMETER,
+                                                13.0,
+                                                move || {
+                                                    thermal_color_adaptive(
+                                                        telem_sig.get().cpu_temp_c,
+                                                    )
+                                                },
+                                            ))
+                                            .child(
+                                                text(move || {
+                                                    tr(store::lang(), TextKey::TelemetryCpuTemp)
+                                                })
+                                                .text_xs()
+                                                .text_color(theme::text_muted()),
+                                            ),
+                                    )
+                                    .child(
+                                        text(move || match telem_sig.get().cpu_temp_c {
+                                            Some(t) => format!("{t:.0}°C"),
+                                            None => "--".to_string(),
+                                        })
+                                        .text_xs()
+                                        .font_weight(FontWeight::BOLD)
+                                        .tabular_nums()
+                                        .text_color(move || {
+                                            thermal_color_adaptive(telem_sig.get().cpu_temp_c)
+                                        }),
+                                    ),
+                            )
+                            .child(
+                                view()
+                                    .w_full()
+                                    .h(px(4.0))
+                                    .rounded_full()
+                                    .bg(theme::bg_track())
+                                    .overflow_hidden()
+                                    .child(
+                                        view()
+                                            .h_full()
+                                            .rounded_full()
+                                            .bg(move || {
+                                                thermal_color_adaptive(telem_sig.get().cpu_temp_c)
+                                            })
+                                            .style_with(move |s| {
+                                                let frac = telem_sig
+                                                    .get()
+                                                    .cpu_temp_c
+                                                    .map(|t| (t / 100.0).clamp(0.0, 1.0))
+                                                    .unwrap_or(0.0);
+                                                s.w(relative(frac))
+                                            }),
+                                    ),
+                            )
+                    },
+                )),
         )
         .child(
             // System Memory Card
@@ -664,18 +1034,23 @@ fn cpu_memory_card() -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .gap_2()
-                                .child(svg_icon(ICON_MEMORY, 15.0, theme::ACCENT_EMERALD))
+                                .child(svg_icon_adaptive(
+                                    ICON_MEMORY,
+                                    15.0,
+                                    theme::accent_emerald(),
+                                ))
                                 .child(
                                     text(move || tr(store::lang(), TextKey::TelemetryMemory))
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                                        .text_color(theme::text_secondary()),
                                 ),
                         )
-                        .child(status_badge(
+                        .child(adaptive_pill(
                             move || format!("{}%", telem_sig.get().ram_load_pct),
-                            theme::ACCENT_EMERALD,
-                            theme::ACCENT_EMERALD_DIM,
+                            theme::accent_emerald(),
+                            theme::accent_emerald_dim(),
+                            theme::border_default(),
                         )),
                 )
                 .child(
@@ -694,7 +1069,7 @@ fn cpu_memory_card() -> impl IntoElement {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .tabular_nums()
-                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                    .text_color(theme::text_primary()),
                 )
                 .child(
                     view()
@@ -707,68 +1082,28 @@ fn cpu_memory_card() -> impl IntoElement {
                                 .child(
                                     text(move || tr(store::lang(), TextKey::TelemetryMemory))
                                         .text_xs()
-                                        .text_color(rgb(theme::TEXT_MUTED)),
+                                        .text_color(theme::text_muted()),
                                 )
                                 .child(
                                     text(move || format!("{}%", telem_sig.get().ram_load_pct))
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .tabular_nums()
-                                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                                        .text_color(theme::text_primary()),
                                 ),
                         )
                         .child(gradient_progress_bar(
                             move || telem_sig.get().ram_load_pct as f32 / 100.0,
                             6.0,
-                            theme::ACCENT_EMERALD,
-                            theme::ACCENT_CYAN,
+                            theme::accent_emerald(),
+                            theme::accent_cyan(),
                         )),
                 ),
         )
 }
 
-fn pwm_splitter_info_strip() -> impl IntoElement {
-    view()
-        .rounded(px(12.0))
-        .bg(rgb(theme::BG_SURFACE))
-        .border_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
-        .px_4()
-        .py_3()
-        .flex_row()
-        .items_start()
-        .gap_3()
-        .child(
-            view()
-                .size(px(28.0))
-                .flex_shrink_0()
-                .rounded(px(7.0))
-                .bg(rgb(theme::ACCENT_CYAN_DIM))
-                .items_center()
-                .justify_center()
-                .child(svg_icon(ICON_INFO, 15.0, theme::ACCENT_CYAN)),
-        )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap_1()
-                .child(
-                    text(move || tr(store::lang(), TextKey::TelemetryPwmNoteTitle))
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(theme::TEXT_PRIMARY)),
-                )
-                .child(
-                    text(move || tr(store::lang(), TextKey::TelemetryPwmNoteBody))
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_SECONDARY)),
-                ),
-        )
-}
-
 // ---------------------------------------------------------------------------
-// Section 2 — Connected Lighting Controllers & Universal Zone Topology Editor
+// Section 2 — Connected Lighting Controllers & Clean Zone Cards
 // ---------------------------------------------------------------------------
 
 fn effective_controllers(st: &DeviceStatusSnapshot) -> Vec<ControllerStatus> {
@@ -854,10 +1189,10 @@ fn controller_group_view(
         .child(when(
             move || !matching_zones_sig.get().is_empty(),
             move || {
-                view().gap_3().child(each(
+                view().gap_2p5().child(each(
                     move || matching_zones_sig.get(),
                     |z| z.id.clone(),
-                    |zone_sig, _| zone_topology_card(zone_sig),
+                    |zone_sig, _| zone_card(zone_sig),
                 ))
             },
         ))
@@ -890,15 +1225,15 @@ fn controller_header_card(
                                 .bg(move || {
                                     let (_, st) = entry_sig.get();
                                     if st.is_virtual {
-                                        rgb(theme::ACCENT_VIOLET_DIM)
+                                        theme::accent_violet_dim()
                                     } else if st.connected {
-                                        rgb(theme::ACCENT_EMERALD_DIM)
+                                        theme::accent_emerald_dim()
                                     } else {
-                                        rgb(theme::ACCENT_WARN_DIM)
+                                        theme::accent_warn_dim()
                                     }
                                 })
                                 .border_1()
-                                .border_color(rgb(theme::BORDER_DEFAULT))
+                                .border_color(theme::border_default())
                                 .items_center()
                                 .justify_center()
                                 .child(dynamic(move || {
@@ -912,13 +1247,13 @@ fn controller_header_card(
                                         ICON_DEVICES
                                     };
                                     let color = if st.is_virtual {
-                                        theme::ACCENT_VIOLET
+                                        theme::accent_violet()
                                     } else if st.connected {
-                                        theme::ACCENT_EMERALD
+                                        theme::accent_emerald()
                                     } else {
-                                        theme::ACCENT_AMBER
+                                        theme::accent_amber()
                                     };
-                                    svg_icon(icon, 18.0, color)
+                                    svg_icon_adaptive(icon, 18.0, color)
                                 })),
                         )
                         .child(
@@ -931,17 +1266,18 @@ fn controller_header_card(
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .truncate()
-                                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                                        .text_color(theme::text_primary()),
                                 )
                                 .child(
                                     view()
                                         .flex_row()
                                         .items_center()
                                         .gap_2()
-                                        .child(status_badge(
+                                        .child(adaptive_pill(
                                             move || entry_sig.get().1.vendor,
-                                            theme::TEXT_SECONDARY,
-                                            theme::BG_ELEVATED,
+                                            theme::text_secondary(),
+                                            theme::bg_elevated(),
+                                            theme::border_subtle(),
                                         ))
                                         .child(
                                             text(move || {
@@ -962,7 +1298,7 @@ fn controller_header_card(
                                             })
                                             .text_xs()
                                             .tabular_nums()
-                                            .text_color(rgb(theme::TEXT_MUTED)),
+                                            .text_color(theme::text_muted()),
                                         ),
                                 ),
                         ),
@@ -977,12 +1313,13 @@ fn controller_header_card(
                             when(
                                 move || entry_sig.get().1.is_virtual,
                                 || {
-                                    status_badge(
+                                    adaptive_pill(
                                         move || {
                                             tr(store::lang(), TextKey::BadgeVirtualDemo).to_string()
                                         },
-                                        theme::ACCENT_VIOLET,
-                                        theme::ACCENT_VIOLET_DIM,
+                                        theme::accent_violet(),
+                                        theme::accent_violet_dim(),
+                                        theme::accent_violet(),
                                     )
                                 },
                             )
@@ -990,23 +1327,25 @@ fn controller_header_card(
                                 when(
                                     move || entry_sig.get().1.connected,
                                     || {
-                                        status_badge(
+                                        adaptive_pill(
                                             move || {
                                                 tr(store::lang(), TextKey::StatusReady).to_string()
                                             },
-                                            theme::ACCENT_EMERALD,
-                                            theme::ACCENT_EMERALD_DIM,
+                                            theme::accent_emerald(),
+                                            theme::accent_emerald_dim(),
+                                            theme::accent_emerald(),
                                         )
                                     },
                                 )
                                 .otherwise(|| {
-                                    status_badge(
+                                    adaptive_pill(
                                         move || {
                                             tr(store::lang(), TextKey::StatusDisconnected)
                                                 .to_string()
                                         },
-                                        theme::ACCENT_AMBER,
-                                        theme::ACCENT_WARN_DIM,
+                                        theme::accent_amber(),
+                                        theme::accent_warn_dim(),
+                                        theme::accent_amber(),
                                     )
                                 })
                             }),
@@ -1023,273 +1362,573 @@ fn controller_header_card(
                     .px_3()
                     .py_2()
                     .rounded(px(8.0))
-                    .bg(rgb(theme::ACCENT_WARN_DIM))
+                    .bg(theme::accent_warn_dim())
                     .border_1()
-                    .border_color(rgb(theme::ACCENT_AMBER))
+                    .border_color(theme::accent_amber())
                     .child(
                         text(move || entry_sig.get().1.last_error.unwrap_or_default())
                             .text_xs()
-                            .text_color(rgb(theme::TEXT_SECONDARY)),
+                            .text_color(theme::text_secondary()),
                     )
             },
         ))
 }
 
-fn zone_topology_card(zone_sig: ReadSignal<ZoneConfig>) -> impl IntoElement {
+fn zone_card(zone_sig: ReadSignal<ZoneConfig>) -> impl IntoElement {
     let initial = zone_sig.get_untracked();
-    let zone_id_name = initial.id.clone();
     let zone_id_enable = initial.id.clone();
-    let zone_id_kind = initial.id.clone();
-    let zone_id_led = initial.id.clone();
-    let zone_id_dev = initial.id.clone();
-    let max_leds = initial.max_leds.min(120).max(1);
-    let zone_id_tag = initial.id.clone();
+    let zone_id_tune = initial.id.clone();
+    let zone_id_calib = initial.id.clone();
+    let calib_open = signal(false);
+
+    let zone_status_sig = computed(move || {
+        let z = zone_sig.get();
+        let cfg = store::state().with(|s| s.config.get());
+        let eff = if cfg.sync_all {
+            cfg.global_effect
+        } else {
+            z.effect.clone()
+        };
+        let active = cfg.master_power && z.enabled && eff.mode != EffectMode::Off;
+        (active, eff.mode, eff.primary)
+    });
 
     card()
-        .gap_3p5()
+        .gap_3()
         .child(
-            // Top row: Zone icon + editable Zone Name input + Enable switch
+            // Layer 1: Primary Clean Card Face
             view()
                 .flex_row()
                 .items_center()
                 .justify_between()
                 .gap_3()
                 .child(
+                    // Left: Zone icon + Live RGB dot + Friendly name + Human status subtitle
                     view()
                         .flex_row()
                         .items_center()
-                        .gap_2p5()
+                        .gap_3()
                         .flex_1()
                         .min_w(px(0.0))
                         .child(
                             view()
-                                .size(px(32.0))
+                                .size(px(36.0))
                                 .flex_shrink_0()
-                                .rounded(px(8.0))
-                                .bg(rgb(theme::BG_SURFACE))
+                                .rounded(px(9.0))
+                                .bg(move || {
+                                    if zone_status_sig.get().0 {
+                                        theme::accent_cyan_dim()
+                                    } else {
+                                        theme::bg_surface()
+                                    }
+                                })
                                 .border_1()
-                                .border_color(rgb(theme::BORDER_DEFAULT))
+                                .border_color(move || {
+                                    if zone_status_sig.get().0 {
+                                        theme::border_default()
+                                    } else {
+                                        theme::border_subtle()
+                                    }
+                                })
                                 .items_center()
                                 .justify_center()
                                 .child(dynamic(move || {
                                     let kind = zone_sig.get().kind;
-                                    let enabled = zone_sig.get().enabled;
+                                    let active = zone_status_sig.get().0;
                                     let icon = icons::icon_for_zone_kind(zone_kind_id(kind));
-                                    let color = if enabled {
-                                        theme::ACCENT_CYAN
+                                    let color = if active {
+                                        theme::accent_cyan()
                                     } else {
-                                        theme::TEXT_MUTED
+                                        theme::text_muted()
                                     };
-                                    svg_icon(icon, 16.0, color)
+                                    svg_icon_adaptive(icon, 17.0, color)
                                 })),
                         )
                         .child(
                             view()
                                 .flex_1()
                                 .min_w(px(0.0))
-                                .gap_1()
+                                .gap_0p5()
                                 .child(
                                     view()
                                         .flex_row()
                                         .items_center()
                                         .gap_2()
                                         .child(
-                                            text(move || tr(store::lang(), TextKey::LabelZoneName))
-                                                .text_xs()
-                                                .text_color(rgb(theme::TEXT_MUTED)),
+                                            // Live RGB glow indicator dot
+                                            view()
+                                                .size(px(8.0))
+                                                .flex_shrink_0()
+                                                .rounded_full()
+                                                .bg(move || {
+                                                    let (active, _, color) = zone_status_sig.get();
+                                                    if active {
+                                                        theme::solid(theme::rgb_u8(
+                                                            color.r, color.g, color.b,
+                                                        ))
+                                                    } else {
+                                                        theme::bg_track()
+                                                    }
+                                                }),
                                         )
                                         .child(
-                                            text(zone_id_tag)
-                                                .text_xs()
-                                                .tabular_nums()
-                                                .text_color(rgb(theme::TEXT_MUTED)),
+                                            text(move || {
+                                                let z = zone_sig.get();
+                                                if z.name.trim().is_empty() {
+                                                    z.id
+                                                } else {
+                                                    z.name
+                                                }
+                                            })
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .truncate()
+                                            .text_color(theme::text_primary()),
                                         ),
                                 )
                                 .child(
-                                    input()
-                                        .value(move || zone_sig.get().name)
-                                        .on_change(move |next: &str| {
-                                            store::update_zone(&zone_id_name, |z| {
-                                                z.name = next.to_owned();
-                                            });
-                                        })
-                                        .placeholder(move || {
-                                            tr(store::lang(), TextKey::LabelZoneName).to_string()
-                                        })
-                                        .placeholder_color(|| Hsla::from(rgb(theme::TEXT_MUTED)))
-                                        .caret_color(|| Hsla::from(rgb(theme::ACCENT_CYAN)))
-                                        .w_full()
-                                        .max_w(px(320.0))
-                                        .h(px(30.0))
-                                        .px_2p5()
-                                        .text_xs()
-                                        .text_color(rgb(theme::TEXT_PRIMARY))
-                                        .bg(rgb(theme::BG_SURFACE))
-                                        .rounded(px(7.0))
-                                        .border_1()
-                                        .border_color(rgb(theme::BORDER_DEFAULT)),
+                                    // Clear human status subtitle ("运行中 · 极光丝绸" / "已关闭")
+                                    text(move || {
+                                        let lang = store::lang();
+                                        let (active, mode, _) = zone_status_sig.get();
+                                        if active {
+                                            format!(
+                                                "{} · {}",
+                                                tr(lang, TextKey::ZoneStatusOn),
+                                                i18n::effect_mode_label(lang, mode)
+                                            )
+                                        } else {
+                                            tr(lang, TextKey::ZoneStatusOff).to_string()
+                                        }
+                                    })
+                                    .text_xs()
+                                    .text_color(move || {
+                                        if zone_status_sig.get().0 {
+                                            theme::text_secondary()
+                                        } else {
+                                            theme::text_muted()
+                                        }
+                                    }),
                                 ),
                         ),
                 )
                 .child(
-                    view().w(px(210.0)).flex_shrink_0().child(styled_switch(
-                        move || tr(store::lang(), TextKey::SwitchZoneEnabled),
-                        move || zone_sig.get().enabled,
-                        move |enabled| {
-                            store::update_zone(&zone_id_enable, |z| {
-                                z.enabled = enabled;
-                            });
-                        },
-                    )),
-                ),
-        )
-        .child(
-            // Middle row: Zone Type (`ZoneKind`) selector pills with Lucide vector icons
-            view()
-                .gap_1p5()
-                .child(
-                    text(move || tr(store::lang(), TextKey::LabelZoneKind))
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT_SECONDARY)),
-                )
-                .child(
+                    // Right: Intuitive Zone Lighting Switch + Direct "Tune Lights ->" button
                     view()
                         .flex_row()
-                        .flex_wrap()
-                        .gap_1p5()
-                        .children(ZoneKind::ALL.iter().copied().map(move |kind| {
-                            let id = zone_id_kind.clone();
-                            let kind_str = zone_kind_id(kind);
-                            let icon_svg = icons::icon_for_zone_kind(kind_str);
-                            let is_active = move || zone_sig.get().kind == kind;
-
+                        .items_center()
+                        .gap_3()
+                        .flex_shrink_0()
+                        .child(compact_zone_switch(
+                            move || tr(store::lang(), TextKey::SwitchZoneEnabled),
+                            move || zone_sig.get().enabled,
+                            move |enabled| {
+                                store::update_zone(&zone_id_enable, |z| {
+                                    z.enabled = enabled;
+                                });
+                            },
+                        ))
+                        .child(
                             button()
                                 .on_press(move || {
-                                    store::update_zone(&id, |z| {
-                                        z.kind = kind;
-                                    });
+                                    store::open_studio_for_zone(zone_id_tune.clone());
                                 })
                                 .cursor_pointer()
-                                .px_2p5()
+                                .px_3()
                                 .py_1p5()
-                                .rounded(px(7.0))
+                                .rounded(px(8.0))
+                                .bg(theme::accent_cyan_dim())
                                 .border_1()
-                                .border_color(move || {
-                                    if is_active() {
-                                        rgb(theme::ACCENT_CYAN)
-                                    } else {
-                                        rgb(theme::BORDER_SUBTLE)
-                                    }
+                                .border_color(theme::accent_cyan())
+                                .hover(|s| {
+                                    s.bg(theme::accent_cyan_hover())
+                                        .border_color(theme::accent_cyan_bright())
                                 })
-                                .bg(move || {
-                                    if is_active() {
-                                        rgb(theme::ACCENT_CYAN_DIM)
-                                    } else {
-                                        rgb(theme::BG_SURFACE)
-                                    }
-                                })
-                                .hover(|s| s.bg(rgb(theme::BG_HOVER)))
+                                .active(|s| s.opacity(0.78))
                                 .flex_row()
                                 .items_center()
                                 .gap_1p5()
-                                .child(svg_icon_reactive(icon_svg, 13.0, move || {
-                                    if is_active() {
-                                        rgb(theme::ACCENT_CYAN)
-                                    } else {
-                                        rgb(theme::TEXT_MUTED)
-                                    }
-                                }))
                                 .child(
-                                    text(move || i18n::zone_kind_label(store::lang(), kind_str))
+                                    text(move || tr(store::lang(), TextKey::BtnTuneZone))
                                         .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(move || {
-                                            if is_active() {
-                                                rgb(theme::ACCENT_CYAN)
-                                            } else {
-                                                rgb(theme::TEXT_SECONDARY)
-                                            }
-                                        }),
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::accent_cyan()),
                                 )
-                        })),
+                                .child(svg_icon_adaptive(
+                                    ICON_ARROW_RIGHT,
+                                    13.0,
+                                    theme::accent_cyan(),
+                                )),
+                        ),
                 ),
         )
         .child(when(
+            // Layer 2: Collapsed-by-Default "Hardware Calibration" Accordion (customizable zones)
             move || {
                 let z = zone_sig.get();
                 !(z.kind == ZoneKind::Gpu && z.max_leds <= 1)
             },
+            move || zone_calibration_accordion(zone_sig, zone_id_calib.clone(), calib_open),
+        ))
+}
+
+fn compact_zone_switch(
+    label: impl Fn() -> &'static str + 'static,
+    value: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    switch()
+        .checked(value)
+        .on_change(move |v: &bool| on_change(*v))
+        .cursor_pointer()
+        .flex_row_reverse()
+        .items_center()
+        .gap_2()
+        .track_style(|s| {
+            s.w(px(36.0))
+                .h(px(20.0))
+                .p(px(2.0))
+                .rounded_full()
+                .bg(theme::bg_track())
+                .border_1()
+                .border_color(theme::border_default())
+                .checked(|c| {
+                    c.bg(theme::accent_cyan())
+                        .border_color(theme::accent_cyan())
+                })
+        })
+        .thumb_style(|s| {
+            s.size(px(14.0))
+                .rounded_full()
+                .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
+                .checked(|c| c.translate_x(px(16.0)))
+        })
+        .child(
+            text(label)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::text_secondary()),
+        )
+}
+
+fn zone_calibration_accordion(
+    zone_sig: ReadSignal<ZoneConfig>,
+    zone_id: String,
+    calib_open: Signal<bool>,
+) -> impl IntoElement {
+    let zone_id_name = zone_id.clone();
+    let zone_id_kind = zone_id.clone();
+    let zone_id_led = zone_id.clone();
+    let zone_id_dev = zone_id.clone();
+    let zone_id_tag = zone_id;
+    let max_leds = zone_sig.get_untracked().max_leds.min(120).max(1);
+
+    view()
+        .pt_2p5()
+        .border_t_1()
+        .border_color(theme::border_subtle())
+        .gap_2p5()
+        .child(
+            button()
+                .on_press(move || {
+                    let cur = calib_open.get_untracked();
+                    calib_open.set(!cur);
+                })
+                .w_full()
+                .cursor_pointer()
+                .px_2()
+                .py_1()
+                .rounded(px(7.0))
+                .bg(theme::transparent())
+                .hover(|s| s.bg(theme::bg_hover()))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(svg_icon_adaptive(
+                            ICON_SETTINGS,
+                            12.0,
+                            theme::text_muted(),
+                        ))
+                        .child(
+                            text(move || tr(store::lang(), TextKey::BtnAdvancedCalib))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::text_muted()),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text(move || {
+                                let lang = store::lang();
+                                let z = zone_sig.get();
+                                format!(
+                                    "{} · {}",
+                                    i18n::zone_kind_label(lang, zone_kind_id(z.kind)),
+                                    i18n::led_count_fmt(lang, z.led_count)
+                                )
+                            })
+                            .text_xs()
+                            .tabular_nums()
+                            .text_color(theme::text_muted()),
+                        )
+                        .child(
+                            when(
+                                move || calib_open.get(),
+                                || svg_icon_adaptive(ICON_CHEVRON_UP, 14.0, theme::text_muted()),
+                            )
+                            .otherwise(|| {
+                                svg_icon_adaptive(ICON_CHEVRON_DOWN, 14.0, theme::text_muted())
+                            }),
+                        ),
+                ),
+        )
+        .child(when(
+            move || calib_open.get(),
             move || {
+                let zid_name = zone_id_name.clone();
+                let zid_kind = zone_id_kind.clone();
                 let zid_led = zone_id_led.clone();
                 let zid_dev = zone_id_dev.clone();
-                // Bottom row: LED Count live calibration & Visual Device/Fan Count sliders
+                let ztag = zone_id_tag.clone();
+
                 view()
-                    .flex_row()
-                    .gap_5()
-                    .pt_1()
+                    .p_3p5()
+                    .rounded(px(10.0))
+                    .bg(theme::bg_surface())
+                    .border_1()
+                    .border_color(theme::border_subtle())
+                    .gap_3p5()
                     .child(
-                        view().flex_1().min_w(px(0.0)).child(if max_leds > 1 {
-                            labeled_slider(
-                                move || tr(store::lang(), TextKey::LabelLedCount),
-                                move || i18n::led_count_fmt(store::lang(), zone_sig.get().led_count),
+                        // Plain 1-sentence calibration guide
+                        view()
+                            .flex_row()
+                            .items_start()
+                            .gap_2()
+                            .child(svg_icon_adaptive(ICON_INFO, 14.0, theme::accent_cyan()))
+                            .child(
+                                text(move || tr(store::lang(), TextKey::HintAdvancedCalib))
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(theme::text_secondary()),
+                            ),
+                    )
+                    .child(
+                        // Rename input row
+                        view()
+                            .gap_1p5()
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        text(move || tr(store::lang(), TextKey::LabelZoneName))
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme::text_secondary()),
+                                    )
+                                    .child(
+                                        text(ztag)
+                                            .text_xs()
+                                            .tabular_nums()
+                                            .text_color(theme::text_muted()),
+                                    ),
+                            )
+                            .child(
+                                input()
+                                    .value(move || zone_sig.get().name)
+                                    .on_change(move |next: &str| {
+                                        store::update_zone(&zid_name, |z| {
+                                            z.name = next.to_owned();
+                                        });
+                                    })
+                                    .placeholder(move || {
+                                        tr(store::lang(), TextKey::LabelZoneName).to_string()
+                                    })
+                                    .placeholder_color(|| {
+                                        Hsla::from(rgb(theme::current_palette().text_muted))
+                                    })
+                                    .caret_color(|| {
+                                        Hsla::from(rgb(theme::current_palette().accent_cyan))
+                                    })
+                                    .w_full()
+                                    .max_w(px(340.0))
+                                    .h(px(30.0))
+                                    .px_2p5()
+                                    .text_xs()
+                                    .text_color(theme::text_primary())
+                                    .bg(theme::bg_card())
+                                    .rounded(px(7.0))
+                                    .border_1()
+                                    .border_color(theme::border_default()),
+                            ),
+                    )
+                    .child(
+                        // Zone Kind selector pills
+                        view()
+                            .gap_1p5()
+                            .child(
+                                text(move || tr(store::lang(), TextKey::LabelZoneKind))
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::text_secondary()),
+                            )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .gap_1p5()
+                                    .children(ZoneKind::ALL.iter().copied().map(move |kind| {
+                                        let id = zid_kind.clone();
+                                        let kind_str = zone_kind_id(kind);
+                                        let icon_svg = icons::icon_for_zone_kind(kind_str);
+                                        let is_active = move || zone_sig.get().kind == kind;
+
+                                        button()
+                                            .on_press(move || {
+                                                store::update_zone(&id, |z| {
+                                                    z.kind = kind;
+                                                });
+                                            })
+                                            .cursor_pointer()
+                                            .px_2p5()
+                                            .py_1p5()
+                                            .rounded(px(7.0))
+                                            .border_1()
+                                            .border_color(move || {
+                                                if is_active() {
+                                                    theme::accent_cyan()
+                                                } else {
+                                                    theme::border_subtle()
+                                                }
+                                            })
+                                            .bg(move || {
+                                                if is_active() {
+                                                    theme::accent_cyan_dim()
+                                                } else {
+                                                    theme::bg_card()
+                                                }
+                                            })
+                                            .hover(|s| s.bg(theme::bg_hover()))
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(svg_icon_adaptive_reactive(
+                                                icon_svg,
+                                                13.0,
+                                                move || {
+                                                    if is_active() {
+                                                        theme::accent_cyan()
+                                                    } else {
+                                                        theme::text_muted()
+                                                    }
+                                                },
+                                            ))
+                                            .child(
+                                                text(move || {
+                                                    i18n::zone_kind_label(store::lang(), kind_str)
+                                                })
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(move || {
+                                                    if is_active() {
+                                                        theme::accent_cyan()
+                                                    } else {
+                                                        theme::text_secondary()
+                                                    }
+                                                }),
+                                            )
+                                    })),
+                            ),
+                    )
+                    .child(
+                        // LED Count & Visual Unit/Fan Count calibration sliders
+                        view()
+                            .flex_row()
+                            .gap_5()
+                            .child(
+                                view().flex_1().min_w(px(0.0)).child(if max_leds > 1 {
+                                    labeled_slider(
+                                        move || tr(store::lang(), TextKey::LabelLedCount),
+                                        move || {
+                                            i18n::led_count_fmt(
+                                                store::lang(),
+                                                zone_sig.get().led_count,
+                                            )
+                                        },
+                                        1.0,
+                                        max_leds as f64,
+                                        1.0,
+                                        theme::ACCENT_CYAN,
+                                        move || zone_sig.get().led_count as f64,
+                                        move |val| {
+                                            let count =
+                                                val.round().clamp(1.0, max_leds as f64) as u16;
+                                            store::update_zone(&zid_led, |z| {
+                                                z.led_count = count;
+                                            });
+                                        },
+                                    )
+                                    .into_element()
+                                } else {
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .py_2()
+                                        .child(
+                                            text(move || tr(store::lang(), TextKey::LabelLedCount))
+                                                .text_xs()
+                                                .text_color(theme::text_secondary()),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                i18n::led_count_fmt(
+                                                    store::lang(),
+                                                    zone_sig.get().led_count,
+                                                )
+                                            })
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .tabular_nums()
+                                            .text_color(theme::text_primary()),
+                                        )
+                                        .into_element()
+                                }),
+                            )
+                            .child(view().flex_1().min_w(px(0.0)).child(labeled_slider(
+                                move || tr(store::lang(), TextKey::LabelDeviceCount),
+                                move || {
+                                    i18n::fan_count_fmt(store::lang(), zone_sig.get().device_count)
+                                },
+                                0.0,
+                                8.0,
                                 1.0,
-                                max_leds as f64,
-                                1.0,
-                                theme::ACCENT_CYAN,
-                                move || zone_sig.get().led_count as f64,
+                                theme::ACCENT_VIOLET,
+                                move || zone_sig.get().device_count as f64,
                                 move |val| {
-                                    let count = val.round().clamp(1.0, max_leds as f64) as u16;
-                                    store::update_zone(&zid_led, |z| {
-                                        z.led_count = count;
+                                    let count = val.round().clamp(0.0, 8.0) as u8;
+                                    store::update_zone(&zid_dev, |z| {
+                                        z.device_count = count;
                                     });
                                 },
-                            )
-                            .into_element()
-                        } else {
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .py_2()
-                                .child(
-                                    text(move || tr(store::lang(), TextKey::LabelLedCount))
-                                        .text_xs()
-                                        .text_color(rgb(theme::TEXT_SECONDARY)),
-                                )
-                                .child(
-                                    text(move || {
-                                        i18n::led_count_fmt(store::lang(), zone_sig.get().led_count)
-                                    })
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .tabular_nums()
-                                    .text_color(rgb(theme::TEXT_PRIMARY)),
-                                )
-                                .into_element()
-                        }),
+                            ))),
                     )
-                    .child(view().flex_1().min_w(px(0.0)).child(labeled_slider(
-                        move || tr(store::lang(), TextKey::LabelDeviceCount),
-                        move || i18n::fan_count_fmt(store::lang(), zone_sig.get().device_count),
-                        0.0,
-                        8.0,
-                        1.0,
-                        theme::ACCENT_VIOLET,
-                        move || zone_sig.get().device_count as f64,
-                        move |val| {
-                            let count = val.round().clamp(0.0, 8.0) as u8;
-                            store::update_zone(&zid_dev, |z| {
-                                z.device_count = count;
-                            });
-                        },
-                    )))
             },
         ))
 }
 
 // ---------------------------------------------------------------------------
-// Shared visual helpers
+// Shared Adaptive Visual Helpers
 // ---------------------------------------------------------------------------
 
 fn metric_tile_shell() -> View {
@@ -1298,31 +1937,54 @@ fn metric_tile_shell() -> View {
         .min_w(px(0.0))
         .p_3()
         .rounded(px(10.0))
-        .bg(rgb(theme::BG_SURFACE))
+        .bg(theme::bg_surface())
         .border_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .gap_2()
+}
+
+fn adaptive_pill(
+    label: impl Fn() -> String + 'static,
+    fg: AdaptiveColor,
+    bg: AdaptiveColor,
+    border: AdaptiveColor,
+) -> impl IntoElement {
+    view()
+        .px_2p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .items_center()
+        .justify_center()
+        .child(
+            text(label)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(fg),
+        )
 }
 
 fn gradient_progress_bar(
     frac_fn: impl Fn() -> f32 + 'static,
     height_pt: f32,
-    from_hex: u32,
-    to_hex: u32,
+    from: AdaptiveColor,
+    to: AdaptiveColor,
 ) -> impl IntoElement {
     view()
         .w_full()
         .h(px(height_pt))
         .rounded_full()
-        .bg(rgb(theme::BG_TRACK))
+        .bg(theme::bg_track())
         .overflow_hidden()
         .child(
             view()
                 .h_full()
                 .rounded_full()
                 .bg_linear_to_r()
-                .gradient_from(rgb(from_hex))
-                .gradient_to(rgb(to_hex))
+                .gradient_from(from)
+                .gradient_to(to)
                 .style_with(move |s| s.w(relative(frac_fn().clamp(0.0, 1.0)))),
         )
 }
@@ -1339,24 +2001,24 @@ fn zone_kind_id(kind: ZoneKind) -> &'static str {
     }
 }
 
-fn thermal_color_hex(temp_c: Option<u32>) -> u32 {
+fn thermal_color_adaptive(temp_c: Option<f32>) -> AdaptiveColor {
     match temp_c {
-        Some(t) if t > 75 => theme::ACCENT_DANGER,
-        Some(t) if t >= 55 => theme::ACCENT_AMBER,
-        Some(_) => theme::ACCENT_CYAN,
-        None => theme::TEXT_MUTED,
+        Some(t) if t > 75.0 => theme::accent_danger(),
+        Some(t) if t >= 55.0 => theme::accent_amber(),
+        Some(_) => theme::accent_cyan(),
+        None => theme::text_muted(),
     }
 }
 
-fn vendor_badge_colors(vendor: &str) -> (u32, u32) {
+fn vendor_badge_colors(vendor: &str) -> (AdaptiveColor, AdaptiveColor) {
     if vendor.eq_ignore_ascii_case("nvidia") {
-        (theme::ACCENT_EMERALD, theme::ACCENT_EMERALD_DIM)
+        (theme::accent_emerald(), theme::accent_emerald_dim())
     } else if vendor.eq_ignore_ascii_case("amd") {
-        (theme::ACCENT_DANGER, theme::ACCENT_DANGER_DIM)
+        (theme::accent_danger(), theme::accent_danger_dim())
     } else if vendor.eq_ignore_ascii_case("intel") {
-        (theme::ACCENT_CYAN, theme::ACCENT_CYAN_DIM)
+        (theme::accent_cyan(), theme::accent_cyan_dim())
     } else {
-        (theme::TEXT_SECONDARY, theme::BG_ELEVATED)
+        (theme::text_secondary(), theme::bg_elevated())
     }
 }
 

@@ -1,16 +1,16 @@
-//! SaaS grouped Settings, Rendering Pipeline, Hardware Diagnostics & Service Guard page.
+//! Adaptive Light & Dark SaaS Settings, Rendering Pipeline, Hardware Diagnostics & Service Guard page.
 
 use nsh_base::button;
 use nsh_core::prelude::*;
 
-use crate::engine::config::CloseBehavior;
+use crate::engine::config::{AppTheme, CloseBehavior};
 use crate::engine::{ControllerStatus, DeviceStatusSnapshot};
 use crate::i18n::{Language, TextKey, tr};
 use crate::store;
 use crate::ui::controls::{action_button, card, section_title, status_badge, styled_switch};
 use crate::ui::icons::{
-    ICON_GLOBE, ICON_INFO, ICON_KEYBOARD, ICON_SHIELD_ALERT, ICON_SHIELD_CHECK, ICON_STUDIO,
-    svg_icon,
+    ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_REFRESH, ICON_SHIELD_ALERT,
+    ICON_SHIELD_CHECK, ICON_STUDIO, ICON_SUN, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -33,17 +33,17 @@ fn page_header() -> impl IntoElement {
             text(move || tr(store::lang(), TextKey::SettingsTitle))
                 .text_xl()
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(theme::TEXT_PRIMARY)),
+                .text_color(theme::text_primary()),
         )
         .child(
             text(move || tr(store::lang(), TextKey::SettingsSubtitle))
                 .text_xs()
-                .text_color(rgb(theme::TEXT_SECONDARY)),
+                .text_color(theme::text_secondary()),
         )
 }
 
 fn divider() -> View {
-    view().w_full().h(px(1.0)).bg(rgb(theme::BORDER_SUBTLE))
+    view().w_full().h(px(1.0)).bg(theme::border_subtle())
 }
 
 // ---------------------------------------------------------------------------
@@ -56,6 +56,8 @@ fn general_card() -> impl IntoElement {
         .child(section_title(move || {
             tr(store::lang(), TextKey::SettingsGroupGeneral)
         }))
+        .child(appearance_theme_row())
+        .child(divider())
         .child(
             // Language selector row
             view()
@@ -68,12 +70,12 @@ fn general_card() -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(svg_icon(ICON_GLOBE, 15.0, theme::ACCENT_CYAN))
+                        .child(svg_icon_adaptive(ICON_GLOBE, 15.0, theme::accent_cyan()))
                         .child(
                             text(move || tr(store::lang(), TextKey::LabelLanguage))
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::TEXT_PRIMARY)),
+                                .text_color(theme::text_primary()),
                         ),
                 )
                 .child(
@@ -92,19 +94,20 @@ fn general_card() -> impl IntoElement {
                                 .border_1()
                                 .border_color(move || {
                                     if selected() {
-                                        rgb(theme::ACCENT_CYAN)
+                                        theme::accent_cyan()
                                     } else {
-                                        rgb(theme::BORDER_SUBTLE)
+                                        theme::border_subtle()
                                     }
                                 })
                                 .bg(move || {
                                     if selected() {
-                                        rgb(theme::ACCENT_CYAN_DIM)
+                                        theme::accent_cyan_dim()
                                     } else {
-                                        rgb(theme::BG_SURFACE)
+                                        theme::bg_surface()
                                     }
                                 })
-                                .hover(|s| s.bg(rgb(theme::BG_HOVER)))
+                                .hover(|s| s.bg(theme::bg_hover()))
+                                .active(|s| s.opacity(0.82))
                                 .items_center()
                                 .justify_center()
                                 .child(
@@ -113,9 +116,9 @@ fn general_card() -> impl IntoElement {
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(move || {
                                             if selected() {
-                                                rgb(theme::ACCENT_CYAN)
+                                                theme::accent_cyan()
                                             } else {
-                                                rgb(theme::TEXT_SECONDARY)
+                                                theme::text_secondary()
                                             }
                                         }),
                                 )
@@ -134,7 +137,7 @@ fn general_card() -> impl IntoElement {
                     text(move || tr(store::lang(), TextKey::LabelCloseBehavior))
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                        .text_color(theme::text_primary()),
                 )
                 .child(
                     view()
@@ -143,9 +146,9 @@ fn general_card() -> impl IntoElement {
                         .gap_1p5()
                         .p(px(3.0))
                         .rounded(px(9.0))
-                        .bg(rgb(theme::BG_SURFACE))
+                        .bg(theme::bg_surface())
                         .border_1()
-                        .border_color(rgb(theme::BORDER_SUBTLE))
+                        .border_color(theme::border_subtle())
                         .child(close_behavior_pill(
                             CloseBehavior::MinimizeToTray,
                             TextKey::CloseHideToTray,
@@ -185,12 +188,16 @@ fn general_card() -> impl IntoElement {
                                 .size(px(30.0))
                                 .flex_shrink_0()
                                 .rounded(px(7.0))
-                                .bg(rgb(theme::BG_SURFACE))
+                                .bg(theme::bg_surface())
                                 .border_1()
-                                .border_color(rgb(theme::BORDER_SUBTLE))
+                                .border_color(theme::border_subtle())
                                 .items_center()
                                 .justify_center()
-                                .child(svg_icon(ICON_KEYBOARD, 15.0, theme::TEXT_SECONDARY)),
+                                .child(svg_icon_adaptive(
+                                    ICON_KEYBOARD,
+                                    15.0,
+                                    theme::text_secondary(),
+                                )),
                         )
                         .child(
                             view()
@@ -201,12 +208,12 @@ fn general_card() -> impl IntoElement {
                                     text(move || tr(store::lang(), TextKey::LabelGlobalHotkey))
                                         .text_sm()
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                                        .text_color(theme::text_primary()),
                                 )
                                 .child(
                                     text(move || tr(store::lang(), TextKey::HintGlobalHotkey))
                                         .text_xs()
-                                        .text_color(rgb(theme::TEXT_MUTED)),
+                                        .text_color(theme::text_muted()),
                                 ),
                         ),
                 )
@@ -216,17 +223,112 @@ fn general_card() -> impl IntoElement {
                         .px_2p5()
                         .py_1()
                         .rounded(px(6.0))
-                        .bg(rgb(theme::BG_ELEVATED))
+                        .bg(theme::bg_elevated())
                         .border_1()
-                        .border_color(rgb(theme::BORDER_DEFAULT))
+                        .border_color(theme::border_default())
                         .child(
                             text("Ctrl + Alt + L")
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .tabular_nums()
-                                .text_color(rgb(theme::ACCENT_CYAN)),
+                                .text_color(theme::accent_cyan()),
                         ),
                 ),
+        )
+}
+
+fn appearance_theme_row() -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    when(nsh_core::prelude::dark, || {
+                        svg_icon_adaptive(ICON_MOON, 15.0, theme::accent_cyan())
+                    })
+                    .otherwise(|| svg_icon_adaptive(ICON_SUN, 15.0, theme::accent_cyan())),
+                )
+                .child(
+                    text(move || tr(store::lang(), TextKey::LabelAppTheme))
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::text_primary()),
+                ),
+        )
+        .child(
+            view()
+                .flex_shrink_0()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .p(px(3.0))
+                .rounded(px(9.0))
+                .bg(theme::bg_surface())
+                .border_1()
+                .border_color(theme::border_subtle())
+                .children(AppTheme::ALL.iter().copied().map(appearance_theme_pill)),
+        )
+}
+
+fn appearance_theme_pill(mode: AppTheme) -> impl IntoElement {
+    let selected = move || store::app_theme() == mode;
+    let (icon, label_key) = match mode {
+        AppTheme::System => (ICON_MONITOR, TextKey::ThemeSystem),
+        AppTheme::Dark => (ICON_MOON, TextKey::ThemeDark),
+        AppTheme::Light => (ICON_SUN, TextKey::ThemeLight),
+    };
+
+    button()
+        .on_press(move || store::set_app_theme(mode))
+        .cursor_pointer()
+        .px_3()
+        .py_1()
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(move || {
+            if selected() {
+                theme::accent_cyan()
+            } else {
+                theme::transparent()
+            }
+        })
+        .bg(move || {
+            if selected() {
+                theme::accent_cyan_dim()
+            } else {
+                theme::transparent()
+            }
+        })
+        .hover(|s| s.bg(theme::bg_hover()))
+        .active(|s| s.opacity(0.82))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .child(svg_icon_adaptive_reactive(icon, 13.0, move || {
+            if selected() {
+                theme::accent_cyan()
+            } else {
+                theme::text_secondary()
+            }
+        }))
+        .child(
+            text(move || tr(store::lang(), label_key))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || {
+                    if selected() {
+                        theme::accent_cyan()
+                    } else {
+                        theme::text_secondary()
+                    }
+                }),
         )
 }
 
@@ -241,19 +343,20 @@ fn close_behavior_pill(behavior: CloseBehavior, key: TextKey) -> impl IntoElemen
         .border_1()
         .border_color(move || {
             if selected() {
-                rgb(theme::ACCENT_CYAN)
+                theme::accent_cyan()
             } else {
-                rgba(0x00000000)
+                theme::transparent()
             }
         })
         .bg(move || {
             if selected() {
-                rgb(theme::ACCENT_CYAN_DIM)
+                theme::accent_cyan_dim()
             } else {
-                rgba(0x00000000)
+                theme::transparent()
             }
         })
-        .hover(|s| s.bg(rgb(theme::BG_HOVER)))
+        .hover(|s| s.bg(theme::bg_hover()))
+        .active(|s| s.opacity(0.82))
         .items_center()
         .justify_center()
         .child(
@@ -262,9 +365,9 @@ fn close_behavior_pill(behavior: CloseBehavior, key: TextKey) -> impl IntoElemen
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(move || {
                     if selected() {
-                        rgb(theme::ACCENT_CYAN)
+                        theme::accent_cyan()
                     } else {
-                        rgb(theme::TEXT_SECONDARY)
+                        theme::text_secondary()
                     }
                 }),
         )
@@ -280,75 +383,46 @@ fn rendering_card() -> impl IntoElement {
         .child(section_title(move || {
             tr(store::lang(), TextKey::SettingsGroupRendering)
         }))
+        .child(rendering_switch_row(
+            TextKey::SwitchGammaCorrection,
+            TextKey::DescGammaCorrection,
+            || store::state().with(|s| s.config.get().gamma_correction),
+            store::set_gamma_correction,
+        ))
+        .child(rendering_switch_row(
+            TextKey::SwitchDemoMode,
+            TextKey::DescDemoMode,
+            || store::state().with(|s| s.config.get().demo_mode),
+            store::set_demo_mode,
+        ))
+}
+
+fn rendering_switch_row(
+    title_key: TextKey,
+    desc_key: TextKey,
+    value: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    view()
+        .w_full()
+        .rounded(px(10.0))
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .px_3p5()
+        .py_3()
+        .gap_2()
+        .child(styled_switch(
+            move || tr(store::lang(), title_key),
+            value,
+            on_change,
+        ))
         .child(
-            view()
-                .gap_1()
-                .child(styled_switch(
-                    move || tr(store::lang(), TextKey::SwitchGammaCorrection),
-                    || store::state().with(|s| s.config.get().gamma_correction),
-                    store::set_gamma_correction,
-                ))
-                .child(
-                    text(move || tr(store::lang(), TextKey::DescGammaCorrection))
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED)),
-                ),
-        )
-        .child(divider())
-        .child(
-            view()
-                .gap_1()
-                .child(styled_switch(
-                    move || tr(store::lang(), TextKey::SwitchDemoMode),
-                    || store::state().with(|s| s.config.get().demo_mode),
-                    store::set_demo_mode,
-                ))
-                .child(
-                    text(move || tr(store::lang(), TextKey::DescDemoMode))
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_MUTED)),
-                ),
-        )
-        .child(divider())
-        .child(
-            // Smart Idle Preview info strip
-            view()
-                .rounded(px(9.0))
-                .bg(rgb(theme::BG_SURFACE))
-                .border_1()
-                .border_color(rgb(theme::BORDER_SUBTLE))
-                .px_3()
-                .py_2p5()
-                .flex_row()
-                .items_start()
-                .gap_2p5()
-                .child(
-                    view()
-                        .size(px(26.0))
-                        .flex_shrink_0()
-                        .rounded(px(6.0))
-                        .bg(rgb(theme::ACCENT_CYAN_DIM))
-                        .items_center()
-                        .justify_center()
-                        .child(svg_icon(ICON_INFO, 14.0, theme::ACCENT_CYAN)),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap_0p5()
-                        .child(
-                            text(move || tr(store::lang(), TextKey::SmartIdleTitle))
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(theme::TEXT_PRIMARY)),
-                        )
-                        .child(
-                            text(move || tr(store::lang(), TextKey::SmartIdleDesc))
-                                .text_xs()
-                                .text_color(rgb(theme::TEXT_SECONDARY)),
-                        ),
-                ),
+            view().w_full().min_w(px(0.0)).pr_2().child(
+                text(move || tr(store::lang(), desc_key))
+                    .text_xs()
+                    .text_color(theme::text_secondary()),
+            ),
         )
 }
 
@@ -373,6 +447,34 @@ fn effective_controllers(st: &DeviceStatusSnapshot) -> Vec<ControllerStatus> {
     }
 }
 
+fn refresh_devices_button() -> impl IntoElement {
+    button()
+        .on_press(|| store::reconnect_hardware())
+        .cursor_pointer()
+        .px_3()
+        .py_1p5()
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(theme::border_default())
+        .bg(theme::bg_elevated())
+        .hover(|s| {
+            s.bg(theme::bg_hover())
+                .border_color(theme::border_strong())
+        })
+        .active(|s| s.opacity(0.78))
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+        .child(
+            text(move || tr(store::lang(), TextKey::BtnReconnect))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::text_primary()),
+        )
+}
+
 fn diagnostics_and_guard_card() -> impl IntoElement {
     let status_sig = computed(|| store::state().with(|s| s.status.get()));
     let controllers_sig = computed(move || {
@@ -394,11 +496,7 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                 .child(section_title(move || {
                     tr(store::lang(), TextKey::SettingsGroupDiagnostics)
                 }))
-                .child(action_button(
-                    move || tr(store::lang(), TextKey::BtnReconnect),
-                    false,
-                    || store::reconnect_hardware(),
-                )),
+                .child(refresh_devices_button()),
         )
         .child(
             // Clean per-controller Key-Value Technical Diagnostics Groups
@@ -415,9 +513,9 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                 || {
                     view()
                         .rounded(px(10.0))
-                        .bg(rgb(theme::ACCENT_WARN_DIM))
+                        .bg(theme::accent_warn_dim())
                         .border_1()
-                        .border_color(rgb(theme::ACCENT_AMBER))
+                        .border_color(theme::accent_amber())
                         .px_3p5()
                         .py_3()
                         .flex_row()
@@ -436,13 +534,13 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                                         .size(px(28.0))
                                         .flex_shrink_0()
                                         .rounded(px(7.0))
-                                        .bg(rgb(theme::ACCENT_DANGER_DIM))
+                                        .bg(theme::accent_danger_dim())
                                         .items_center()
                                         .justify_center()
-                                        .child(svg_icon(
+                                        .child(svg_icon_adaptive(
                                             ICON_SHIELD_ALERT,
                                             15.0,
-                                            theme::ACCENT_AMBER,
+                                            theme::accent_amber(),
                                         )),
                                 )
                                 .child(
@@ -456,14 +554,14 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                                             })
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(theme::ACCENT_AMBER)),
+                                            .text_color(theme::accent_amber()),
                                         )
                                         .child(
                                             text(move || {
                                                 tr(store::lang(), TextKey::AsusGuardConflict)
                                             })
                                             .text_xs()
-                                            .text_color(rgb(theme::TEXT_SECONDARY)),
+                                            .text_color(theme::text_secondary()),
                                         ),
                                 ),
                         )
@@ -479,9 +577,9 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
             .otherwise(|| {
                 view()
                     .rounded(px(10.0))
-                    .bg(rgb(theme::BG_SURFACE))
+                    .bg(theme::bg_surface())
                     .border_1()
-                    .border_color(rgb(theme::BORDER_SUBTLE))
+                    .border_color(theme::border_subtle())
                     .px_3p5()
                     .py_3()
                     .flex_row()
@@ -492,10 +590,14 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                             .size(px(28.0))
                             .flex_shrink_0()
                             .rounded(px(7.0))
-                            .bg(rgb(theme::ACCENT_EMERALD_DIM))
+                            .bg(theme::accent_emerald_dim())
                             .items_center()
                             .justify_center()
-                            .child(svg_icon(ICON_SHIELD_CHECK, 15.0, theme::ACCENT_EMERALD)),
+                            .child(svg_icon_adaptive(
+                                ICON_SHIELD_CHECK,
+                                15.0,
+                                theme::accent_emerald(),
+                            )),
                     )
                     .child(
                         view()
@@ -506,12 +608,12 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                                 text(move || tr(store::lang(), TextKey::AsusGuardTitle))
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                                    .text_color(theme::text_primary()),
                             )
                             .child(
                                 text(move || tr(store::lang(), TextKey::AsusGuardClear))
                                     .text_xs()
-                                    .text_color(rgb(theme::ACCENT_EMERALD)),
+                                    .text_color(theme::accent_emerald()),
                             ),
                     )
             }),
@@ -523,9 +625,9 @@ fn controller_diagnostics_table(
 ) -> impl IntoElement {
     view()
         .rounded(px(10.0))
-        .bg(rgb(theme::BG_SURFACE))
+        .bg(theme::bg_surface())
         .border_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .overflow_hidden()
         .child(diag_row(
             TextKey::SectionController,
@@ -591,13 +693,13 @@ fn diag_row(
         .justify_between()
         .gap_4();
     if top_border {
-        row = row.border_t_1().border_color(rgb(theme::BORDER_SUBTLE));
+        row = row.border_t_1().border_color(theme::border_subtle());
     }
     row.child(
         text(move || tr(store::lang(), label_key))
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(theme::TEXT_MUTED))
+            .text_color(theme::text_muted())
             .flex_shrink_0(),
     )
     .child(
@@ -613,7 +715,7 @@ fn diag_row(
                     .tabular_nums()
                     .truncate()
                     .text_right()
-                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                    .text_color(theme::text_primary()),
             ),
     )
 }
@@ -654,13 +756,13 @@ fn about_card() -> impl IntoElement {
                                 .flex_shrink_0()
                                 .rounded(px(9.0))
                                 .bg_linear_to_br()
-                                .gradient_from(rgb(theme::ACCENT_CYAN_DIM))
-                                .gradient_to(rgb(theme::ACCENT_VIOLET_DIM))
+                                .gradient_from(theme::accent_cyan_dim())
+                                .gradient_to(theme::accent_violet_dim())
                                 .border_1()
-                                .border_color(rgb(theme::BORDER_DEFAULT))
+                                .border_color(theme::border_default())
                                 .items_center()
                                 .justify_center()
-                                .child(svg_icon(ICON_STUDIO, 18.0, theme::ACCENT_CYAN)),
+                                .child(svg_icon_adaptive(ICON_STUDIO, 18.0, theme::accent_cyan())),
                         )
                         .child(
                             view()
@@ -674,7 +776,7 @@ fn about_card() -> impl IntoElement {
                                             text(move || tr(store::lang(), TextKey::BrandName))
                                                 .text_base()
                                                 .font_weight(FontWeight::BOLD)
-                                                .text_color(rgb(theme::TEXT_PRIMARY)),
+                                                .text_color(theme::text_primary()),
                                         )
                                         .child(status_badge(
                                             || "v2.0".to_string(),
@@ -690,7 +792,7 @@ fn about_card() -> impl IntoElement {
                                         )
                                     })
                                     .text_xs()
-                                    .text_color(rgb(theme::TEXT_MUTED)),
+                                    .text_color(theme::text_muted()),
                                 ),
                         ),
                 ),
@@ -698,7 +800,7 @@ fn about_card() -> impl IntoElement {
         .child(
             text(move || tr(store::lang(), TextKey::AboutDescription))
                 .text_xs()
-                .text_color(rgb(theme::TEXT_SECONDARY)),
+                .text_color(theme::text_secondary()),
         )
         .child(
             view()

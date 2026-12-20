@@ -1024,9 +1024,9 @@ mod tests {
         assert!(!cfg.demo_mode);
         assert_eq!(cfg.global_effect.tertiary, Rgb::new(0x1E, 0x1B, 0x4B));
         assert_eq!(cfg.global_effect.scale, 100);
-        // 50 curated v2 built-ins + 1 preserved custom preset
-        assert_eq!(builtin_presets().len(), 50);
-        assert_eq!(cfg.presets.len(), 51);
+        // 86 curated v3 built-ins + 1 preserved custom preset
+        assert_eq!(builtin_presets().len(), 86);
+        assert_eq!(cfg.presets.len(), 87);
         assert_eq!(cfg.active_preset_id.as_deref(), Some("custom-999"));
         let custom = cfg.presets.iter().find(|p| p.id == "custom-999").unwrap();
         assert_eq!(custom.zone_effects.len(), 3);

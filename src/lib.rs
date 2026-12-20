@@ -19,7 +19,7 @@ use nsh_core::element::desktop::{
 use nsh_core::prelude::*;
 
 use crate::engine::AuraEngine;
-use crate::engine::config::CloseBehavior;
+use crate::engine::config::{AppTheme, CloseBehavior};
 use crate::i18n::{TextKey, tr};
 use crate::tray_win32::TrayCommand;
 
@@ -44,10 +44,18 @@ pub fn App() -> impl IntoElement {
     let _ = AuraEngine::global();
     tray_win32::start();
 
-    // 2. Force dark window chrome (native Win11 dark titlebar) & let our CloseBehavior setting
-    //    decide whether closing the main window hides to tray or exits the app.
-    set_color_scheme(Appearance::Dark);
+    // 2. Synchronize window chrome & NSH appearance (Light / Dark / System) reactively
+    //    and let our CloseBehavior setting decide whether closing hides to tray or exits.
     set_quit_mode(QuitMode::Explicit);
+
+    effect(|| {
+        let appearance = match store::app_theme() {
+            AppTheme::System => Appearance::System,
+            AppTheme::Dark => Appearance::Dark,
+            AppTheme::Light => Appearance::Light,
+        };
+        set_color_scheme(appearance);
+    });
 
     // 3. Synchronize NSH ambient locale and Win32 tray tooltip on language change.
     effect(|| {

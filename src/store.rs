@@ -8,7 +8,8 @@ use nsh_core::prelude::*;
 use crate::engine::asus_guard::{self, AsusConflictStatus};
 use crate::engine::autostart;
 use crate::engine::config::{
-    AppConfig, CloseBehavior, EffectCategory, EffectConfig, EffectMode, ZoneConfig,
+    AppConfig, AppTheme, ChassisSlotLayout, CloseBehavior, EffectCategory, EffectConfig,
+    EffectMode, ZoneConfig,
 };
 use crate::engine::effects::{RenderContext, render_effect};
 use crate::engine::{AuraEngine, DeviceStatusSnapshot, LiveFrameSnapshot};
@@ -55,6 +56,18 @@ pub struct AppStore {
     pub vibe_filter: Signal<String>,
     pub toast_msg: Signal<Option<String>>,
     pub asus_conflict: Signal<AsusConflictStatus>,
+    /// Persisted Studio 3D preview canvas width across page switches (prevents stale clip on remount).
+    pub preview_stage_w: Signal<f32>,
+    /// Interactive 3D chassis drag-to-reposition mode toggle.
+    pub preview_edit_layout: Signal<bool>,
+    /// Sandbox mode: when true, Studio edits preview live on 3D chassis without writing to hardware.
+    pub preview_only: Signal<bool>,
+    /// Pending unapplied sandbox configuration while `preview_only` is enabled.
+    pub draft_config: Signal<Option<AppConfig>>,
+    /// Local animation clock for smooth 30 FPS draft previews.
+    pub draft_anim_time: Signal<f32>,
+    /// Inline collapsible tuning tutorial state inside Color/Motion cards.
+    pub show_tuning_tutorial: Signal<bool>,
 }
 
 fn default_target_for_config(cfg: &AppConfig) -> EditTarget {
@@ -128,6 +141,12 @@ impl Default for AppStore {
             vibe_filter: signal("all".to_string()),
             toast_msg: signal(None),
             asus_conflict: signal(conflict),
+            preview_stage_w: signal(920.0_f32),
+            preview_edit_layout: signal(false),
+            preview_only: signal(false),
+            draft_config: signal(None),
+            draft_anim_time: signal(0.0_f32),
+            show_tuning_tutorial: signal(false),
         }
     }
 }
@@ -185,6 +204,177 @@ pub fn set_language(language: Language) {
     state().with(|s| {
         s.config.set(cfg);
         s.toast_msg.set(Some(msg));
+    });
+}
+
+/// Reactive read of the user's persisted app color theme preference (`System`, `Dark`, `Light`).
+pub fn app_theme() -> AppTheme {
+    state().with(|s| s.config.get().theme)
+}
+
+/// Persist and immediately activate a new Light / Dark / System app theme.
+pub fn set_app_theme(theme: AppTheme) {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.theme = theme;
+    });
+    let key = match theme {
+        AppTheme::System => TextKey::ToastThemeSystem,
+        AppTheme::Dark => TextKey::ToastThemeDark,
+        AppTheme::Light => TextKey::ToastThemeLight,
+    };
+    state().with(|s| {
+        s.config.set(cfg);
+        s.toast_msg.set(Some(tr(cur_lang, key).to_string()));
+    });
+}
+
+pub fn preview_edit_layout() -> bool {
+    state().with(|s| s.preview_edit_layout.get())
+}
+
+pub fn set_preview_edit_layout(editing: bool) {
+    state().with(|s| s.preview_edit_layout.set(editing));
+}
+
+pub fn toggle_preview_edit_layout() {
+    let cur = state().with(|s| s.preview_edit_layout.get_untracked());
+    set_preview_edit_layout(!cur);
+}
+
+pub fn set_zone_layout(zone_id: &str, layout: ChassisSlotLayout) {
+    let cfg = AuraEngine::global().update_zone(zone_id, |z| {
+        z.layout = Some(layout);
+    });
+    state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            if let Some(dz) = draft.zones.iter_mut().find(|z| z.id == zone_id) {
+                dz.layout = Some(layout);
+            }
+            s.draft_config.set(Some(draft));
+        }
+        s.config.set(cfg);
+    });
+}
+
+pub fn reset_all_zone_layouts() {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().update_config(|c| {
+        for z in &mut c.zones {
+            z.layout = None;
+        }
+    });
+    state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            for z in &mut draft.zones {
+                z.layout = None;
+            }
+            s.draft_config.set(Some(draft));
+        }
+        s.config.set(cfg);
+        s.toast_msg
+            .set(Some(tr(cur_lang, TextKey::ToastLayoutReset).to_string()));
+    });
+}
+
+pub fn open_studio_for_zone(zone_id: String) {
+    set_target(EditTarget::Zone(zone_id));
+    if state().with(|s| s.config.get_untracked().preview_collapsed) {
+        set_preview_collapsed(false);
+    }
+    set_page(AppPage::Studio);
+}
+
+pub fn preview_only() -> bool {
+    state().with(|s| s.preview_only.get())
+}
+
+pub fn has_pending_draft() -> bool {
+    state().with(|s| s.draft_config.get().is_some())
+}
+
+/// Reactive active Studio config: returns pending sandbox draft if editing in Preview-Only mode,
+/// otherwise the live committed `AppConfig`.
+pub fn effective_studio_config() -> AppConfig {
+    state().with(|s| {
+        s.draft_config
+            .get()
+            .unwrap_or_else(|| s.config.get())
+    })
+}
+
+pub fn set_preview_only(enabled: bool) {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    state().with(|s| {
+        s.preview_only.set(enabled);
+        if !enabled && s.draft_config.get_untracked().is_some() {
+            s.draft_config.set(None);
+        }
+        let key = if enabled {
+            TextKey::ToastPreviewSandboxOn
+        } else {
+            TextKey::ToastPreviewLiveOn
+        };
+        s.toast_msg.set(Some(tr(cur_lang, key).to_string()));
+    });
+    force_refresh_frame();
+}
+
+pub fn apply_draft_to_hardware() {
+    let Some(draft) = state().with(|s| s.draft_config.get_untracked()) else {
+        return;
+    };
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.master_power = draft.master_power;
+        c.sync_all = draft.sync_all;
+        c.global_effect = draft.global_effect.clone();
+        c.active_preset_id = draft.active_preset_id.clone();
+        c.active_gpu_preset_id = draft.active_gpu_preset_id.clone();
+        for dz in &draft.zones {
+            if let Some(z) = c.zones.iter_mut().find(|z| z.id == dz.id) {
+                z.effect = dz.effect.clone();
+                z.enabled = dz.enabled;
+            }
+        }
+    });
+    state().with(|s| {
+        s.draft_config.set(None);
+        s.config.set(cfg);
+        s.toast_msg
+            .set(Some(tr(cur_lang, TextKey::ToastDraftApplied).to_string()));
+    });
+    force_refresh_frame();
+}
+
+pub fn discard_draft() {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    state().with(|s| {
+        s.draft_config.set(None);
+        s.toast_msg
+            .set(Some(tr(cur_lang, TextKey::ToastDraftDiscarded).to_string()));
+    });
+    force_refresh_frame();
+}
+
+pub fn show_tuning_tutorial() -> bool {
+    state().with(|s| s.show_tuning_tutorial.get())
+}
+
+pub fn toggle_tuning_tutorial() {
+    state().with(|s| {
+        let cur = s.show_tuning_tutorial.get_untracked();
+        s.show_tuning_tutorial.set(!cur);
     });
 }
 
@@ -306,6 +496,28 @@ pub fn toggle_sync() {
 
 pub fn set_target(target: EditTarget) {
     let is_global = matches!(target, EditTarget::Global);
+    let is_sandbox = state().with(|s| s.preview_only.get_untracked());
+    if is_sandbox {
+        state().with(|s| {
+            let mut draft = s
+                .draft_config
+                .get_untracked()
+                .unwrap_or_else(|| s.config.get_untracked());
+            if is_global {
+                draft.sync_all = true;
+                draft.active_gpu_preset_id = None;
+            } else {
+                enter_per_zone_mode(&mut draft);
+            }
+            s.target.set(target);
+            if s.draft_config.get_untracked().is_some() {
+                s.draft_config.set(Some(draft));
+            }
+        });
+        force_refresh_frame();
+        return;
+    }
+
     let cfg = AuraEngine::global().update_config(|c| {
         if is_global {
             c.sync_all = true;
@@ -322,8 +534,12 @@ pub fn set_target(target: EditTarget) {
 }
 
 /// Reactive read of the `EffectConfig` for whichever target (Global or Zone) is currently active.
+/// Automatically reflects pending sandbox edits while in Preview-Only mode.
 pub fn current_effect() -> EffectConfig {
-    let (cfg, tgt) = state().with(|s| (s.config.get(), s.target.get()));
+    let (cfg, tgt) = state().with(|s| {
+        let eff_cfg = s.draft_config.get().unwrap_or_else(|| s.config.get());
+        (eff_cfg, s.target.get())
+    });
     match tgt {
         EditTarget::Global => cfg.global_effect,
         EditTarget::Zone(ref id) => cfg
@@ -336,43 +552,66 @@ pub fn current_effect() -> EffectConfig {
 }
 
 /// Mutate the `EffectConfig` for the currently active edit scope (`Global` or `Zone(id)`).
+/// When `preview_only` is enabled, updates ONLY the local sandbox draft without touching hardware.
 pub fn mutate_active_effect<F: FnOnce(&mut EffectConfig)>(f: F) {
-    let tgt = state().with(|s| s.target.get_untracked());
-    let cfg = AuraEngine::global().update_config(|c| {
-        match &tgt {
-            EditTarget::Global => {
+    let (tgt, is_sandbox) =
+        state().with(|s| (s.target.get_untracked(), s.preview_only.get_untracked()));
+
+    let apply_mutation = |c: &mut AppConfig, f: F| match &tgt {
+        EditTarget::Global => {
+            c.active_preset_id = None;
+            c.active_gpu_preset_id = None;
+            c.sync_all = true;
+            f(&mut c.global_effect);
+            if c.global_effect.mode != EffectMode::Off {
+                c.master_power = true;
+            }
+        }
+        EditTarget::Zone(zone_id) => {
+            enter_per_zone_mode(c);
+            if let Some(zone) = c.zones.iter_mut().find(|z| &z.id == zone_id) {
+                if zone.kind == crate::hal::ZoneKind::Gpu {
+                    c.active_gpu_preset_id = None;
+                } else {
+                    c.active_preset_id = None;
+                }
+                f(&mut zone.effect);
+                if zone.effect.mode != EffectMode::Off {
+                    c.master_power = true;
+                    zone.enabled = true;
+                }
+            } else {
                 c.active_preset_id = None;
-                c.active_gpu_preset_id = None;
-                c.sync_all = true;
                 f(&mut c.global_effect);
                 if c.global_effect.mode != EffectMode::Off {
                     c.master_power = true;
                 }
             }
-            EditTarget::Zone(zone_id) => {
-                enter_per_zone_mode(c);
-                if let Some(zone) = c.zones.iter_mut().find(|z| &z.id == zone_id) {
-                    if zone.kind == crate::hal::ZoneKind::Gpu {
-                        c.active_gpu_preset_id = None;
-                    } else {
-                        c.active_preset_id = None;
-                    }
-                    f(&mut zone.effect);
-                    if zone.effect.mode != EffectMode::Off {
-                        c.master_power = true;
-                        zone.enabled = true;
-                    }
-                } else {
-                    c.active_preset_id = None;
-                    f(&mut c.global_effect);
-                    if c.global_effect.mode != EffectMode::Off {
-                        c.master_power = true;
-                    }
-                }
-            }
         }
+    };
+
+    if is_sandbox {
+        state().with(|s| {
+            let mut draft = s
+                .draft_config
+                .get_untracked()
+                .unwrap_or_else(|| s.config.get_untracked());
+            apply_mutation(&mut draft, f);
+            s.draft_config.set(Some(draft));
+        });
+        force_refresh_frame();
+        return;
+    }
+
+    let cfg = AuraEngine::global().update_config(|c| {
+        apply_mutation(c, f);
     });
-    state().with(|s| s.config.set(cfg));
+    state().with(|s| {
+        if s.draft_config.get_untracked().is_some() {
+            s.draft_config.set(None);
+        }
+        s.config.set(cfg);
+    });
     force_refresh_frame();
 }
 
@@ -433,6 +672,7 @@ pub fn apply_preset(id: &str) {
         None
     };
     state().with(|s| {
+        s.draft_config.set(None);
         if is_gpu_applied {
             if let Some(gpu_z) = cfg.zones.iter().find(|z| z.kind == crate::hal::ZoneKind::Gpu) {
                 s.target.set(EditTarget::Zone(gpu_z.id.clone()));
@@ -612,17 +852,37 @@ pub fn refresh_status_and_telemetry() {
 /// window is visible, and an animated effect is active — guaranteeing 0 continuous GPU redraws
 /// when collapsed, on other tabs, or in Static / Off mode!
 pub fn refresh_frame_if_needed() {
-    let should_update = state().with(|s| {
+    let (should_update, draft_opt) = state().with(|s| {
         if !s.main_open.get_untracked() {
-            return false;
+            return (false, None);
         }
         if s.page.get_untracked() != AppPage::Studio {
-            return false;
+            return (false, None);
         }
-        let cfg = s.config.get_untracked();
-        !cfg.preview_collapsed && cfg.needs_animation()
+        let live_cfg = s.config.get_untracked();
+        if live_cfg.preview_collapsed {
+            return (false, None);
+        }
+        if let Some(draft) = s.draft_config.get_untracked() {
+            (draft.needs_animation(), Some(draft))
+        } else {
+            (live_cfg.needs_animation(), None)
+        }
     });
     if !should_update {
+        return;
+    }
+
+    if let Some(draft) = draft_opt {
+        let telem = TelemetryService::global().snapshot();
+        state().with(|s| {
+            let next_t = s.draft_anim_time.get_untracked() + (1.0 / 30.0);
+            s.draft_anim_time.set(next_t);
+            let mut base = s.frame.get_untracked();
+            base.anim_time = next_t;
+            let rendered = render_sync_frame(&draft, &base, &telem);
+            s.frame.set(rendered);
+        });
         return;
     }
 
@@ -635,13 +895,20 @@ pub fn refresh_frame_if_needed() {
 }
 
 /// Synchronously refreshes the preview LED frame immediately (used on user edits, preset apply,
-/// power toggles, and preview expand so even Static/Off modes update with zero frame latency).
+/// power toggles, sandbox edits, and preview expand so even Static/Off modes update with zero latency).
 pub fn force_refresh_frame() {
     let base = AuraEngine::global().frame_snapshot();
     let telem = TelemetryService::global().snapshot();
     state().with(|s| {
-        let cfg = s.config.get_untracked();
-        let rendered = render_sync_frame(&cfg, &base, &telem);
+        let cfg = s
+            .draft_config
+            .get_untracked()
+            .unwrap_or_else(|| s.config.get_untracked());
+        let mut clock_base = base;
+        if s.draft_config.get_untracked().is_some() {
+            clock_base.anim_time = s.draft_anim_time.get_untracked().max(clock_base.anim_time);
+        }
+        let rendered = render_sync_frame(&cfg, &clock_base, &telem);
         s.frame.set(rendered);
     });
 }

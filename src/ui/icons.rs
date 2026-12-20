@@ -27,6 +27,28 @@ pub fn svg_icon_rgba(markup: &'static str, size_pt: f32, color: Rgba) -> impl In
         .text_color(color)
 }
 
+/// Render an inline SVG icon tinted with an `AdaptiveColor` (auto-updates with Light/Dark theme).
+pub fn svg_icon_adaptive(
+    markup: &'static str,
+    size_pt: f32,
+    color: AdaptiveColor,
+) -> impl IntoElement {
+    svg(ImageSrc::svg_markup(markup))
+        .size(px(size_pt))
+        .text_color(color)
+}
+
+/// Render an inline SVG icon whose tint color updates reactively from an `AdaptiveColor` closure.
+pub fn svg_icon_adaptive_reactive(
+    markup: &'static str,
+    size_pt: f32,
+    color: impl Fn() -> AdaptiveColor + 'static,
+) -> impl IntoElement {
+    svg(ImageSrc::svg_markup(markup))
+        .size(px(size_pt))
+        .text_color(color)
+}
+
 /// Render an inline SVG icon whose tint color updates reactively from a closure.
 pub fn svg_icon_reactive(
     markup: &'static str,
@@ -206,6 +228,36 @@ pub const ICON_VOLUME: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox
 /// Electrical power / watts icon.
 pub const ICON_ZAP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>"#;
 
+/// Moon icon (Dark theme).
+pub const ICON_MOON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>"#;
+
+/// Monitor / display icon (System theme).
+pub const ICON_MONITOR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>"#;
+
+/// 3D isometric cube / chassis icon.
+pub const ICON_CUBE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>"#;
+
+/// Move / drag layout icon.
+pub const ICON_MOVE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/></svg>"#;
+
+/// Undo / revert draft icon.
+pub const ICON_UNDO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>"#;
+
+/// Waves / fluid effect icon.
+pub const ICON_WAVES: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>"#;
+
+/// Flame / cyber fire icon.
+pub const ICON_FLAME: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>"#;
+
+/// Activity / pulse effect icon.
+pub const ICON_ACTIVITY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>"#;
+
+/// Circle dot / solid static color icon.
+pub const ICON_CIRCLE_DOT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>"#;
+
+/// Star / starlight icon.
+pub const ICON_STAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>"#;
+
 /// Complete registry of exported SVG icons for validation tests.
 pub const ALL_ICONS: &[(&str, &str)] = &[
     ("ICON_STUDIO", ICON_STUDIO),
@@ -246,6 +298,16 @@ pub const ALL_ICONS: &[(&str, &str)] = &[
     ("ICON_MEMORY", ICON_MEMORY),
     ("ICON_VOLUME", ICON_VOLUME),
     ("ICON_ZAP", ICON_ZAP),
+    ("ICON_MOON", ICON_MOON),
+    ("ICON_MONITOR", ICON_MONITOR),
+    ("ICON_CUBE", ICON_CUBE),
+    ("ICON_MOVE", ICON_MOVE),
+    ("ICON_UNDO", ICON_UNDO),
+    ("ICON_WAVES", ICON_WAVES),
+    ("ICON_FLAME", ICON_FLAME),
+    ("ICON_ACTIVITY", ICON_ACTIVITY),
+    ("ICON_CIRCLE_DOT", ICON_CIRCLE_DOT),
+    ("ICON_STAR", ICON_STAR),
 ];
 
 #[cfg(test)]

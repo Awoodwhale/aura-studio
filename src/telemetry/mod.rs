@@ -13,6 +13,7 @@
 pub mod audio;
 pub mod cpu_mem;
 pub mod gpu_fallback;
+pub mod motherboard_fans;
 pub mod nvml;
 
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -20,6 +21,7 @@ use std::thread;
 use std::time::Duration;
 
 pub use audio::AudioPeakMeter;
+pub use motherboard_fans::{MotherboardFanTelemetry, MotherboardSensorsSnapshot};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -50,10 +52,13 @@ pub struct TelemetrySnapshot {
     pub cpu_name: String,
     pub cpu_cores: u32,
     pub cpu_usage_pct: f32,
+    pub cpu_temp_c: Option<f32>,
     pub ram_used_mb: u64,
     pub ram_total_mb: u64,
     pub ram_load_pct: u32,
     pub gpu: Option<GpuTelemetry>,
+    pub motherboard_fans: Vec<MotherboardFanTelemetry>,
+    pub fan_sensor_source: Option<String>,
     pub audio_peak: f32,
 }
 
@@ -109,10 +114,13 @@ impl TelemetryService {
                     cpu_name,
                     cpu_cores,
                     cpu_usage_pct: 0.0,
+                    cpu_temp_c: None,
                     ram_used_mb,
                     ram_total_mb,
                     ram_load_pct,
                     gpu: None,
+                    motherboard_fans: Vec::new(),
+                    fan_sensor_source: None,
                     audio_peak: 0.0,
                 };
                 let start_minimized =
@@ -185,9 +193,10 @@ impl TelemetryService {
             .spawn(move || {
                 let mut cpu = cpu_mem::CpuUsageSampler::new();
                 let gpu_backend = GpuBackend::open();
+                let mut mb_fans = motherboard_fans::MotherboardFanReader::new();
 
                 loop {
-                    let should_poll = {
+                    let (should_poll, force_probe) = {
                         let mut st = svc.ctrl.lock().unwrap();
                         while !st.active_polling && !st.refresh_requested && !st.shutdown {
                             st = svc.wake_cv.wait(st).unwrap();
@@ -195,8 +204,9 @@ impl TelemetryService {
                         if st.shutdown {
                             break;
                         }
+                        let forced = st.refresh_requested;
                         st.refresh_requested = false;
-                        true
+                        (true, forced)
                     };
 
                     if should_poll {
@@ -204,14 +214,18 @@ impl TelemetryService {
                         let (ram_used_mb, ram_total_mb, ram_load_pct) =
                             cpu_mem::read_memory_status();
                         let gpu = gpu_backend.poll();
+                        let mb = mb_fans.poll(force_probe);
 
                         {
                             let mut snap = svc.snapshot.lock().unwrap();
                             snap.cpu_usage_pct = cpu_usage_pct;
+                            snap.cpu_temp_c = mb.cpu_temp_c;
                             snap.ram_used_mb = ram_used_mb;
                             snap.ram_total_mb = ram_total_mb;
                             snap.ram_load_pct = ram_load_pct;
                             snap.gpu = gpu;
+                            snap.motherboard_fans = mb.fans;
+                            snap.fan_sensor_source = mb.source;
                         }
                     }
 

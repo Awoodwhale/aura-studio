@@ -1,5 +1,5 @@
-//! Clean 220px obsidian SaaS left navigation rail with quick brightness and human-friendly
-//! controller status footer (zero raw VID:PID or firmware hex clutter).
+//! Clean 220px adaptive Light/Dark SaaS left navigation rail with quick brightness and
+//! human-friendly controller status footer.
 
 use nsh_base::{SliderValue, button, slider};
 use nsh_core::prelude::*;
@@ -15,9 +15,9 @@ pub fn nav_sidebar() -> impl IntoElement {
         .w(px(220.0))
         .h_full()
         .flex_shrink(0.0)
-        .bg(rgb(theme::BG_SIDEBAR))
+        .bg(theme::bg_sidebar())
         .border_r_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .flex_col()
         .justify_between()
         .child(
@@ -70,23 +70,23 @@ fn nav_item(
         .border_1()
         .border_color(move || {
             if active() {
-                rgb(theme::BORDER_DEFAULT)
+                theme::border_default()
             } else {
-                rgba(0x00000000)
+                theme::transparent()
             }
         })
         .bg(move || {
             if active() {
-                rgb(theme::BG_ACTIVE)
+                theme::bg_active()
             } else {
-                rgba(0x00000000)
+                theme::transparent()
             }
         })
         .hover(move |s| {
             if active() {
-                s.bg(rgb(theme::BG_ACTIVE))
+                s.bg(theme::bg_active())
             } else {
-                s.bg(rgb(theme::BG_SURFACE))
+                s.bg(theme::bg_hover())
             }
         })
         .active(|s| s.opacity(0.85))
@@ -106,17 +106,17 @@ fn nav_item(
                         .rounded_full()
                         .bg(move || {
                             if active() {
-                                rgb(theme::ACCENT_CYAN)
+                                theme::accent_cyan()
                             } else {
-                                rgba(0x00000000)
+                                theme::transparent()
                             }
                         }),
                 )
-                .child(icons::svg_icon_reactive(icon_svg, 15.0, move || {
+                .child(icons::svg_icon_adaptive_reactive(icon_svg, 15.0, move || {
                     if active() {
-                        rgb(theme::ACCENT_CYAN)
+                        theme::accent_cyan()
                     } else {
-                        rgb(theme::TEXT_SECONDARY)
+                        theme::text_secondary()
                     }
                 }))
                 .child(
@@ -125,9 +125,9 @@ fn nav_item(
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(move || {
                             if active() {
-                                rgb(theme::TEXT_PRIMARY)
+                                theme::text_primary()
                             } else {
-                                rgb(theme::TEXT_SECONDARY)
+                                theme::text_secondary()
                             }
                         }),
                 ),
@@ -141,7 +141,7 @@ fn nav_item(
                 view()
                     .size(px(7.0))
                     .rounded_full()
-                    .bg(rgb(theme::ACCENT_AMBER))
+                    .bg(theme::accent_amber())
             },
         ))
 }
@@ -151,7 +151,7 @@ fn sidebar_footer() -> impl IntoElement {
         .p_3()
         .gap_2p5()
         .border_t_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .child(quick_brightness_control())
         .child(controller_status_chip())
 }
@@ -161,9 +161,9 @@ fn quick_brightness_control() -> impl IntoElement {
         .px_2p5()
         .py_2()
         .rounded(px(9.0))
-        .bg(rgb(theme::BG_CARD))
+        .bg(theme::bg_card())
         .border_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .gap_1p5()
         .child(
             view()
@@ -175,12 +175,12 @@ fn quick_brightness_control() -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap_1p5()
-                        .child(icons::svg_icon(ICON_SUN, 13.0, theme::ACCENT_CYAN))
+                        .child(icons::svg_icon_adaptive(ICON_SUN, 13.0, theme::accent_cyan()))
                         .child(
                             text(move || tr(store::lang(), TextKey::LabelBrightness))
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(theme::TEXT_SECONDARY)),
+                                .text_color(theme::text_secondary()),
                         ),
                 )
                 .child(
@@ -188,7 +188,7 @@ fn quick_brightness_control() -> impl IntoElement {
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .tabular_nums()
-                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                        .text_color(theme::text_primary()),
                 ),
         )
         .child(
@@ -210,22 +210,21 @@ fn quick_brightness_control() -> impl IntoElement {
                         .flex_1()
                         .px(px(5.0))
                         .rounded_full()
-                        .bg(rgb(theme::BG_TRACK))
+                        .bg(theme::bg_track())
                 })
                 .indicator_style(|s| s.h_full())
-                .range_style(|s| s.ml(-px(5.0)).rounded_full().bg(rgb(theme::ACCENT_CYAN)))
+                .range_style(|s| s.ml(-px(5.0)).rounded_full().bg(theme::accent_cyan()))
                 .thumb_style(|s| {
                     s.size(px(12.0))
                         .rounded_full()
-                        .bg(rgb(theme::TEXT_PRIMARY))
+                        .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
                         .border_2()
-                        .border_color(rgb(theme::ACCENT_CYAN))
+                        .border_color(theme::accent_cyan())
                 }),
         )
 }
 
 /// Human-friendly controller status button (clicks navigate directly to `Devices & Fans`).
-/// Strictly free of raw VID:PID / Firmware hex clutter (those belong in Settings -> Diagnostics).
 fn controller_status_chip() -> impl IntoElement {
     button()
         .on_press(|| store::set_page(AppPage::Devices))
@@ -234,12 +233,12 @@ fn controller_status_chip() -> impl IntoElement {
         .px_2p5()
         .py_2()
         .rounded(px(9.0))
-        .bg(rgb(theme::BG_CARD))
+        .bg(theme::bg_card())
         .border_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .hover(|s| {
-            s.bg(rgb(theme::BG_SURFACE))
-                .border_color(rgb(theme::BORDER_DEFAULT))
+            s.bg(theme::bg_hover())
+                .border_color(theme::border_default())
         })
         .active(|s| s.opacity(0.85))
         .flex_row()
@@ -256,18 +255,18 @@ fn controller_status_chip() -> impl IntoElement {
                         let all_virtual = st.controllers.iter().all(|c| c.is_virtual);
                         let any_connected = st.controllers.iter().any(|c| c.connected);
                         if all_virtual {
-                            rgb(theme::ACCENT_VIOLET)
+                            theme::accent_violet()
                         } else if any_connected {
-                            rgb(theme::ACCENT_EMERALD)
+                            theme::accent_emerald()
                         } else {
-                            rgb(theme::ACCENT_AMBER)
+                            theme::accent_amber()
                         }
                     } else if st.is_virtual {
-                        rgb(theme::ACCENT_VIOLET)
+                        theme::accent_violet()
                     } else if st.connected {
-                        rgb(theme::ACCENT_EMERALD)
+                        theme::accent_emerald()
                     } else {
-                        rgb(theme::ACCENT_AMBER)
+                        theme::accent_amber()
                     }
                 }),
         )
@@ -305,7 +304,7 @@ fn controller_status_chip() -> impl IntoElement {
                     .truncate()
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                    .text_color(theme::text_primary()),
                 )
                 .child(
                     text(move || {
@@ -324,7 +323,7 @@ fn controller_status_chip() -> impl IntoElement {
                         }
                     })
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_MUTED)),
+                    .text_color(theme::text_muted()),
                 ),
         )
 }

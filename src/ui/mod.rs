@@ -1,4 +1,4 @@
-//! Aura Studio v2 SaaS UI shell, 4-page navigation router, smart gated timers,
+//! Aura Studio v3 adaptive Light/Dark SaaS UI shell, 4-page navigation router, smart gated timers,
 //! dismissible conflict banner, and floating toast overlay.
 
 pub mod controls;
@@ -20,7 +20,7 @@ use nsh_core::prelude::*;
 use crate::i18n::{TextKey, tr};
 use crate::store::{self, AppPage};
 use crate::ui::controls::action_button;
-use crate::ui::icons::{ICON_INFO, ICON_SHIELD_ALERT, ICON_X, svg_icon};
+use crate::ui::icons::{ICON_INFO, ICON_SHIELD_ALERT, ICON_X, svg_icon_adaptive};
 
 /// Root view mounted inside the frameless main desktop window.
 ///
@@ -34,7 +34,7 @@ pub fn app_shell() -> impl IntoElement {
     set_interval(Duration::from_millis(33), || {
         store::refresh_frame_if_needed();
     });
-    // 2. 1 Hz controller status & system/GPU telemetry snapshot sync.
+    // 2. 1 Hz controller status & system/GPU/motherboard-fan telemetry snapshot sync.
     set_interval(Duration::from_secs(1), || {
         store::refresh_status_and_telemetry();
     });
@@ -69,8 +69,8 @@ pub fn app_shell() -> impl IntoElement {
         .w_full()
         .h_full()
         .flex_col()
-        .bg(rgb(theme::BG_APP))
-        .text_color(rgb(theme::TEXT_PRIMARY))
+        .bg(theme::bg_app())
+        .text_color(theme::text_primary())
         .overflow_hidden()
         .child(titlebar::unified_titlebar())
         .child(
@@ -130,9 +130,9 @@ fn asus_conflict_banner(dismissed: Signal<bool>) -> impl IntoElement {
                 .px_4()
                 .py_2p5()
                 .rounded(px(10.0))
-                .bg(rgb(theme::ACCENT_WARN_DIM))
+                .bg(theme::accent_warn_dim())
                 .border_1()
-                .border_color(rgb(theme::ACCENT_AMBER))
+                .border_color(theme::accent_amber())
                 .flex_row()
                 .items_center()
                 .justify_between()
@@ -144,7 +144,11 @@ fn asus_conflict_banner(dismissed: Signal<bool>) -> impl IntoElement {
                         .gap_2p5()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(svg_icon(ICON_SHIELD_ALERT, 16.0, theme::ACCENT_AMBER))
+                        .child(svg_icon_adaptive(
+                            ICON_SHIELD_ALERT,
+                            16.0,
+                            theme::accent_amber(),
+                        ))
                         .child(
                             view()
                                 .flex_1()
@@ -154,12 +158,12 @@ fn asus_conflict_banner(dismissed: Signal<bool>) -> impl IntoElement {
                                     text(move || tr(store::lang(), TextKey::AsusGuardTitle))
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::ACCENT_AMBER)),
+                                        .text_color(theme::accent_amber()),
                                 )
                                 .child(
                                     text(move || tr(store::lang(), TextKey::AsusGuardConflict))
                                         .text_xs()
-                                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                                        .text_color(theme::text_secondary()),
                                 ),
                         ),
                 )
@@ -182,8 +186,8 @@ fn asus_conflict_banner(dismissed: Signal<bool>) -> impl IntoElement {
                                 .rounded(px(6.0))
                                 .items_center()
                                 .justify_center()
-                                .hover(|s| s.bg(rgb(theme::BG_HOVER)))
-                                .child(svg_icon(ICON_X, 14.0, theme::TEXT_SECONDARY)),
+                                .hover(|s| s.bg(theme::bg_hover()))
+                                .child(svg_icon_adaptive(ICON_X, 14.0, theme::text_secondary())),
                         ),
                 )
         },
@@ -203,9 +207,9 @@ fn floating_toast_overlay() -> impl IntoElement {
                 .px_3p5()
                 .py_2p5()
                 .rounded(px(10.0))
-                .bg(rgb(theme::BG_ELEVATED))
+                .bg(theme::bg_card())
                 .border_1()
-                .border_color(rgb(theme::ACCENT_CYAN))
+                .border_color(theme::accent_cyan())
                 .shadow_xl()
                 .flex_row()
                 .items_center()
@@ -218,14 +222,14 @@ fn floating_toast_overlay() -> impl IntoElement {
                         .gap_2()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(svg_icon(ICON_INFO, 15.0, theme::ACCENT_CYAN))
+                        .child(svg_icon_adaptive(ICON_INFO, 15.0, theme::accent_cyan()))
                         .child(
                             text(move || {
                                 store::state().with(|s| s.toast_msg.get().unwrap_or_default())
                             })
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::TEXT_PRIMARY)),
+                            .text_color(theme::text_primary()),
                         ),
                 )
                 .child(
@@ -238,8 +242,8 @@ fn floating_toast_overlay() -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap_1()
-                        .hover(|s| s.bg(rgb(theme::BG_HOVER)))
-                        .child(svg_icon(ICON_X, 13.0, theme::TEXT_SECONDARY)),
+                        .hover(|s| s.bg(theme::bg_hover()))
+                        .child(svg_icon_adaptive(ICON_X, 13.0, theme::text_secondary())),
                 )
         },
     )

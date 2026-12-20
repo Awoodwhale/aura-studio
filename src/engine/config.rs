@@ -315,6 +315,70 @@ impl Default for EffectConfig {
     }
 }
 
+/// Visual mounting orientation inside the interactive 3D PC chassis preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum ChassisMount {
+    #[default]
+    Auto,
+    Rear,
+    Top,
+    Side,
+    Bottom,
+    Front,
+    GpuHorizontal,
+    GpuVertical,
+}
+
+impl ChassisMount {
+    pub const FAN_MOUNTS: &'static [ChassisMount] = &[
+        ChassisMount::Auto,
+        ChassisMount::Rear,
+        ChassisMount::Top,
+        ChassisMount::Side,
+        ChassisMount::Bottom,
+        ChassisMount::Front,
+    ];
+
+    pub const GPU_MOUNTS: &'static [ChassisMount] = &[
+        ChassisMount::GpuHorizontal,
+        ChassisMount::GpuVertical,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ChassisMount::Auto => "auto",
+            ChassisMount::Rear => "rear",
+            ChassisMount::Top => "top",
+            ChassisMount::Side => "side",
+            ChassisMount::Bottom => "bottom",
+            ChassisMount::Front => "front",
+            ChassisMount::GpuHorizontal => "gpu_horizontal",
+            ChassisMount::GpuVertical => "gpu_vertical",
+        }
+    }
+}
+
+/// Persisted 3D chassis position & mounting style for a lighting zone.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ChassisSlotLayout {
+    /// Normalized X position inside the 3D chassis interior (`0.08..=0.92`).
+    pub x: f32,
+    /// Normalized Y position inside the 3D chassis interior (`0.10..=0.90`).
+    pub y: f32,
+    #[serde(default)]
+    pub mount: ChassisMount,
+}
+
+impl ChassisSlotLayout {
+    pub fn clamped(x: f32, y: f32, mount: ChassisMount) -> Self {
+        Self {
+            x: x.clamp(0.08, 0.92),
+            y: y.clamp(0.10, 0.90),
+            mount,
+        }
+    }
+}
+
 /// User-editable lighting zone bound dynamically to a controller's `ZoneDescriptor`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ZoneConfig {
@@ -337,6 +401,9 @@ pub struct ZoneConfig {
     #[serde(default = "default_true")]
     pub parallel_units: bool,
     pub effect: EffectConfig,
+    /// Optional custom 3D chassis position & mount orientation edited by the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<ChassisSlotLayout>,
 }
 
 /// Aesthetic lighting preset supporting global sync, dual-zone fan+GPU contrast,
@@ -374,6 +441,19 @@ pub enum CloseBehavior {
     #[default]
     MinimizeToTray,
     QuitApp,
+}
+
+/// Application visual color scheme preference persisted in `config.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum AppTheme {
+    System,
+    #[default]
+    Dark,
+    Light,
+}
+
+impl AppTheme {
+    pub const ALL: &'static [AppTheme] = &[AppTheme::System, AppTheme::Dark, AppTheme::Light];
 }
 
 /// Legacy v1 channel schema used exclusively when migrating v1 `config.json`.
@@ -418,6 +498,8 @@ pub struct AppConfig {
     pub close_behavior: CloseBehavior,
     #[serde(default)]
     pub language: Language,
+    #[serde(default)]
+    pub theme: AppTheme,
     #[serde(default = "default_true")]
     pub gamma_correction: bool,
     #[serde(default)]
@@ -447,6 +529,7 @@ impl Default for AppConfig {
             launch_minimized: true,
             close_behavior: CloseBehavior::MinimizeToTray,
             language: Language::Auto,
+            theme: AppTheme::Dark,
             gamma_correction: true,
             demo_mode: false,
             preview_collapsed: false,
@@ -524,6 +607,7 @@ impl AppConfig {
                             max_leds: 120,
                             parallel_units: ch.parallel_fans,
                             effect: ch.effect,
+                            layout: None,
                         }
                     })
                     .collect();
@@ -572,12 +656,18 @@ impl AppConfig {
             }
         }
 
-        // Heal any corrupted mojibake names on already-migrated v2 zones & saved profiles
+        // Heal any corrupted mojibake names & enforce GPU kind on physical/demo GPU zones
         for zone in &mut cfg.zones {
             zone.name = Self::sanitize_zone_name(&zone.id, zone.hw_channel, &zone.name);
+            if zone.id.starts_with("gpu-") || zone.id == "demo-gpu-rgb" {
+                zone.kind = ZoneKind::Gpu;
+            }
         }
         for prof in &mut cfg.saved_zone_profiles {
             prof.name = Self::sanitize_zone_name(&prof.id, prof.hw_channel, &prof.name);
+            if prof.id.starts_with("gpu-") || prof.id == "demo-gpu-rgb" {
+                prof.kind = ZoneKind::Gpu;
+            }
         }
 
         Ok(cfg)
@@ -654,6 +744,11 @@ impl AppConfig {
                     user_zone.max_leds = cap_max_leds;
                     user_zone.led_count = user_zone.led_count.clamp(1, cap_max_leds);
                     user_zone.device_count = user_zone.device_count.min(8);
+                    if desc.kind == ZoneKind::Gpu {
+                        user_zone.kind = ZoneKind::Gpu;
+                        user_zone.device_count = 1;
+                        user_zone.parallel_units = false;
+                    }
                     user_zone.name =
                         Self::sanitize_zone_name(&user_zone.id, user_zone.hw_channel, &user_zone.name);
                     next_zones.push(user_zone);
@@ -670,6 +765,7 @@ impl AppConfig {
                         max_leds: 1,
                         parallel_units: false,
                         effect: self.global_effect.clone(),
+                        layout: None,
                     });
                 } else {
                     let default_units = if desc.id == "demo-fans" { 3 } else { 1 };
@@ -685,6 +781,7 @@ impl AppConfig {
                         max_leds: cap_max_leds,
                         parallel_units: !is_fixed && matches!(desc.kind, ZoneKind::CaseFan),
                         effect: self.global_effect.clone(),
+                        layout: None,
                     });
                 }
             }
@@ -908,5 +1005,33 @@ mod tests {
         cfg.reconcile_with_topologies(&[&mb_topo, &gpu_topo]);
         assert_eq!(cfg.zones[2].name, "RTX 5070 Ti Phantom");
         assert_eq!(cfg.zones[2].controller_id, "nvapi-gpu-0");
+    }
+
+    #[test]
+    fn theme_and_3d_chassis_layout_roundtrip_and_default_cleanly() {
+        let mut cfg = AppConfig::default();
+        assert_eq!(cfg.theme, AppTheme::Dark);
+        cfg.theme = AppTheme::Light;
+        let demo = VirtualDemoController::new();
+        cfg.reconcile_with_topology(demo.topology());
+        cfg.zones[0].layout = Some(ChassisSlotLayout::clamped(0.24, 0.72, ChassisMount::Side));
+
+        let json = serde_json::to_string(&cfg).unwrap();
+        let loaded = AppConfig::from_json_str(&json).unwrap();
+        assert_eq!(loaded.theme, AppTheme::Light);
+        assert_eq!(
+            loaded.zones[0].layout,
+            Some(ChassisSlotLayout {
+                x: 0.24,
+                y: 0.72,
+                mount: ChassisMount::Side,
+            })
+        );
+
+        // Bounds clamping sanity
+        let clamped = ChassisSlotLayout::clamped(-0.5, 2.0, ChassisMount::GpuVertical);
+        assert_eq!(clamped.x, 0.08);
+        assert_eq!(clamped.y, 0.90);
+        assert_eq!(clamped.mount, ChassisMount::GpuVertical);
     }
 }

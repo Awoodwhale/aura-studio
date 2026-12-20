@@ -1,17 +1,17 @@
-//! Reusable obsidian SaaS UI controls shared across Studio, Presets, Devices, and Settings.
+//! Reusable Light & Dark adaptive SaaS UI controls shared across Studio, Presets, Devices, and Settings.
 
 use nsh_base::{SliderValue, button, slider, switch};
 use nsh_core::prelude::*;
 
 use crate::ui::theme;
 
-/// Standard obsidian SaaS content card (`BG_CARD`, `12px` radius, subtle hairline border).
+/// Standard adaptive SaaS content card (`12px` radius, hairline border).
 pub fn card() -> View {
     view()
         .rounded(px(12.0))
-        .bg(rgb(theme::BG_CARD))
+        .bg(theme::bg_card())
         .border_1()
-        .border_color(rgb(theme::BORDER_SUBTLE))
+        .border_color(theme::border_subtle())
         .p_4()
         .gap_3()
 }
@@ -21,10 +21,10 @@ pub fn section_title(label: impl Fn() -> &'static str + 'static) -> impl IntoEle
     text(label)
         .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(theme::TEXT_SECONDARY))
+        .text_color(theme::text_secondary())
 }
 
-/// Primary (cyan accent) or secondary (dark slate) action button with smooth hover/press states.
+/// Primary (cyan accent) or secondary (surface) action button with adaptive Light/Dark hover states.
 pub fn action_button(
     label: impl Fn() -> &'static str + 'static,
     primary: bool,
@@ -38,20 +38,22 @@ pub fn action_button(
         .rounded(px(8.0))
         .border_1()
         .border_color(if primary {
-            rgb(theme::ACCENT_CYAN)
+            theme::accent_cyan()
         } else {
-            rgb(theme::BORDER_DEFAULT)
+            theme::border_default()
         })
         .bg(if primary {
-            rgb(theme::ACCENT_CYAN_DIM)
+            theme::accent_cyan_dim()
         } else {
-            rgb(theme::BG_ELEVATED)
+            theme::bg_elevated()
         })
         .hover(move |s| {
             if primary {
-                s.bg(rgb(0x14354F)).border_color(rgb(theme::ACCENT_CYAN_BRIGHT))
+                s.bg(theme::accent_cyan_hover())
+                    .border_color(theme::accent_cyan_bright())
             } else {
-                s.bg(rgb(theme::BG_HOVER)).border_color(rgb(theme::BORDER_STRONG))
+                s.bg(theme::bg_hover())
+                    .border_color(theme::border_strong())
             }
         })
         .active(|s| s.opacity(0.78))
@@ -62,9 +64,9 @@ pub fn action_button(
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if primary {
-                    rgb(theme::ACCENT_CYAN)
+                    theme::accent_cyan()
                 } else {
-                    rgb(theme::TEXT_PRIMARY)
+                    theme::text_primary()
                 }),
         )
 }
@@ -89,25 +91,25 @@ pub fn styled_switch(
                 .h(px(20.0))
                 .p(px(2.0))
                 .rounded_full()
-                .bg(rgb(theme::BG_TRACK))
+                .bg(theme::bg_track())
                 .border_1()
-                .border_color(rgb(theme::BORDER_DEFAULT))
+                .border_color(theme::border_default())
                 .checked(|c| {
-                    c.bg(rgb(theme::ACCENT_CYAN))
-                        .border_color(rgb(theme::ACCENT_CYAN))
+                    c.bg(theme::accent_cyan())
+                        .border_color(theme::accent_cyan())
                 })
         })
         .thumb_style(|s| {
             s.size(px(14.0))
                 .rounded_full()
-                .bg(rgb(theme::TEXT_PRIMARY))
+                .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
                 .checked(|c| c.translate_x(px(18.0)))
         })
         .child(
             text(label)
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(theme::TEXT_PRIMARY)),
+                .text_color(theme::text_primary()),
         )
 }
 
@@ -137,14 +139,14 @@ pub fn labeled_slider(
                     text(label)
                         .text_xs()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                        .text_color(theme::text_secondary()),
                 )
                 .child(
                     text(value_text)
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .tabular_nums()
-                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                        .text_color(theme::text_primary()),
                 ),
         )
         .child(
@@ -164,21 +166,21 @@ pub fn labeled_slider(
                         .flex_1()
                         .px(px(6.0))
                         .rounded_full()
-                        .bg(rgb(theme::BG_TRACK))
+                        .bg(theme::bg_track())
                 })
                 .indicator_style(|s| s.h_full())
                 .range_style(move |s| s.ml(-px(6.0)).rounded_full().bg(accent))
                 .thumb_style(move |s| {
                     s.size(px(14.0))
                         .rounded_full()
-                        .bg(rgb(theme::TEXT_PRIMARY))
+                        .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
                         .border_2()
                         .border_color(accent)
                 }),
         )
 }
 
-/// Compact semantic pill status badge (`fg_hex` text on `bg_hex` pill with subtle accent hairline).
+/// Compact semantic pill status badge (`fg_hex` text on soft tint pill with subtle accent hairline).
 pub fn status_badge(
     label: impl Fn() -> String + 'static,
     fg_hex: u32,
@@ -188,19 +190,41 @@ pub fn status_badge(
     let fg_g = ((fg_hex >> 8) & 0xFF) as u8;
     let fg_b = (fg_hex & 0xFF) as u8;
 
+    let adaptive_fg = match fg_hex {
+        theme::ACCENT_CYAN => theme::accent_cyan(),
+        theme::ACCENT_VIOLET => theme::accent_violet(),
+        theme::ACCENT_EMERALD => theme::accent_emerald(),
+        theme::ACCENT_AMBER => theme::accent_amber(),
+        theme::ACCENT_DANGER => theme::accent_danger(),
+        theme::TEXT_SECONDARY => theme::text_secondary(),
+        theme::TEXT_MUTED => theme::text_muted(),
+        _ => theme::solid(rgb(fg_hex)),
+    };
+
+    let adaptive_bg = match bg_hex {
+        theme::ACCENT_CYAN_DIM => theme::accent_cyan_dim(),
+        theme::ACCENT_VIOLET_DIM => theme::accent_violet_dim(),
+        theme::ACCENT_EMERALD_DIM => theme::accent_emerald_dim(),
+        theme::ACCENT_WARN_DIM => theme::accent_warn_dim(),
+        theme::ACCENT_DANGER_DIM => theme::accent_danger_dim(),
+        theme::BG_SURFACE => theme::bg_surface(),
+        theme::BG_ELEVATED => theme::bg_elevated(),
+        _ => theme::solid(rgb(bg_hex)),
+    };
+
     view()
         .px_2p5()
         .py_0p5()
         .rounded_full()
-        .bg(rgb(bg_hex))
+        .bg(adaptive_bg)
         .border_1()
-        .border_color(theme::rgba_u8(fg_r, fg_g, fg_b, 70))
+        .border_color(theme::rgba_u8(fg_r, fg_g, fg_b, 85))
         .items_center()
         .justify_center()
         .child(
             text(label)
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(fg_hex)),
+                .text_color(adaptive_fg),
         )
 }

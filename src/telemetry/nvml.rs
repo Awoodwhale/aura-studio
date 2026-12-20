@@ -271,7 +271,7 @@ impl NvmlClient {
                         let mut pct = 0u32;
                         (f(self.device, idx, &mut pct) == NVML_SUCCESS).then_some(pct)
                     });
-                    let rpm = self.fn_get_fan_rpm.and_then(|f| {
+                    let mut rpm = self.fn_get_fan_rpm.and_then(|f| {
                         let mut info = NvmlFanSpeedInfo {
                             version: NVML_FAN_SPEED_INFO_V1,
                             fan: idx,
@@ -279,6 +279,9 @@ impl NvmlClient {
                         };
                         (f(self.device, &mut info) == NVML_SUCCESS).then_some(info.speed)
                     });
+                    if duty_pct == Some(0) && rpm.is_none() {
+                        rpm = Some(0);
+                    }
                     fans.push(GpuFanTelemetry {
                         index: idx,
                         duty_pct,
@@ -288,7 +291,7 @@ impl NvmlClient {
             } else if let Some(f_legacy) = self.fn_get_fan_pct_legacy {
                 let mut pct = 0u32;
                 if f_legacy(self.device, &mut pct) == NVML_SUCCESS {
-                    let rpm = self.fn_get_fan_rpm.and_then(|f| {
+                    let mut rpm = self.fn_get_fan_rpm.and_then(|f| {
                         let mut info = NvmlFanSpeedInfo {
                             version: NVML_FAN_SPEED_INFO_V1,
                             fan: 0,
@@ -296,6 +299,9 @@ impl NvmlClient {
                         };
                         (f(self.device, &mut info) == NVML_SUCCESS).then_some(info.speed)
                     });
+                    if pct == 0 && rpm.is_none() {
+                        rpm = Some(0);
+                    }
                     fans.push(GpuFanTelemetry {
                         index: 0,
                         duty_pct: Some(pct),
