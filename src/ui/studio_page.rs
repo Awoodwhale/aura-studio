@@ -14,23 +14,37 @@ use nsh_core::prelude::*;
 
 use crate::engine::config::{EffectCategory, EffectMode, Rgb, TempSource, ZoneKind};
 use crate::engine::effects::sample_palette3;
+use crate::engine::presets_catalog::{QUICK_GPU_PRESET_IDS, find_preset_meta};
 use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, EditTarget};
 use crate::ui::controls::{card, labeled_slider, section_title, status_badge, styled_switch};
 use crate::ui::icons::{
-    self, ICON_ARROW_RIGHT, ICON_CHECK, ICON_INFO, ICON_LINK, ICON_PALETTE, ICON_THERMOMETER,
-    ICON_VOLUME,
+    self, ICON_ARROW_RIGHT, ICON_CHECK, ICON_GPU, ICON_INFO, ICON_LINK, ICON_PALETTE,
+    ICON_THERMOMETER, ICON_VOLUME,
 };
 use crate::ui::preview::collapsible_preview_card;
 use crate::ui::theme::{self, COLOR_SWATCHES, rgb_u8, rgba_u8};
 
 /// Main Lighting Studio workspace.
 pub fn studio_page() -> impl IntoElement {
+    let is_gpu_target = move || {
+        store::state().with(|s| match s.target.get() {
+            EditTarget::Zone(ref id) => s
+                .config
+                .get()
+                .zones
+                .iter()
+                .any(|z| &z.id == id && z.kind == ZoneKind::Gpu),
+            EditTarget::Global => false,
+        })
+    };
+
     view()
         .w_full()
         .gap_4()
         .child(collapsible_preview_card())
         .child(zone_scope_bar())
+        .child(when(is_gpu_target, gpu_quick_presets_strip))
         .child(effect_modes_card())
         .child(
             view()
@@ -42,6 +56,133 @@ pub fn studio_page() -> impl IntoElement {
                 .child(motion_tuning_card()),
         )
         .child(contextual_tip_strip())
+}
+
+/// Compact inline GPU quick-presets bar shown in Lighting Studio whenever a GPU zone is selected.
+fn gpu_quick_presets_strip() -> impl IntoElement {
+    view()
+        .w_full()
+        .px_3p5()
+        .py_2p5()
+        .rounded(px(12.0))
+        .bg(rgb(theme::BG_CARD))
+        .border_1()
+        .border_color(rgba_u8(139, 92, 246, 90))
+        .gap_2()
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(icons::svg_icon(ICON_GPU, 13.0, 0xC4B5FD))
+                        .child(
+                            text(move || tr(store::lang(), TextKey::StudioGpuQuickPresets))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::TEXT_PRIMARY)),
+                        ),
+                )
+                .child(
+                    button()
+                        .on_press(|| store::open_gpu_presets())
+                        .cursor_pointer()
+                        .h(px(24.0))
+                        .px_2()
+                        .rounded(px(6.0))
+                        .bg(rgb(theme::ACCENT_VIOLET_DIM))
+                        .border_1()
+                        .border_color(rgba_u8(139, 92, 246, 120))
+                        .hover(|s| {
+                            s.bg(rgb(0x2B2050))
+                                .border_color(rgb(theme::ACCENT_VIOLET))
+                        })
+                        .active(|s| s.opacity(0.82))
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            text(move || tr(store::lang(), TextKey::StudioViewAllGpuPresets))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(0xDDD6FE)),
+                        )
+                        .child(icons::svg_icon(ICON_ARROW_RIGHT, 11.5, 0xDDD6FE)),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .children(QUICK_GPU_PRESET_IDS.iter().copied().filter_map(|preset_id| {
+                    let meta = find_preset_meta(preset_id)?;
+                    let active = move || {
+                        store::state().with(|s| {
+                            s.config.get().active_gpu_preset_id.as_deref() == Some(preset_id)
+                        })
+                    };
+                    Some(
+                        button()
+                            .on_press(move || store::apply_preset_gpu_only(preset_id))
+                            .cursor_pointer()
+                            .h(px(27.0))
+                            .px_2p5()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(move || {
+                                if active() {
+                                    rgb(theme::ACCENT_VIOLET)
+                                } else {
+                                    rgb(theme::BORDER_SUBTLE)
+                                }
+                            })
+                            .bg(move || {
+                                if active() {
+                                    rgb(theme::ACCENT_VIOLET_DIM)
+                                } else {
+                                    rgb(theme::BG_SURFACE)
+                                }
+                            })
+                            .hover(|s| {
+                                s.bg(rgb(theme::BG_HOVER))
+                                    .border_color(rgb(theme::BORDER_DEFAULT))
+                            })
+                            .active(|s| s.opacity(0.82))
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                view()
+                                    .size(px(8.0))
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(rgba_u8(255, 255, 255, 65))
+                                    .bg(rgb_u8(meta.primary.r, meta.primary.g, meta.primary.b)),
+                            )
+                            .child(
+                                text(move || meta.name(store::lang()))
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(move || {
+                                        if active() {
+                                            rgb(0xEDE9FE)
+                                        } else {
+                                            rgb(theme::TEXT_SECONDARY)
+                                        }
+                                    }),
+                            ),
+                    )
+                })),
+        )
 }
 
 // ===========================================================================

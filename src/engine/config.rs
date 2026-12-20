@@ -339,7 +339,8 @@ pub struct ZoneConfig {
     pub effect: EffectConfig,
 }
 
-/// Aesthetic lighting preset supporting both global sync and per-zone overrides.
+/// Aesthetic lighting preset supporting global sync, dual-zone fan+GPU contrast,
+/// and GPU-exclusive single-zone presets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Preset {
     pub id: String,
@@ -348,6 +349,12 @@ pub struct Preset {
     pub vibe_tags: Vec<String>,
     pub sync_all: bool,
     pub global_effect: EffectConfig,
+    /// When `true`, applying this preset targets `ZoneKind::Gpu` zones without disturbing case fans.
+    #[serde(default)]
+    pub gpu_only: bool,
+    /// Optional dedicated GPU effect for dual-zone Fan+GPU contrasting whole-rig presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_effect: Option<EffectConfig>,
     #[serde(default)]
     pub zone_effects: Vec<(String, EffectConfig)>,
     /// Legacy v1 field retained solely for lossless deserialization of v1 configs.
@@ -401,6 +408,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub zones: Vec<ZoneConfig>,
     pub active_preset_id: Option<String>,
+    #[serde(default)]
+    pub active_gpu_preset_id: Option<String>,
     #[serde(default = "builtin_presets")]
     pub presets: Vec<Preset>,
     #[serde(default = "default_true")]
@@ -433,6 +442,7 @@ impl Default for AppConfig {
             global_effect: default_eff,
             zones: Vec::new(),
             active_preset_id: Some("aurora-borealis".to_string()),
+            active_gpu_preset_id: None,
             presets,
             launch_minimized: true,
             close_behavior: CloseBehavior::MinimizeToTray,
@@ -554,6 +564,11 @@ impl AppConfig {
         if let Some(ref active_id) = cfg.active_preset_id {
             if !cfg.presets.iter().any(|p| p.id == *active_id) {
                 cfg.active_preset_id = None;
+            }
+        }
+        if let Some(ref active_gpu_id) = cfg.active_gpu_preset_id {
+            if !cfg.presets.iter().any(|p| p.id == *active_gpu_id) {
+                cfg.active_gpu_preset_id = None;
             }
         }
 
@@ -766,16 +781,18 @@ mod tests {
             vibe_tags: vec!["Custom".to_string()],
             sync_all: true,
             global_effect: EffectConfig::default(),
+            gpu_only: false,
+            gpu_effect: None,
             zone_effects: Vec::new(),
             channel_effects: Vec::new(),
         });
         old_cfg.active_preset_id = Some("neon-tokyo".to_string());
 
         let json_v2_12 = serde_json::to_string(&old_cfg).unwrap();
-        let migrated = AppConfig::from_json_str(&json_v2_12).expect("12->20 migration succeeds");
+        let migrated = AppConfig::from_json_str(&json_v2_12).expect("12->50 migration succeeds");
 
-        // All 20 canonical built-ins + 1 preserved custom preset = 21
-        assert_eq!(migrated.presets.len(), 21);
+        // All canonical built-ins + 1 preserved custom preset
+        assert_eq!(migrated.presets.len(), PRESET_CATALOG.len() + 1);
         for (idx, meta) in PRESET_CATALOG.iter().enumerate() {
             assert_eq!(migrated.presets[idx].id, meta.id);
             assert!(migrated.presets[idx].is_builtin());

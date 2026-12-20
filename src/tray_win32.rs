@@ -326,6 +326,7 @@ unsafe fn show_context_menu(hwnd: HWND) {
     append_sep();
 
     if !cfg.presets.is_empty() {
+        // 1. Whole-rig & Custom Presets submenu
         if let Ok(sub_menu) = unsafe { CreatePopupMenu() } {
             let append_sub = |id: usize, label: &str, checked: bool| {
                 let wide = to_wide(label);
@@ -339,7 +340,7 @@ unsafe fn show_context_menu(hwnd: HWND) {
 
             let mut builtin_count = 0usize;
             for (idx, preset) in cfg.presets.iter().enumerate() {
-                if preset.is_builtin() {
+                if preset.is_builtin() && !preset.gpu_only {
                     let label = i18n::preset_name(lang, &preset.id, &preset.name);
                     let is_active =
                         cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
@@ -384,6 +385,51 @@ unsafe fn show_context_menu(hwnd: HWND) {
             };
             if attached.is_err() {
                 let _ = unsafe { DestroyMenu(sub_menu) };
+            }
+        }
+
+        // 2. Dedicated GPU-Exclusive Presets submenu (when GPU-only presets exist)
+        if cfg.presets.iter().any(|p| p.gpu_only) {
+            if let Ok(gpu_menu) = unsafe { CreatePopupMenu() } {
+                for (idx, preset) in cfg.presets.iter().enumerate() {
+                    if preset.gpu_only {
+                        let label = i18n::preset_name(lang, &preset.id, &preset.name);
+                        let is_active =
+                            cfg.active_gpu_preset_id.as_deref() == Some(preset.id.as_str());
+                        let wide = to_wide(label);
+                        let flags = if is_active {
+                            MF_STRING | MF_CHECKED
+                        } else {
+                            MF_STRING
+                        };
+                        let _ =
+                            unsafe { AppendMenuW(gpu_menu, flags, CMD_PRESET_BASE + idx, PCWSTR(wide.as_ptr())) };
+                    }
+                }
+
+                let active_gpu_label =
+                    cfg.active_gpu_preset_id.as_deref().and_then(|active_id| {
+                        cfg.presets
+                            .iter()
+                            .find(|p| p.id == active_id)
+                            .map(|p| i18n::preset_name(lang, &p.id, &p.name))
+                    });
+                let gpu_title = match active_gpu_label {
+                    Some(name) => format!("{} · {name}", tr(lang, TextKey::TrayGpuPresetsMenu)),
+                    None => tr(lang, TextKey::TrayGpuPresetsMenu).to_string(),
+                };
+                let wide_gpu_title = to_wide(&gpu_title);
+                let attached = unsafe {
+                    AppendMenuW(
+                        hmenu,
+                        MF_POPUP,
+                        gpu_menu.0 as usize,
+                        PCWSTR(wide_gpu_title.as_ptr()),
+                    )
+                };
+                if attached.is_err() {
+                    let _ = unsafe { DestroyMenu(gpu_menu) };
+                }
             }
         }
     }

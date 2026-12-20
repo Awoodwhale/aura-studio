@@ -13,7 +13,7 @@ use nsh_base::{button, input};
 use nsh_core::canvas::CanvasGradient;
 use nsh_core::prelude::*;
 
-use crate::engine::config::{EffectMode, Preset};
+use crate::engine::config::{EffectConfig, EffectMode, Preset, ZoneKind};
 use crate::engine::effects::sample_palette3;
 use crate::engine::presets_catalog::{
     PARAMETER_TIPS, ParameterTip, PresetScenario, SETUP_RECIPES, SetupRecipe, find_preset_meta,
@@ -22,7 +22,8 @@ use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, PresetsSubView};
 use crate::ui::controls::{card, status_badge};
 use crate::ui::icons::{
-    self, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_PLUS, ICON_PRESETS, ICON_SUN, ICON_TRASH,
+    self, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_GPU, ICON_LINK, ICON_PLUS, ICON_PRESETS,
+    ICON_SUN, ICON_TRASH,
 };
 use crate::ui::theme::{self, rgb_u8, rgba_u8};
 
@@ -291,7 +292,8 @@ fn gallery_section() -> impl IntoElement {
 
 fn scenario_filter_pill(
     filter_id: &'static str,
-    label_fn: impl Fn() -> &'static str + 'static,
+    is_gpu_highlight: bool,
+    label_fn: impl Fn() -> String + 'static,
 ) -> impl IntoElement {
     let selected = move || store::vibe_filter().eq_ignore_ascii_case(filter_id);
 
@@ -304,35 +306,69 @@ fn scenario_filter_pill(
         .border_1()
         .border_color(move || {
             if selected() {
-                rgb(theme::ACCENT_CYAN)
+                if is_gpu_highlight {
+                    rgb(theme::ACCENT_VIOLET)
+                } else {
+                    rgb(theme::ACCENT_CYAN)
+                }
+            } else if is_gpu_highlight {
+                rgba_u8(139, 92, 246, 95)
             } else {
                 rgb(theme::BORDER_SUBTLE)
             }
         })
         .bg(move || {
             if selected() {
-                rgb(theme::ACCENT_CYAN_DIM)
+                if is_gpu_highlight {
+                    rgb(theme::ACCENT_VIOLET_DIM)
+                } else {
+                    rgb(theme::ACCENT_CYAN_DIM)
+                }
+            } else if is_gpu_highlight {
+                rgba_u8(31, 24, 56, 130)
             } else {
                 rgb(theme::BG_CARD)
             }
         })
         .hover(move |s| {
             if selected() {
-                s.bg(rgb(0x14354F))
+                if is_gpu_highlight {
+                    s.bg(rgb(0x2B2050))
+                } else {
+                    s.bg(rgb(0x14354F))
+                }
             } else {
                 s.bg(rgb(theme::BG_HOVER))
                     .border_color(rgb(theme::BORDER_DEFAULT))
             }
         })
+        .flex_row()
         .items_center()
         .justify_center()
+        .gap_1p5()
+        .child(when(move || is_gpu_highlight, move || {
+            icons::svg_icon_reactive(ICON_GPU, 12.0, move || {
+                if selected() {
+                    rgb(0xC4B5FD)
+                } else {
+                    rgb(theme::ACCENT_VIOLET)
+                }
+            })
+        }))
         .child(
             text(label_fn)
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
+                .tabular_nums()
                 .text_color(move || {
                     if selected() {
-                        rgb(theme::ACCENT_CYAN)
+                        if is_gpu_highlight {
+                            rgb(0xDDD6FE)
+                        } else {
+                            rgb(theme::ACCENT_CYAN)
+                        }
+                    } else if is_gpu_highlight {
+                        rgb(0xC4B5FD)
                     } else {
                         rgb(theme::TEXT_SECONDARY)
                     }
@@ -353,14 +389,38 @@ fn scenario_filter_bar() -> impl IntoElement {
                 .flex_wrap()
                 .items_center()
                 .gap_1p5()
-                .child(scenario_filter_pill("all", || {
-                    tr(store::lang(), TextKey::ScenarioAll)
+                .child(scenario_filter_pill("all", false, || {
+                    let count = store::state().with(|s| s.config.get().presets.len());
+                    format!("{} ({count})", tr(store::lang(), TextKey::ScenarioAll))
                 }))
                 .children(PresetScenario::ALL.iter().copied().map(|scenario| {
-                    scenario_filter_pill(scenario.id(), move || scenario.label(store::lang()))
+                    let is_gpu = scenario == PresetScenario::Gpu;
+                    scenario_filter_pill(scenario.id(), is_gpu, move || {
+                        let count = store::state().with(|s| {
+                            s.config
+                                .get()
+                                .presets
+                                .iter()
+                                .filter(|p| preset_matches_filter(p, scenario.id()))
+                                .count()
+                        });
+                        format!("{} ({count})", scenario.label(store::lang()))
+                    })
                 }))
-                .child(scenario_filter_pill("custom", || {
-                    tr(store::lang(), TextKey::ScenarioCustom)
+                .child(scenario_filter_pill("custom", false, || {
+                    let count = store::state().with(|s| {
+                        s.config
+                            .get()
+                            .presets
+                            .iter()
+                            .filter(|p| !p.is_builtin())
+                            .count()
+                    });
+                    if count > 0 {
+                        format!("{} ({count})", tr(store::lang(), TextKey::ScenarioCustom))
+                    } else {
+                        tr(store::lang(), TextKey::ScenarioCustom).to_string()
+                    }
                 })),
         )
         .child(when(
@@ -443,6 +503,7 @@ fn preset_cards_grid() -> impl IntoElement {
 
 fn scenario_badge_colors(scenario: PresetScenario) -> (u32, u32) {
     match scenario {
+        PresetScenario::Gpu => (0xC4B5FD, theme::ACCENT_VIOLET_DIM),
         PresetScenario::Gaming => (theme::ACCENT_PINK, theme::ACCENT_DANGER_DIM),
         PresetScenario::WorkFocus => (theme::ACCENT_CYAN, theme::ACCENT_CYAN_DIM),
         PresetScenario::Cinema => (theme::ACCENT_VIOLET, theme::ACCENT_VIOLET_DIM),
@@ -455,20 +516,33 @@ fn scenario_badge_colors(scenario: PresetScenario) -> (u32, u32) {
 fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
     let id_apply = preset.id.clone();
     let id_active = preset.id.clone();
+    let id_gpu_active = preset.id.clone();
     let id_title = preset.id.clone();
     let id_desc = preset.id.clone();
     let id_badge = preset.id.clone();
+    let id_secondary_action = preset.id.clone();
     let id_delete = preset.id.clone();
     let fallback_name = preset.name.clone();
     let is_custom = !preset.is_builtin();
+    let is_gpu_only = preset.gpu_only;
+    let has_dual_gpu_split = preset.gpu_effect.is_some();
     let eff = preset.global_effect.clone();
     let eff_for_canvas = eff.clone();
+    let gpu_eff_for_canvas = preset.gpu_effect.clone();
     let mode = eff.mode;
     let brightness = eff.brightness;
 
-    let is_active = computed(move || {
+    let is_rig_active = computed(move || {
         store::state()
             .with(|s| s.config.get().active_preset_id.as_deref() == Some(id_active.as_str()))
+    });
+    let is_gpu_active = computed(move || {
+        store::state()
+            .with(|s| s.config.get().active_gpu_preset_id.as_deref() == Some(id_gpu_active.as_str()))
+    });
+    let has_gpu_zone = computed(|| {
+        store::state()
+            .with(|s| s.config.get().zones.iter().any(|z| z.kind == ZoneKind::Gpu))
     });
 
     let (scen_fg, scen_bg) = find_preset_meta(&preset.id)
@@ -482,7 +556,9 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
         .bg(rgb(theme::BG_CARD))
         .border_1()
         .border_color(move || {
-            if is_active.get() {
+            if is_gpu_active.get() {
+                rgb(theme::ACCENT_VIOLET)
+            } else if is_rig_active.get() {
                 rgb(theme::ACCENT_CYAN)
             } else {
                 rgb(theme::BORDER_SUBTLE)
@@ -509,13 +585,18 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                         .child(
                             canvas(move || {
                                 let card_w = ((grid_w.get() - 28.0) / 3.0).max(160.0);
-                                draw_preset_banner(card_w, BANNER_H, &eff_for_canvas)
+                                draw_preset_banner(
+                                    card_w,
+                                    BANNER_H,
+                                    &eff_for_canvas,
+                                    gpu_eff_for_canvas.as_ref(),
+                                )
                             })
                             .w_full()
                             .h(px(BANNER_H)),
                         )
                         .child(
-                            // Floating Top Overlay Row (Mode Pill left, Active Checkmark Pill right)
+                            // Floating Top Overlay Row (Mode + Dual-Zone Pills left, Active Pill right)
                             view()
                                 .absolute()
                                 .left(px(0.0))
@@ -525,43 +606,106 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
+                                .gap_1()
                                 .pointer_events(PointerEvents::None)
                                 .child(
                                     view()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(rgba_u8(11, 14, 20, 188))
-                                        .border_1()
-                                        .border_color(rgba_u8(255, 255, 255, 36))
-                                        .child(
-                                            text(move || {
-                                                i18n::effect_mode_label(store::lang(), mode)
-                                            })
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(theme::TEXT_PRIMARY)),
-                                        ),
-                                )
-                                .child(when(move || is_active.get(), || {
-                                    view()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_full()
-                                        .bg(rgba_u8(16, 40, 59, 232))
-                                        .border_1()
-                                        .border_color(rgb(theme::ACCENT_CYAN))
                                         .flex_row()
                                         .items_center()
                                         .gap_1()
-                                        .child(icons::svg_icon(ICON_CHECK, 11.0, theme::ACCENT_CYAN))
                                         .child(
-                                            text(move || tr(store::lang(), TextKey::BadgeActive))
+                                            view()
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded_full()
+                                                .bg(rgba_u8(11, 14, 20, 188))
+                                                .border_1()
+                                                .border_color(rgba_u8(255, 255, 255, 36))
+                                                .child(
+                                                    text(move || {
+                                                        i18n::effect_mode_label(store::lang(), mode)
+                                                    })
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                                                ),
+                                        )
+                                        .child(when(move || has_dual_gpu_split, || {
+                                            view()
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded_full()
+                                                .bg(rgba_u8(31, 24, 56, 224))
+                                                .border_1()
+                                                .border_color(rgba_u8(167, 139, 250, 140))
+                                                .child(
+                                                    text(move || {
+                                                        tr(store::lang(), TextKey::BadgeDualZone)
+                                                    })
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(0xDDD6FE)),
+                                                )
+                                        })),
+                                )
+                                .child(when(
+                                    move || is_rig_active.get() || is_gpu_active.get(),
+                                    move || {
+                                        let gpu_only_act =
+                                            move || is_gpu_active.get() && !is_rig_active.get();
+                                        view()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded_full()
+                                            .bg(move || {
+                                                if gpu_only_act() {
+                                                    rgba_u8(35, 24, 66, 236)
+                                                } else {
+                                                    rgba_u8(16, 40, 59, 232)
+                                                }
+                                            })
+                                            .border_1()
+                                            .border_color(move || {
+                                                if gpu_only_act() {
+                                                    rgb(theme::ACCENT_VIOLET)
+                                                } else {
+                                                    rgb(theme::ACCENT_CYAN)
+                                                }
+                                            })
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(icons::svg_icon_reactive(
+                                                ICON_CHECK,
+                                                11.0,
+                                                move || {
+                                                    if gpu_only_act() {
+                                                        rgb(0xDDD6FE)
+                                                    } else {
+                                                        rgb(theme::ACCENT_CYAN)
+                                                    }
+                                                },
+                                            ))
+                                            .child(
+                                                text(move || {
+                                                    if gpu_only_act() {
+                                                        tr(store::lang(), TextKey::BadgeGpuActive)
+                                                    } else {
+                                                        tr(store::lang(), TextKey::BadgeActive)
+                                                    }
+                                                })
                                                 .text_xs()
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(theme::ACCENT_CYAN)),
-                                        )
-                                })),
+                                                .text_color(move || {
+                                                    if gpu_only_act() {
+                                                        rgb(0xDDD6FE)
+                                                    } else {
+                                                        rgb(theme::ACCENT_CYAN)
+                                                    }
+                                                }),
+                                            )
+                                    },
+                                )),
                         ),
                 )
                 .child(
@@ -613,7 +757,7 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                 ),
         )
         .child(
-            // Card Footer: Brightness Chip + Scenario Badge + Isolated Delete Icon (custom only)
+            // Card Footer: Brightness Chip + Scenario Badge + Secondary Action (`Sync All` / `GPU Only`) + Delete
             view()
                 .w_full()
                 .px_3p5()
@@ -622,7 +766,7 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .gap_2()
+                .gap_1p5()
                 .child(
                     view()
                         .flex_1()
@@ -642,6 +786,7 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                                 .flex_row()
                                 .items_center()
                                 .gap_1()
+                                .flex_shrink(0.0)
                                 .child(icons::svg_icon(ICON_SUN, 10.5, theme::TEXT_MUTED))
                                 .child(
                                     text(format!("{brightness}%"))
@@ -662,28 +807,90 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                             scen_bg,
                         )),
                 )
-                .child(when(
-                    move || is_custom,
-                    move || {
-                        let del_id = id_delete.clone();
-                        button()
-                            .on_press(move || store::delete_preset(&del_id))
-                            .cursor_pointer()
-                            .size(px(26.0))
-                            .flex_shrink(0.0)
-                            .rounded(px(7.0))
-                            .bg(rgb(theme::BG_SURFACE))
-                            .border_1()
-                            .border_color(rgb(theme::BORDER_SUBTLE))
-                            .hover(|s| {
-                                s.bg(rgb(theme::ACCENT_DANGER_DIM))
-                                    .border_color(rgb(theme::ACCENT_DANGER))
-                            })
-                            .items_center()
-                            .justify_center()
-                            .child(icons::svg_icon(ICON_TRASH, 13.0, theme::ACCENT_DANGER))
-                    },
-                )),
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .flex_shrink(0.0)
+                        .child(when(
+                            move || is_gpu_only || has_gpu_zone.get(),
+                            move || {
+                                let act_id = id_secondary_action.clone();
+                                button()
+                                    .on_press(move || {
+                                        if is_gpu_only {
+                                            store::apply_preset_sync_all(&act_id);
+                                        } else {
+                                            store::apply_preset_gpu_only(&act_id);
+                                        }
+                                    })
+                                    .cursor_pointer()
+                                    .h(px(24.0))
+                                    .px_2()
+                                    .rounded(px(6.0))
+                                    .bg(rgb(theme::BG_SURFACE))
+                                    .border_1()
+                                    .border_color(rgb(theme::BORDER_DEFAULT))
+                                    .hover(move |s| {
+                                        if is_gpu_only {
+                                            s.bg(rgb(theme::ACCENT_CYAN_DIM))
+                                                .border_color(rgb(theme::ACCENT_CYAN))
+                                        } else {
+                                            s.bg(rgb(theme::ACCENT_VIOLET_DIM))
+                                                .border_color(rgb(theme::ACCENT_VIOLET))
+                                        }
+                                    })
+                                    .active(|s| s.opacity(0.8))
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(icons::svg_icon(
+                                        if is_gpu_only { ICON_LINK } else { ICON_GPU },
+                                        10.5,
+                                        if is_gpu_only {
+                                            theme::ACCENT_CYAN
+                                        } else {
+                                            0xC4B5FD
+                                        },
+                                    ))
+                                    .child(
+                                        text(move || {
+                                            if is_gpu_only {
+                                                tr(store::lang(), TextKey::BtnSyncAllRig)
+                                            } else {
+                                                tr(store::lang(), TextKey::BtnApplyGpuOnly)
+                                            }
+                                        })
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                                    )
+                            },
+                        ))
+                        .child(when(
+                            move || is_custom,
+                            move || {
+                                let del_id = id_delete.clone();
+                                button()
+                                    .on_press(move || store::delete_preset(&del_id))
+                                    .cursor_pointer()
+                                    .size(px(24.0))
+                                    .flex_shrink(0.0)
+                                    .rounded(px(6.0))
+                                    .bg(rgb(theme::BG_SURFACE))
+                                    .border_1()
+                                    .border_color(rgb(theme::BORDER_SUBTLE))
+                                    .hover(|s| {
+                                        s.bg(rgb(theme::ACCENT_DANGER_DIM))
+                                            .border_color(rgb(theme::ACCENT_DANGER))
+                                    })
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icons::svg_icon(ICON_TRASH, 12.0, theme::ACCENT_DANGER))
+                            },
+                        )),
+                ),
         )
 }
 
@@ -697,71 +904,104 @@ fn swatch_pip(c: crate::engine::config::Rgb) -> impl IntoElement {
 }
 
 /// Renders a lush 3-stop smooth gradient artwork banner strictly using the `SourceOver`
-/// Direct2D fast path (no additive blending or drop shadows).
-fn draw_preset_banner(w: f32, h: f32, eff: &crate::engine::config::EffectConfig) -> Painter {
+/// Direct2D fast path (no additive blending or drop shadows). Supports dual-zone Fan+GPU
+/// split artwork when `gpu_eff` is present.
+fn draw_preset_banner(
+    w: f32,
+    h: f32,
+    eff: &EffectConfig,
+    gpu_eff: Option<&EffectConfig>,
+) -> Painter {
     let mut p = Painter::new();
     let smooth = eff.smoothness as f32 / 100.0;
 
-    // 1. Diagonal 3-stop silk mesh base gradient
+    // 1. Diagonal 3-stop silk mesh base gradient (or dual-zone Fan | GPU contrast split)
     let mut base = CanvasGradient::linear(point(px(0.0), px(0.0)), point(px(w), px(h * 0.92)));
-    match eff.mode {
-        EffectMode::RainbowWave | EffectMode::ColorCycle => {
-            for (u, [cr, cg, cb]) in [
-                (0.00_f32, [0, 229, 255]),
-                (0.25, [59, 130, 246]),
-                (0.50, [139, 92, 246]),
-                (0.75, [236, 72, 153]),
-                (1.00, [255, 107, 26]),
-            ] {
-                base = base.add_color_stop(percentage(u), rgb_u8(cr, cg, cb));
+    if let Some(gpu) = gpu_eff {
+        base = base
+            .add_color_stop(percentage(0.00), rgb_u8(eff.primary.r, eff.primary.g, eff.primary.b))
+            .add_color_stop(
+                percentage(0.36),
+                rgb_u8(eff.secondary.r, eff.secondary.g, eff.secondary.b),
+            )
+            .add_color_stop(
+                percentage(0.56),
+                rgb_u8(eff.tertiary.r, eff.tertiary.g, eff.tertiary.b),
+            )
+            .add_color_stop(
+                percentage(0.76),
+                rgb_u8(gpu.secondary.r, gpu.secondary.g, gpu.secondary.b),
+            )
+            .add_color_stop(percentage(1.00), rgb_u8(gpu.primary.r, gpu.primary.g, gpu.primary.b));
+    } else {
+        match eff.mode {
+            EffectMode::RainbowWave | EffectMode::ColorCycle => {
+                for (u, [cr, cg, cb]) in [
+                    (0.00_f32, [0, 229, 255]),
+                    (0.25, [59, 130, 246]),
+                    (0.50, [139, 92, 246]),
+                    (0.75, [236, 72, 153]),
+                    (1.00, [255, 107, 26]),
+                ] {
+                    base = base.add_color_stop(percentage(u), rgb_u8(cr, cg, cb));
+                }
             }
-        }
-        _ => {
-            for s in 0..=12 {
-                let u = s as f32 / 12.0;
-                let c = sample_palette3(eff.primary, eff.secondary, eff.tertiary, u, smooth);
-                base = base.add_color_stop(percentage(u), rgb_u8(c.r, c.g, c.b));
+            EffectMode::Off => {
+                base = base
+                    .add_color_stop(percentage(0.0), rgb(0x161D2C))
+                    .add_color_stop(percentage(0.5), rgb(0x0D121C))
+                    .add_color_stop(percentage(1.0), rgb(0x070A10));
+            }
+            _ => {
+                for s in 0..=5 {
+                    let u = s as f32 / 5.0;
+                    let c = sample_palette3(eff.primary, eff.secondary, eff.tertiary, u, smooth);
+                    base = base.add_color_stop(percentage(u), rgb_u8(c.r, c.g, c.b));
+                }
             }
         }
     }
     p = p.fill_style(base).fill_rect(0.0, 0.0, w, h);
 
-    // 2. Pure SourceOver translucent radial studio light orbs (alpha 82)
-    let orb1 = CanvasGradient::radial(
-        point(px(w * 0.22), px(h * 0.30)),
-        px(4.0),
-        point(px(w * 0.22), px(h * 0.30)),
-        px(w * 0.48),
-    )
-    .add_color_stop(
-        percentage(0.0),
-        rgba_u8(eff.primary.r, eff.primary.g, eff.primary.b, 82),
-    )
-    .add_color_stop(
-        percentage(1.0),
-        rgba_u8(eff.primary.r, eff.primary.g, eff.primary.b, 0),
-    );
+    // 2. Pure SourceOver translucent radial studio light orbs (skipped for Off stealth banner)
+    if eff.mode != EffectMode::Off {
+        let right_col = gpu_eff.map(|g| g.primary).unwrap_or(eff.secondary);
+        let orb1 = CanvasGradient::radial(
+            point(px(w * 0.22), px(h * 0.30)),
+            px(4.0),
+            point(px(w * 0.22), px(h * 0.30)),
+            px(w * 0.48),
+        )
+        .add_color_stop(
+            percentage(0.0),
+            rgba_u8(eff.primary.r, eff.primary.g, eff.primary.b, 82),
+        )
+        .add_color_stop(
+            percentage(1.0),
+            rgba_u8(eff.primary.r, eff.primary.g, eff.primary.b, 0),
+        );
 
-    let orb2 = CanvasGradient::radial(
-        point(px(w * 0.78), px(h * 0.65)),
-        px(4.0),
-        point(px(w * 0.78), px(h * 0.65)),
-        px(w * 0.45),
-    )
-    .add_color_stop(
-        percentage(0.0),
-        rgba_u8(eff.secondary.r, eff.secondary.g, eff.secondary.b, 82),
-    )
-    .add_color_stop(
-        percentage(1.0),
-        rgba_u8(eff.secondary.r, eff.secondary.g, eff.secondary.b, 0),
-    );
+        let orb2 = CanvasGradient::radial(
+            point(px(w * 0.78), px(h * 0.65)),
+            px(4.0),
+            point(px(w * 0.78), px(h * 0.65)),
+            px(w * 0.45),
+        )
+        .add_color_stop(
+            percentage(0.0),
+            rgba_u8(right_col.r, right_col.g, right_col.b, 88),
+        )
+        .add_color_stop(
+            percentage(1.0),
+            rgba_u8(right_col.r, right_col.g, right_col.b, 0),
+        );
 
-    p = p
-        .fill_style(orb1)
-        .fill_rect(0.0, 0.0, w, h)
-        .fill_style(orb2)
-        .fill_rect(0.0, 0.0, w, h);
+        p = p
+            .fill_style(orb1)
+            .fill_rect(0.0, 0.0, w, h)
+            .fill_style(orb2)
+            .fill_rect(0.0, 0.0, w, h);
+    }
 
     // 3. Subtle effect-character accent geometry (pure SourceOver)
     if eff.mode == EffectMode::Starlight {

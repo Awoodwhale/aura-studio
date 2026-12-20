@@ -466,10 +466,38 @@ impl AuraEngine {
     pub fn apply_preset(&self, preset_id: &str) -> AppConfig {
         self.update_config(|cfg| {
             if let Some(p) = cfg.presets.iter().find(|p| p.id == preset_id).cloned() {
-                cfg.master_power = p.global_effect.mode != EffectMode::Off;
-                cfg.sync_all = p.sync_all;
+                let has_gpu = cfg.zones.iter().any(|z| z.kind == crate::hal::ZoneKind::Gpu);
+                if p.gpu_only && has_gpu {
+                    // Snapshot current synced global effect into all zones before entering per-zone mode
+                    // so case fans keep their exact current lighting untouched.
+                    if cfg.sync_all {
+                        let snapshot = cfg.global_effect.clone();
+                        for z in &mut cfg.zones {
+                            z.effect = snapshot.clone();
+                        }
+                        cfg.sync_all = false;
+                    }
+                    let gpu_eff = p.gpu_effect.clone().unwrap_or_else(|| p.global_effect.clone());
+                    for z in &mut cfg.zones {
+                        if z.kind == crate::hal::ZoneKind::Gpu {
+                            z.effect = gpu_eff.clone();
+                            if gpu_eff.mode != EffectMode::Off {
+                                z.enabled = true;
+                                cfg.master_power = true;
+                            }
+                        }
+                    }
+                    cfg.active_gpu_preset_id = Some(p.id);
+                    return;
+                }
+
+                cfg.master_power = p.global_effect.mode != EffectMode::Off
+                    || p.gpu_effect
+                        .as_ref()
+                        .is_some_and(|g| g.mode != EffectMode::Off);
+                cfg.sync_all = p.sync_all && p.gpu_effect.is_none();
                 cfg.global_effect = p.global_effect.clone();
-                if p.sync_all {
+                if cfg.sync_all {
                     for z in &mut cfg.zones {
                         z.effect = p.global_effect.clone();
                     }
@@ -477,37 +505,121 @@ impl AuraEngine {
                     for z in &mut cfg.zones {
                         if let Some((_, eff)) = p.zone_effects.iter().find(|(id, _)| id == &z.id) {
                             z.effect = eff.clone();
+                        } else if z.kind == crate::hal::ZoneKind::Gpu {
+                            if let Some(ref gpu_eff) = p.gpu_effect {
+                                z.effect = gpu_eff.clone();
+                            } else {
+                                z.effect = p.global_effect.clone();
+                            }
                         } else {
                             z.effect = p.global_effect.clone();
                         }
                     }
                 }
                 cfg.active_preset_id = Some(p.id);
+                cfg.active_gpu_preset_id = None;
             }
         })
     }
 
-    /// Apply a one-click lighting recipe across all zones simultaneously, optionally linking
-    /// a curated preset ID and toggling perceptual Gamma 2.2 correction.
-    ///
-    /// Accepts either `Option<&str>` or a bare `&str` for `linked_preset_id`.
+    /// Apply any preset strictly to `ZoneKind::Gpu` zones without disturbing case fans.
+    pub fn apply_preset_gpu_only(&self, preset_id: &str) -> AppConfig {
+        self.update_config(|cfg| {
+            if let Some(p) = cfg.presets.iter().find(|p| p.id == preset_id).cloned() {
+                let has_gpu = cfg.zones.iter().any(|z| z.kind == crate::hal::ZoneKind::Gpu);
+                let gpu_eff = p.gpu_effect.clone().unwrap_or_else(|| p.global_effect.clone());
+                if has_gpu {
+                    if cfg.sync_all {
+                        let snapshot = cfg.global_effect.clone();
+                        for z in &mut cfg.zones {
+                            z.effect = snapshot.clone();
+                        }
+                        cfg.sync_all = false;
+                    }
+                    for z in &mut cfg.zones {
+                        if z.kind == crate::hal::ZoneKind::Gpu {
+                            z.effect = gpu_eff.clone();
+                            if gpu_eff.mode != EffectMode::Off {
+                                z.enabled = true;
+                                cfg.master_power = true;
+                            }
+                        }
+                    }
+                    cfg.active_gpu_preset_id = Some(p.id);
+                } else {
+                    cfg.master_power = gpu_eff.mode != EffectMode::Off;
+                    cfg.sync_all = true;
+                    cfg.global_effect = gpu_eff.clone();
+                    for z in &mut cfg.zones {
+                        z.effect = gpu_eff.clone();
+                    }
+                    cfg.active_preset_id = Some(p.id);
+                    cfg.active_gpu_preset_id = None;
+                }
+            }
+        })
+    }
+
+    /// Apply any preset (including GPU-exclusive scenes) across ALL zones in full sync.
+    pub fn apply_preset_sync_all(&self, preset_id: &str) -> AppConfig {
+        self.update_config(|cfg| {
+            if let Some(p) = cfg.presets.iter().find(|p| p.id == preset_id).cloned() {
+                let eff = p.global_effect.clone();
+                cfg.master_power = eff.mode != EffectMode::Off;
+                cfg.sync_all = true;
+                cfg.global_effect = eff.clone();
+                for z in &mut cfg.zones {
+                    z.effect = eff.clone();
+                }
+                cfg.active_preset_id = Some(p.id);
+                cfg.active_gpu_preset_id = None;
+            }
+        })
+    }
+
+    /// Apply a one-click lighting recipe across all zones (or dual-zone Fan+GPU when
+    /// `gpu_override` is provided), optionally linking a curated preset ID and Gamma 2.2.
     pub fn apply_recipe<'a>(
         &self,
         eff: config::EffectConfig,
         linked_preset_id: impl Into<Option<&'a str>>,
         enable_gamma: Option<bool>,
     ) -> AppConfig {
+        self.apply_recipe_with_gpu(eff, None, linked_preset_id, enable_gamma)
+    }
+
+    pub fn apply_recipe_with_gpu<'a>(
+        &self,
+        eff: config::EffectConfig,
+        gpu_override: Option<config::EffectConfig>,
+        linked_preset_id: impl Into<Option<&'a str>>,
+        enable_gamma: Option<bool>,
+    ) -> AppConfig {
         let linked = linked_preset_id.into();
         self.update_config(|cfg| {
-            cfg.master_power = eff.mode != EffectMode::Off;
-            cfg.sync_all = true;
+            let has_gpu = cfg.zones.iter().any(|z| z.kind == crate::hal::ZoneKind::Gpu);
+            let split_gpu = has_gpu && gpu_override.is_some();
+            cfg.master_power = eff.mode != EffectMode::Off
+                || gpu_override
+                    .as_ref()
+                    .is_some_and(|g| g.mode != EffectMode::Off);
+            cfg.sync_all = !split_gpu;
             cfg.global_effect = eff.clone();
             for z in &mut cfg.zones {
-                z.effect = eff.clone();
+                if z.kind == crate::hal::ZoneKind::Gpu {
+                    if let Some(ref gpu_eff) = gpu_override {
+                        z.effect = gpu_eff.clone();
+                    } else {
+                        z.effect = eff.clone();
+                    }
+                } else {
+                    z.effect = eff.clone();
+                }
             }
             cfg.active_preset_id = linked
                 .filter(|id| !id.is_empty() && cfg.presets.iter().any(|p| p.id == *id))
                 .map(|id| id.to_string());
+            cfg.active_gpu_preset_id = None;
             if let Some(gamma) = enable_gamma {
                 cfg.gamma_correction = gamma;
             }
@@ -549,11 +661,14 @@ impl AuraEngine {
                 vibe_tags: tags,
                 sync_all: cfg.sync_all,
                 global_effect: cfg.global_effect.clone(),
+                gpu_only: false,
+                gpu_effect: None,
                 zone_effects,
                 channel_effects: Vec::new(),
             };
             cfg.presets.push(preset);
             cfg.active_preset_id = Some(id);
+            cfg.active_gpu_preset_id = None;
         })
     }
 
@@ -562,6 +677,9 @@ impl AuraEngine {
             cfg.presets.retain(|p| p.id != preset_id);
             if cfg.active_preset_id.as_deref() == Some(preset_id) {
                 cfg.active_preset_id = None;
+            }
+            if cfg.active_gpu_preset_id.as_deref() == Some(preset_id) {
+                cfg.active_gpu_preset_id = None;
             }
         })
     }
@@ -754,7 +872,8 @@ impl AuraEngine {
                         zone_routes = build_zone_routes(&cfg.zones, &controllers);
                     }
 
-                    let now = Instant::now();
+                    let frame_start = Instant::now();
+                    let now = frame_start;
                     let dt_secs = now
                         .saturating_duration_since(last_frame_tick)
                         .as_secs_f32()
@@ -800,14 +919,19 @@ impl AuraEngine {
                     let mut any_write_failed = false;
                     let mut status_dirty = false;
                     let mut touched_controllers = vec![false; controllers.len()];
+                    let mut active_zone_idx = 0usize;
 
                     for (z_idx, zone_cfg) in cfg.zones.iter().enumerate() {
                         let led_count = (zone_cfg.led_count as usize)
                             .clamp(1, zone_cfg.max_leds.max(1) as usize);
                         let eff = cfg.effective_effect(z_idx);
+                        let effective_z_idx = active_zone_idx;
+                        if zone_cfg.enabled {
+                            active_zone_idx += 1;
+                        }
                         let ctx = RenderContext {
                             time_s,
-                            zone_index: z_idx,
+                            zone_index: effective_z_idx,
                             temp_c,
                             cpu_load_pct,
                             audio_peak,
@@ -924,9 +1048,12 @@ impl AuraEngine {
                     }
 
                     if cfg.needs_animation() {
-                        let st = engine.state.lock().unwrap();
-                        if !st.dirty && !st.shutdown && !st.reconnect_requested {
-                            let _ = engine.wake_cv.wait_timeout(st, FRAME_INTERVAL);
+                        let remaining = FRAME_INTERVAL.saturating_sub(frame_start.elapsed());
+                        if !remaining.is_zero() {
+                            let st = engine.state.lock().unwrap();
+                            if !st.dirty && !st.shutdown && !st.reconnect_requested {
+                                let _ = engine.wake_cv.wait_timeout(st, remaining);
+                            }
                         }
                     }
                 }
@@ -1074,5 +1201,81 @@ mod tests {
         assert!(!updated_off.master_power);
         assert!(!updated_off.gamma_correction);
         assert_eq!(updated_off.active_preset_id, None);
+    }
+
+    #[test]
+    fn gpu_exclusive_and_dual_zone_presets_route_cleanly_without_disturbing_fans() {
+        let demo_mb = VirtualDemoController::new();
+        let demo_gpu = VirtualDemoGpuController::new();
+        let mut cfg = AppConfig::default();
+        cfg.reconcile_with_topologies(&[demo_mb.topology(), demo_gpu.topology()]);
+
+        let engine = AuraEngine {
+            state: Mutex::new(EngineState {
+                config: cfg,
+                ui_visible: true,
+                dirty: false,
+                reconnect_requested: false,
+                shutdown: false,
+                pad_next_frame: false,
+                save_dirty_since: None,
+            }),
+            wake_cv: Condvar::new(),
+            status_snapshot: Mutex::new(DeviceStatusSnapshot::default()),
+            frame_snapshot: Mutex::new(LiveFrameSnapshot::default()),
+        };
+
+        // 1. Apply whole-rig preset ("aurora-borealis") across all zones
+        let rig = engine.apply_preset("aurora-borealis");
+        assert!(rig.sync_all);
+        assert_eq!(rig.active_preset_id.as_deref(), Some("aurora-borealis"));
+        assert_eq!(rig.active_gpu_preset_id, None);
+        let fan_effect_before = rig.zones[0].effect.clone();
+
+        // 2. Apply GPU-exclusive preset ("gpu-geforce-emerald") — MUST keep fans on AuroraSilk!
+        let gpu_only = engine.apply_preset("gpu-geforce-emerald");
+        assert!(!gpu_only.sync_all);
+        assert_eq!(gpu_only.active_preset_id.as_deref(), Some("aurora-borealis"));
+        assert_eq!(
+            gpu_only.active_gpu_preset_id.as_deref(),
+            Some("gpu-geforce-emerald")
+        );
+        assert_eq!(gpu_only.zones[0].effect, fan_effect_before);
+        let gpu_z = gpu_only
+            .zones
+            .iter()
+            .find(|z| z.kind == crate::hal::ZoneKind::Gpu)
+            .unwrap();
+        assert_eq!(gpu_z.effect.mode, EffectMode::Breathing);
+
+        // 3. Apply GPU-exclusive preset with `apply_preset_sync_all` — syncs ALL zones!
+        let synced = engine.apply_preset_sync_all("gpu-geforce-emerald");
+        assert!(synced.sync_all);
+        assert_eq!(synced.active_preset_id.as_deref(), Some("gpu-geforce-emerald"));
+        assert_eq!(synced.active_gpu_preset_id, None);
+        assert_eq!(synced.zones[0].effect.mode, EffectMode::Breathing);
+
+        // 4. Apply dual-zone contrasting preset ("cyber-ice-fire") — fans get AuroraSilk, GPU gets CyberFire!
+        let dual = engine.apply_preset("cyber-ice-fire");
+        assert!(!dual.sync_all);
+        assert_eq!(dual.active_preset_id.as_deref(), Some("cyber-ice-fire"));
+        assert_eq!(dual.zones[0].effect.mode, EffectMode::AuroraSilk);
+        let dual_gpu = dual
+            .zones
+            .iter()
+            .find(|z| z.kind == crate::hal::ZoneKind::Gpu)
+            .unwrap();
+        assert_eq!(dual_gpu.effect.mode, EffectMode::CyberFire);
+
+        // 5. Apply `gpu-stealth-off` — turns OFF only GPU while keeping fans powered ON!
+        let blackout = engine.apply_preset("gpu-stealth-off");
+        assert!(blackout.master_power);
+        assert_eq!(blackout.zones[0].effect.mode, EffectMode::AuroraSilk);
+        let off_gpu = blackout
+            .zones
+            .iter()
+            .find(|z| z.kind == crate::hal::ZoneKind::Gpu)
+            .unwrap();
+        assert_eq!(off_gpu.effect.mode, EffectMode::Off);
     }
 }

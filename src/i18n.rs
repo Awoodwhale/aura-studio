@@ -294,6 +294,7 @@ pub enum TextKey {
     TrayToggleLights,
     TrayReconnect,
     TrayQuit,
+    TrayGpuPresetsMenu,
 
     // Primary 4-Section Navigation
     NavLightingStudio,
@@ -349,6 +350,8 @@ pub enum TextKey {
     ScopeSyncAll,
     EditingGlobal,
     StudioGuideLink,
+    StudioGpuQuickPresets,
+    StudioViewAllGpuPresets,
     TipPerZoneOverride,
     TipStaticIdle,
     TipFlowPhase,
@@ -386,7 +389,13 @@ pub enum TextKey {
     DefaultCustomPresetName,
     ToastPresetSaved,
     ToastPresetDeleted,
+    ToastGpuPresetApplied,
+    ToastSyncAllPresetApplied,
     BadgeActive,
+    BadgeGpuActive,
+    BadgeDualZone,
+    BtnApplyGpuOnly,
+    BtnSyncAllRig,
 
     // Devices & Fans Page (Universal Topology + Live Telemetry)
     DevicesTitle,
@@ -472,6 +481,7 @@ impl TextKey {
         TextKey::TrayToggleLights,
         TextKey::TrayReconnect,
         TextKey::TrayQuit,
+        TextKey::TrayGpuPresetsMenu,
         TextKey::NavLightingStudio,
         TextKey::NavPresets,
         TextKey::NavDevicesFans,
@@ -519,6 +529,8 @@ impl TextKey {
         TextKey::ScopeSyncAll,
         TextKey::EditingGlobal,
         TextKey::StudioGuideLink,
+        TextKey::StudioGpuQuickPresets,
+        TextKey::StudioViewAllGpuPresets,
         TextKey::TipPerZoneOverride,
         TextKey::TipStaticIdle,
         TextKey::TipFlowPhase,
@@ -554,7 +566,13 @@ impl TextKey {
         TextKey::DefaultCustomPresetName,
         TextKey::ToastPresetSaved,
         TextKey::ToastPresetDeleted,
+        TextKey::ToastGpuPresetApplied,
+        TextKey::ToastSyncAllPresetApplied,
         TextKey::BadgeActive,
+        TextKey::BadgeGpuActive,
+        TextKey::BadgeDualZone,
+        TextKey::BtnApplyGpuOnly,
+        TextKey::BtnSyncAllRig,
         TextKey::DevicesTitle,
         TextKey::DevicesSubtitle,
         TextKey::SectionTelemetry,
@@ -659,6 +677,11 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, TrayQuit) => "Quit Aura Studio",
         (ZhTw, TrayQuit) => "結束 Aura Studio",
         (JaJp, TrayQuit) => "Aura Studio を終了",
+
+        (ZhCn, TrayGpuPresetsMenu) => "显卡专属预设",
+        (EnUs, TrayGpuPresetsMenu) => "GPU Presets",
+        (ZhTw, TrayGpuPresetsMenu) => "顯示卡專屬預設",
+        (JaJp, TrayGpuPresetsMenu) => "GPU 専用プリセット",
 
         // Primary 4-Section Navigation
         (ZhCn, NavLightingStudio) => "灯光工作室",
@@ -899,6 +922,16 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, StudioGuideLink) => "調光指南",
         (JaJp, StudioGuideLink) => "調光ガイド",
 
+        (ZhCn, StudioGpuQuickPresets) => "显卡快捷预设",
+        (EnUs, StudioGpuQuickPresets) => "GPU Quick Presets",
+        (ZhTw, StudioGpuQuickPresets) => "顯示卡快捷預設",
+        (JaJp, StudioGpuQuickPresets) => "GPU クイックプリセット",
+
+        (ZhCn, StudioViewAllGpuPresets) => "全部显卡预设",
+        (EnUs, StudioViewAllGpuPresets) => "All GPU Presets",
+        (ZhTw, StudioViewAllGpuPresets) => "全部顯示卡預設",
+        (JaJp, StudioViewAllGpuPresets) => "GPU 専用一覧",
+
         (ZhCn, TipPerZoneOverride) => {
             "当前为独立区域模式：可单独为显卡或风扇设定专属灯效与亮度，点左侧「全区域同步」可一键联动。"
         }
@@ -1135,10 +1168,40 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, ToastPresetDeleted) => "已刪除自訂預設",
         (JaJp, ToastPresetDeleted) => "カスタムプリセットを削除しました",
 
+        (ZhCn, ToastGpuPresetApplied) => "已单独应用到显卡",
+        (EnUs, ToastGpuPresetApplied) => "Applied to GPU",
+        (ZhTw, ToastGpuPresetApplied) => "已單獨套用到顯示卡",
+        (JaJp, ToastGpuPresetApplied) => "GPU に個別適用しました",
+
+        (ZhCn, ToastSyncAllPresetApplied) => "已全机同步应用",
+        (EnUs, ToastSyncAllPresetApplied) => "Synced across all zones",
+        (ZhTw, ToastSyncAllPresetApplied) => "已全機同步套用",
+        (JaJp, ToastSyncAllPresetApplied) => "全ゾーンに同期適用しました",
+
         (ZhCn, BadgeActive) => "当前使用",
         (EnUs, BadgeActive) => "Active",
         (ZhTw, BadgeActive) => "使用中",
         (JaJp, BadgeActive) => "適用中",
+
+        (ZhCn, BadgeGpuActive) => "显卡生效",
+        (EnUs, BadgeGpuActive) => "GPU Active",
+        (ZhTw, BadgeGpuActive) => "顯示卡生效",
+        (JaJp, BadgeGpuActive) => "GPU 適用中",
+
+        (ZhCn, BadgeDualZone) => "双区撞色",
+        (EnUs, BadgeDualZone) => "Dual-Zone",
+        (ZhTw, BadgeDualZone) => "雙區撞色",
+        (JaJp, BadgeDualZone) => "デュアル配色",
+
+        (ZhCn, BtnApplyGpuOnly) => "仅显卡",
+        (EnUs, BtnApplyGpuOnly) => "GPU Only",
+        (ZhTw, BtnApplyGpuOnly) => "僅顯示卡",
+        (JaJp, BtnApplyGpuOnly) => "GPU のみ",
+
+        (ZhCn, BtnSyncAllRig) => "同步全机",
+        (EnUs, BtnSyncAllRig) => "Sync All",
+        (ZhTw, BtnSyncAllRig) => "同步全機",
+        (JaJp, BtnSyncAllRig) => "全同期",
 
         // Devices & Fans Page
         (ZhCn, DevicesTitle) => "设备与散热监控",
@@ -1723,6 +1786,8 @@ pub fn vibe_tag_label(lang: ResolvedLang, tag: &str) -> &'static str {
         TextKey::VibeReactive
     } else if trimmed.eq_ignore_ascii_case("minimal") {
         TextKey::VibeMinimal
+    } else if trimmed.eq_ignore_ascii_case("gpu") {
+        TextKey::ZoneKindGpu
     } else {
         TextKey::VibeCustom
     };
@@ -2167,10 +2232,10 @@ mod tests {
     }
 
     #[test]
-    fn all_20_presets_vibe_tags_zone_kinds_and_swatches_localized() {
-        assert_eq!(BUILTIN_PRESET_IDS.len(), 20);
+    fn all_50_presets_vibe_tags_zone_kinds_and_swatches_localized() {
+        assert_eq!(BUILTIN_PRESET_IDS.len(), 50);
         let presets = builtin_presets();
-        assert_eq!(presets.len(), 20);
+        assert_eq!(presets.len(), 50);
         let gpu_kind_name = format!("{:?}", ZoneKind::Gpu);
 
         for &lang in ResolvedLang::ALL {
@@ -2178,7 +2243,7 @@ mod tests {
                 let name = preset_name(lang, id, "__FALLBACK__");
                 assert_ne!(
                     name, "__FALLBACK__",
-                    "Missing localized 20-catalog preset name for ({lang:?}, {id})"
+                    "Missing localized 50-catalog preset name for ({lang:?}, {id})"
                 );
                 assert!(!name.trim().is_empty());
             }

@@ -1,10 +1,10 @@
-//! Curated Presets Catalog (20 commercial-grade designer scenes) & Interactive Lighting
-//! Configuration Guide (6 one-click setup recipes + 5 jargon-free parameter tips) for
+//! Curated Presets Catalog (50 commercial-grade designer scenes: 20 preserved v2 classics,
+//! 6 whole-rig & dual-zone fan+GPU presets, and 24 GPU-Exclusive lightbar presets) & Interactive
+//! Lighting Configuration Guide (8 one-click setup recipes + 5 jargon-free parameter tips) for
 //! Aura Studio v2.
 //!
-//! All 12 original v2 preset IDs are preserved with identical palettes and motion defaults
-//! so existing `config.json` files stay 100% compatible, while 8 new real-world scenes expand
-//! coverage across Gaming, Work & Focus, Cinema, Ambient, Minimal, and Reactive workflows.
+//! All 20 original v2 preset IDs (including the 12 legacy v2 IDs) are preserved with identical
+//! palettes and motion defaults so existing `config.json` files stay 100% compatible.
 //! Every user-facing string is statically localized across all 4 supported display languages
 //! (`zh-CN`, `en-US`, `zh-TW`, `ja-JP`).
 
@@ -48,6 +48,7 @@ impl LocalizedText {
 /// Real-world usage scenario for filtering curated presets and setup recipes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PresetScenario {
+    Gpu,
     Gaming,
     WorkFocus,
     Cinema,
@@ -58,6 +59,7 @@ pub enum PresetScenario {
 
 impl PresetScenario {
     pub const ALL: &'static [PresetScenario] = &[
+        PresetScenario::Gpu,
         PresetScenario::Gaming,
         PresetScenario::WorkFocus,
         PresetScenario::Cinema,
@@ -68,6 +70,7 @@ impl PresetScenario {
 
     pub const fn id(self) -> &'static str {
         match self {
+            PresetScenario::Gpu => "gpu",
             PresetScenario::Gaming => "gaming",
             PresetScenario::WorkFocus => "work-focus",
             PresetScenario::Cinema => "cinema",
@@ -79,7 +82,14 @@ impl PresetScenario {
 
     pub fn from_id(raw: &str) -> Option<Self> {
         let s = raw.trim();
-        if s.eq_ignore_ascii_case("gaming") {
+        if s.eq_ignore_ascii_case("gpu")
+            || s.eq_ignore_ascii_case("graphics")
+            || s.eq_ignore_ascii_case("rtx")
+            || s.eq_ignore_ascii_case("gpu-only")
+            || s.eq_ignore_ascii_case("gpu_only")
+        {
+            Some(PresetScenario::Gpu)
+        } else if s.eq_ignore_ascii_case("gaming") {
             Some(PresetScenario::Gaming)
         } else if s.eq_ignore_ascii_case("work-focus")
             || s.eq_ignore_ascii_case("work_focus")
@@ -105,6 +115,11 @@ impl PresetScenario {
         use PresetScenario::*;
         use ResolvedLang::*;
         match (lang, self) {
+            (ZhCn, Gpu) => "显卡专属",
+            (EnUs, Gpu) => "GPU Exclusives",
+            (ZhTw, Gpu) => "顯示卡專屬",
+            (JaJp, Gpu) => "GPU 専用",
+
             (ZhCn, Gaming) => "电竞沉浸",
             (EnUs, Gaming) => "Gaming",
             (ZhTw, Gaming) => "電競沉浸",
@@ -141,6 +156,11 @@ impl PresetScenario {
         use PresetScenario::*;
         use ResolvedLang::*;
         match (lang, self) {
+            (ZhCn, Gpu) => "专为显卡灯条精调的独立灯效，点击仅换显卡风格（保留机箱风扇），亦可一键同步全机",
+            (EnUs, Gpu) => "Tuned specifically for GPU lightbars—click to style your GPU alone while keeping case fans intact, or sync all zones with one click",
+            (ZhTw, Gpu) => "專為顯示卡燈條精調的獨立燈效，點擊僅換顯示卡風格（保留機殼風扇），亦可一鍵同步全機",
+            (JaJp, Gpu) => "GPU ライトバー向けに最適化した専用シーン。クリックでケースファンを保ったまま GPU のみ演出でき、ワンクリック全同期にも対応",
+
             (ZhCn, Gaming) => "高对比动感脉冲与彗星光轨，点燃沉浸式电竞桌面",
             (EnUs, Gaming) => "High-contrast pulses and kinetic trails built for immersive gaming rigs",
             (ZhTw, Gaming) => "高對比動感脈衝與彗星光軌，點燃沉浸式電競桌面",
@@ -174,6 +194,47 @@ impl PresetScenario {
     }
 }
 
+/// Static GPU-zone effect override used by dual-zone Fan+GPU contrasting presets and recipes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuEffectOverride {
+    pub mode: EffectMode,
+    pub primary: Rgb,
+    pub secondary: Rgb,
+    pub tertiary: Rgb,
+    pub brightness: u8,
+    pub speed: u8,
+    pub scale: u8,
+    pub zone_phase: u8,
+    pub smoothness: u8,
+    pub reverse: bool,
+    pub temp_source: TempSource,
+    pub cool_c: u8,
+    pub hot_c: u8,
+    pub audio_sensitivity: u8,
+}
+
+impl GpuEffectOverride {
+    /// Convert this static override into a runtime `EffectConfig`.
+    pub fn to_effect_config(&self) -> EffectConfig {
+        EffectConfig {
+            mode: self.mode,
+            primary: self.primary,
+            secondary: self.secondary,
+            tertiary: self.tertiary,
+            brightness: self.brightness,
+            speed: self.speed,
+            reverse: self.reverse,
+            scale: self.scale,
+            zone_phase: self.zone_phase,
+            smoothness: self.smoothness,
+            temp_source: self.temp_source,
+            cool_c: self.cool_c,
+            hot_c: self.hot_c,
+            audio_sensitivity: self.audio_sensitivity,
+        }
+    }
+}
+
 /// Rich catalog metadata for a curated built-in lighting preset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PresetMeta {
@@ -200,6 +261,8 @@ pub struct PresetMeta {
     pub cool_c: u8,
     pub hot_c: u8,
     pub audio_sensitivity: u8,
+    pub gpu_only: bool,
+    pub gpu_effect_override: Option<GpuEffectOverride>,
 }
 
 impl PresetMeta {
@@ -243,14 +306,21 @@ impl PresetMeta {
         }
     }
 
+    /// Build the optional dedicated GPU `EffectConfig` for dual-zone presets.
+    pub fn gpu_effect_config(&self) -> Option<EffectConfig> {
+        self.gpu_effect_override.map(|o| o.to_effect_config())
+    }
+
     /// Materialize this catalog entry as a persistent `Preset` compatible with `AppConfig`.
     pub fn preset(&self) -> Preset {
         Preset {
             id: self.id.to_string(),
             name: self.name(ResolvedLang::EnUs).to_string(),
             vibe_tags: self.vibe_tags.iter().map(|t| (*t).to_string()).collect(),
-            sync_all: true,
+            sync_all: !self.gpu_only && self.gpu_effect_override.is_none(),
             global_effect: self.effect_config(),
+            gpu_only: self.gpu_only,
+            gpu_effect: self.gpu_effect_override.map(|o| o.to_effect_config()),
             zone_effects: Vec::new(),
             channel_effects: Vec::new(),
         }
@@ -273,9 +343,9 @@ pub const LEGACY_V2_PRESET_IDS: &[&str] = &[
     "pulse-visualizer",
 ];
 
-/// All 20 built-in curated preset IDs in canonical display order.
+/// All 50 built-in curated preset IDs in canonical display order.
 pub const BUILTIN_PRESET_IDS: &[&str] = &[
-    // 12 preserved v2 built-in presets
+    // 1..=12: preserved legacy v2 built-in presets
     "aurora-borealis",
     "neon-tokyo",
     "vaporwave-sunset",
@@ -288,7 +358,7 @@ pub const BUILTIN_PRESET_IDS: &[&str] = &[
     "midnight-starlight",
     "thermal-pulse",
     "pulse-visualizer",
-    // 8 new commercial-grade designer scenes
+    // 13..=20: preserved v2 commercial-grade designer scenes
     "sakura-breeze",
     "esports-crimson",
     "focus-daylight",
@@ -297,9 +367,53 @@ pub const BUILTIN_PRESET_IDS: &[&str] = &[
     "electric-blue",
     "golden-hour",
     "prism-studio",
+    // 21..=26: whole-rig & dual-zone fan+GPU contrasting presets
+    "cyber-ice-fire",
+    "stealth-gpu-accent",
+    "aurora-thermal-hybrid",
+    "cotton-candy-cloud",
+    "crimson-velvet-cinema",
+    "bioluminescent-reef",
+    // 27..=50: 24 GPU-Exclusive lightbar presets
+    "gpu-geforce-emerald",
+    "gpu-founders-titanium",
+    "gpu-blackwell-core",
+    "gpu-overclock-crimson",
+    "gpu-thermal-sentinel",
+    "gpu-silent-ice-guard",
+    "gpu-lava-load-meter",
+    "gpu-bass-reactor",
+    "gpu-cyber-katana",
+    "gpu-plasma-arc",
+    "gpu-hyper-violet",
+    "gpu-acid-venom",
+    "gpu-crimson-samurai",
+    "gpu-neon-outrun",
+    "gpu-quantum-prism",
+    "gpu-holo-cycle",
+    "gpu-champagne-gold",
+    "gpu-frost-diamond",
+    "gpu-rose-quartz",
+    "gpu-midnight-obsidian",
+    "gpu-amber-forge",
+    "gpu-deep-ocean",
+    "gpu-matcha-zen",
+    "gpu-stealth-off",
 ];
 
-/// All 20 curated designer presets for Aura Studio v2.
+/// Curated 8-item quick-pick strip of flagship GPU-Exclusive presets.
+pub const QUICK_GPU_PRESET_IDS: &[&str] = &[
+    "gpu-geforce-emerald",
+    "gpu-founders-titanium",
+    "gpu-blackwell-core",
+    "gpu-thermal-sentinel",
+    "gpu-cyber-katana",
+    "gpu-plasma-arc",
+    "gpu-champagne-gold",
+    "gpu-stealth-off",
+];
+
+/// All 50 curated designer presets for Aura Studio v2.
 pub const PRESET_CATALOG: &[PresetMeta] = &[
     // -----------------------------------------------------------------------
     // 1..=12: Original v2 Built-In Presets (exact palettes & parameters preserved)
@@ -343,6 +457,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "neon-tokyo",
@@ -378,6 +494,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "vaporwave-sunset",
@@ -418,6 +536,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "nordic-glacier",
@@ -458,6 +578,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "kyoto-warm-desk",
@@ -498,6 +620,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "candlelight-hearth",
@@ -538,6 +662,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "obsidian-stealth",
@@ -578,6 +704,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "emerald-abyss",
@@ -613,6 +741,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "solar-flare",
@@ -648,6 +778,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "midnight-starlight",
@@ -688,6 +820,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "thermal-pulse",
@@ -723,6 +857,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "pulse-visualizer",
@@ -763,6 +899,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
 
     // -----------------------------------------------------------------------
@@ -802,6 +940,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "esports-crimson",
@@ -842,6 +982,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "focus-daylight",
@@ -882,6 +1024,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "matrix-terminal",
@@ -922,6 +1066,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "deep-cinema",
@@ -957,6 +1103,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "electric-blue",
@@ -997,6 +1145,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "golden-hour",
@@ -1032,6 +1182,8 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
     },
     PresetMeta {
         id: "prism-studio",
@@ -1067,11 +1219,1281 @@ pub const PRESET_CATALOG: &[PresetMeta] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
+    },
+
+    // -----------------------------------------------------------------------
+    // 21..=26: 6 Whole-Rig & Dual-Zone Fan+GPU Contrasting Presets
+    // -----------------------------------------------------------------------
+    PresetMeta {
+        id: "cyber-ice-fire",
+        scenario: PresetScenario::Gaming,
+        name_i18n: LocalizedText::new("冰火对撞", "Cyber Ice & Fire", "冰火對撞", "サイバー氷炎"),
+        recommended_for_i18n: LocalizedText::new(
+            "风扇冰青极光配显卡炽焰熔火，一冷一热打造视觉中心反差",
+            "Dual-zone spectacle pairing icy cyan Aurora Silk fans with a molten Cyber Fire GPU",
+            "風扇冰青極光配顯示卡熾焰熔火，一冷一熱打造視覺中心反差",
+            "氷青オーロラのケースファンと灼熱の溶岩 GPU を組み合わせたデュアルゾーン対比演出",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "应用后自动解锁双区独立控制：风扇维持清冷极光，显卡灯条以 90% 炽焰熔火突出焦点",
+            "Automatically activates dual-zone styling: keep fans cool cyan while the GPU blazes at 90%",
+            "套用後自動解鎖雙區獨立控制：風扇維持清冷極光，顯示卡燈條以 90% 熾焰熔火突出焦點",
+            "適用するとデュアルゾーンが自動有効化。冷徹なファンと 90% 輝度の灼熱 GPU が際立ちます",
+        ),
+        vibe_tags: &["Cyberpunk", "GPU"],
+        mode: EffectMode::AuroraSilk,
+        primary_hex: "#00F0FF",
+        secondary_hex: "#38BDF8",
+        tertiary_hex: "#1E3A8A",
+        primary: Rgb::new(0x00, 0xF0, 0xFF),
+        secondary: Rgb::new(0x38, 0xBD, 0xF8),
+        tertiary: Rgb::new(0x1E, 0x3A, 0x8A),
+        brightness: 82,
+        speed: 32,
+        scale: 92,
+        zone_phase: 22,
+        smoothness: 82,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: Some(GpuEffectOverride {
+            mode: EffectMode::CyberFire,
+            primary: Rgb::new(0xFF, 0xE0, 0x66),
+            secondary: Rgb::new(0xFF, 0x4D, 0x00),
+            tertiary: Rgb::new(0x3B, 0x07, 0x12),
+            brightness: 90,
+            speed: 46,
+            scale: 110,
+            zone_phase: 15,
+            smoothness: 64,
+            reverse: false,
+            temp_source: TempSource::Gpu,
+            cool_c: 38,
+            hot_c: 82,
+            audio_sensitivity: 100,
+        }),
+    },
+    PresetMeta {
+        id: "stealth-gpu-accent",
+        scenario: PresetScenario::Minimal,
+        name_i18n: LocalizedText::new(
+            "暗影显卡焦点",
+            "Stealth GPU Accent",
+            "暗影顯示卡焦點",
+            "ステルス GPU 焦点",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "风扇 22% 暗岩微息退隐背景，让 88% 钛金冰青显卡成为全场主角",
+            "22% stealth slate fans recede into shadow so an 88% titanium-cyan GPU steals the spotlight",
+            "風扇 22% 暗岩微息退隱背景，讓 88% 鈦金冰青顯示卡成為全場主角",
+            "ケースファンを 22% 暗岩呼吸に抑え、88% チタンシアンの GPU を主役に据える構成",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "非常适合熏黑玻璃与全黑海景房：保持风扇亮度 ≤ 25%，显卡主体立体感瞬间翻倍",
+            "Ideal behind tinted glass and blackout builds—keeping fans ≤ 25% makes the GPU float in depth",
+            "非常適合燻黑玻璃與全黑海景房：保持風扇亮度 ≤ 25%，顯示卡主體立體感瞬間翻倍",
+            "スモークガラスや黒筐体に最適。ファン輝度 25% 以下で GPU の存在感が劇的に際立ちます",
+        ),
+        vibe_tags: &["Stealth", "Minimal", "GPU"],
+        mode: EffectMode::Breathing,
+        primary_hex: "#64748B",
+        secondary_hex: "#1E293B",
+        tertiary_hex: "#090D16",
+        primary: Rgb::new(0x64, 0x74, 0x8B),
+        secondary: Rgb::new(0x1E, 0x29, 0x3B),
+        tertiary: Rgb::new(0x09, 0x0D, 0x16),
+        brightness: 22,
+        speed: 16,
+        scale: 100,
+        zone_phase: 10,
+        smoothness: 95,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: Some(GpuEffectOverride {
+            mode: EffectMode::AuroraSilk,
+            primary: Rgb::new(0xE0, 0xF7, 0xFF),
+            secondary: Rgb::new(0x00, 0xE5, 0xFF),
+            tertiary: Rgb::new(0x1E, 0x3A, 0x8A),
+            brightness: 88,
+            speed: 28,
+            scale: 90,
+            zone_phase: 15,
+            smoothness: 84,
+            reverse: false,
+            temp_source: TempSource::Gpu,
+            cool_c: 38,
+            hot_c: 82,
+            audio_sensitivity: 100,
+        }),
+    },
+    PresetMeta {
+        id: "aurora-thermal-hybrid",
+        scenario: PresetScenario::Reactive,
+        name_i18n: LocalizedText::new(
+            "极光温控混搭",
+            "Aurora Thermal Hybrid",
+            "極光溫控混搭",
+            "オーロラ温度ハイブリッド",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "风扇保持静谧极光丝绸，显卡灯条独立化身 38–82°C 实时温度计",
+            "Calm Aurora Silk case fans paired with a dedicated 38–82°C live GPU thermal gauge",
+            "風扇保持靜謐極光絲綢，顯示卡燈條獨立化身 38–82°C 即時溫度計",
+            "静かなオーロラファンを保ちつつ、GPU バーのみを 38–82°C リアルタイム温度計として連動",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "兼顾氛围审美与硬核监控：整机颜值不受温度波动打扰，余光扫一眼显卡即知核心温升",
+            "Best of both worlds—case aesthetics stay serene while your GPU bar reports live thermals",
+            "兼顧氛圍審美與硬核監控：整機顏值不受溫度波動打擾，餘光掃一眼顯示卡即知核心溫升",
+            "美観と監視を両立。ケース全体の雰囲気を崩さず、GPU バーの色変化だけで温度変化を把握",
+        ),
+        vibe_tags: &["Reactive", "Nordic", "GPU"],
+        mode: EffectMode::AuroraSilk,
+        primary_hex: "#00F5D4",
+        secondary_hex: "#00BBF9",
+        tertiary_hex: "#7B2CBF",
+        primary: Rgb::new(0x00, 0xF5, 0xD4),
+        secondary: Rgb::new(0x00, 0xBB, 0xF9),
+        tertiary: Rgb::new(0x7B, 0x2C, 0xBF),
+        brightness: 64,
+        speed: 26,
+        scale: 88,
+        zone_phase: 20,
+        smoothness: 86,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: Some(GpuEffectOverride {
+            mode: EffectMode::TemperatureSync,
+            primary: Rgb::new(0x00, 0xE5, 0xFF),
+            secondary: Rgb::new(0xF5, 0x9E, 0x0B),
+            tertiary: Rgb::new(0xFF, 0x2E, 0x54),
+            brightness: 86,
+            speed: 35,
+            scale: 100,
+            zone_phase: 0,
+            smoothness: 82,
+            reverse: false,
+            temp_source: TempSource::Gpu,
+            cool_c: 38,
+            hot_c: 82,
+            audio_sensitivity: 100,
+        }),
+    },
+    PresetMeta {
+        id: "cotton-candy-cloud",
+        scenario: PresetScenario::Ambient,
+        name_i18n: LocalizedText::new(
+            "云端棉花糖",
+            "Cotton Candy Cloud",
+            "雲端棉花糖",
+            "コットンキャンディ雲",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "白色海景房与奶油系桌搭，晴空浅蓝、丁香紫与柔粉云朵交融",
+            "Dreamy white showcase builds blending pastel sky blue, soft lilac, and cotton-candy pink",
+            "白色海景房與奶油系桌搭，晴空淺藍、丁香紫與柔粉雲朵交融",
+            "ホワイト筐体やパステル系デスクに。空色・ライラック・淡いピンクが雲のように溶け合います",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "马卡龙浅色调亮度维持在 62–72% 最显梦幻通透，避免过亮导致三色融成纯白",
+            "Keep pastel brightness around 62–72% so sky, lilac, and pink stay distinct instead of washing white",
+            "馬卡龍淺色調亮度維持在 62–72% 最顯夢幻通透，避免過亮導致三色融成純白",
+            "パステル調は輝度 62–72% が絶妙。明るすぎると白飛びしやすいため控えめが上品です",
+        ),
+        vibe_tags: &["Cozy Desk", "Vaporwave"],
+        mode: EffectMode::PlasmaFlow,
+        primary_hex: "#A5F3FC",
+        secondary_hex: "#C4B5FD",
+        tertiary_hex: "#FBCFE8",
+        primary: Rgb::new(0xA5, 0xF3, 0xFC),
+        secondary: Rgb::new(0xC4, 0xB5, 0xFD),
+        tertiary: Rgb::new(0xFB, 0xCF, 0xE8),
+        brightness: 70,
+        speed: 24,
+        scale: 86,
+        zone_phase: 18,
+        smoothness: 88,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "crimson-velvet-cinema",
+        scenario: PresetScenario::Cinema,
+        name_i18n: LocalizedText::new(
+            "红绒影院",
+            "Crimson Velvet Cinema",
+            "紅絨影院",
+            "深紅ベルベットシネマ",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "关灯看大片与古典红幕氛围，28% 低眩光勃艮第酒红深呼吸",
+            "Classic movie-house ambience with 28% low-glare burgundy velvet slow breathing",
+            "關燈看大片與古典紅幕氛圍，28% 低眩光勃艮第酒紅深呼吸",
+            "暗室の映画鑑賞や重厚なシアター空間に。28% 低グレアの深紅ベルベットが静かに呼吸します",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "红光波长对暗视力干扰极低，开启 Gamma 2.2 并保持 24–30% 亮度呈现天鹅绒般深邃酒红",
+            "Deep red preserves night vision—enable Gamma 2.2 at 24–30% for rich velvet burgundy depth",
+            "紅光波長對暗視力干擾極低，開啟 Gamma 2.2 並保持 24–30% 亮度呈現天鵝絨般深邃酒紅",
+            "赤色光は暗所視力を妨げません。ガンマ 2.2＋輝度 24–30% で気品あるボルドーに仕上がります",
+        ),
+        vibe_tags: &["Stealth", "Cozy Desk"],
+        mode: EffectMode::Breathing,
+        primary_hex: "#E11D48",
+        secondary_hex: "#881337",
+        tertiary_hex: "#1C040B",
+        primary: Rgb::new(0xE1, 0x1D, 0x48),
+        secondary: Rgb::new(0x88, 0x13, 0x37),
+        tertiary: Rgb::new(0x1C, 0x04, 0x0B),
+        brightness: 28,
+        speed: 16,
+        scale: 100,
+        zone_phase: 12,
+        smoothness: 92,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "bioluminescent-reef",
+        scenario: PresetScenario::Ambient,
+        name_i18n: LocalizedText::new(
+            "荧光珊瑚礁",
+            "Bioluminescent Reef",
+            "螢光珊瑚礁",
+            "発光サンゴ礁",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "深海奇境与多彩质感桌搭，松石青、深紫罗兰与珊瑚粉三色涌动",
+            "Vibrant tropical reef flow weaving luminous turquoise, violet, and living coral hues",
+            "深海奇境與多彩質感桌搭，松石青、深紫羅蘭與珊瑚粉三色湧動",
+            "神秘的な深海リゾート気分に。ターコイズ・バイオレット・コーラルが豊かに流れます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "波纹密度 90–105% 可让青紫粉三色在每把风扇交替浮现，搭配 20% 相位差立体层次拉满",
+            "Set Wave Scale to 90–105% with 20% Zone Phase so turquoise, violet, and coral ripple organically",
+            "波紋密度 90–105% 可讓青紫粉三色在每顆風扇交替浮現，搭配 20% 相位差立體層次拉滿",
+            "波形スケール 90–105%・位相差 20% で 3 色が波打つように連なり奥行きが増します",
+        ),
+        vibe_tags: &["Nature", "Vaporwave"],
+        mode: EffectMode::GradientFlow,
+        primary_hex: "#2DD4BF",
+        secondary_hex: "#8B5CF6",
+        tertiary_hex: "#FB7185",
+        primary: Rgb::new(0x2D, 0xD4, 0xBF),
+        secondary: Rgb::new(0x8B, 0x5C, 0xF6),
+        tertiary: Rgb::new(0xFB, 0x71, 0x85),
+        brightness: 78,
+        speed: 28,
+        scale: 94,
+        zone_phase: 20,
+        smoothness: 84,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: false,
+        gpu_effect_override: None,
+    },
+
+    // -----------------------------------------------------------------------
+    // 27..=50: 24 Brand-New GPU-Exclusive Lightbar Presets (`gpu_only: true`)
+    // -----------------------------------------------------------------------
+    PresetMeta {
+        id: "gpu-geforce-emerald",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "GeForce 信仰绿",
+            "GeForce Emerald",
+            "GeForce 信仰綠",
+            "GeForce エメラルド",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "经典 GeForce 标识绿灯条，82% 饱满鲜绿沉稳呼吸致敬旗舰基因",
+            "Iconic signature GeForce emerald breathing glow tuned for flagship GPU logo lightbars",
+            "經典 GeForce 標識綠燈條，82% 飽滿鮮綠沉穩呼吸致敬旗艦基因",
+            "象徴的な GeForce エメラルドグリーン。旗艦 GPU ロゴバーに映える重厚な呼吸発光",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "仅作用于显卡不改动机箱风扇；偏好经典常亮标牌可一键切换为「纯色常亮」模式",
+            "Styles only your GPU while keeping case fans intact; switch mode to Static for a classic logo badge",
+            "僅作用於顯示卡不更動機殼風扇；偏好經典恆亮標牌可一鍵切換為「純色恆亮」模式",
+            "ケースファンを変えず GPU のみに適用。定番ロゴ常時点灯にしたい時は単色モードへ切替可能",
+        ),
+        vibe_tags: &["GPU", "Nature"],
+        mode: EffectMode::Breathing,
+        primary_hex: "#76B900",
+        secondary_hex: "#2E5900",
+        tertiary_hex: "#081400",
+        primary: Rgb::new(0x76, 0xB9, 0x00),
+        secondary: Rgb::new(0x2E, 0x59, 0x00),
+        tertiary: Rgb::new(0x08, 0x14, 0x00),
+        brightness: 82,
+        speed: 24,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 88,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-founders-titanium",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "钛金公版白",
+            "Founders Titanium",
+            "鈦金公版白",
+            "ファウンダーズ・チタン",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "致敬公版 FE 极简工业美学，62% 纯净冷钛白常亮百搭任意风扇配色",
+            "Clean Founders Edition industrial aesthetic—crisp 62% titanium white pairs with any fan theme",
+            "致敬公版 FE 極簡工業美學，62% 純淨冷鈦白恆亮百搭任意風扇配色",
+            "FE 公版モデルの工業美に敬意を表した 62% チタンホワイト単色。どんなファン色とも好相性",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "显卡灯条静态常亮零 CPU 占用；深色机箱可提至 70%，暗房使用可压至 40–50%",
+            "Static GPU lighting uses 0% CPU—raise to 70% in dark cases or dim to 40–50% at night",
+            "顯示卡燈條靜態恆亮零 CPU 佔用；深色機殼可提至 70%，暗房使用可壓至 40–50%",
+            "静止点灯で CPU 負荷 0%。暗色ケースは 70%、夜間は 40–50% に調整すると上品です",
+        ),
+        vibe_tags: &["GPU", "Minimal", "Nordic"],
+        mode: EffectMode::Static,
+        primary_hex: "#EEF4FF",
+        secondary_hex: "#94A3B8",
+        tertiary_hex: "#1E293B",
+        primary: Rgb::new(0xEE, 0xF4, 0xFF),
+        secondary: Rgb::new(0x94, 0xA3, 0xB8),
+        tertiary: Rgb::new(0x1E, 0x29, 0x3B),
+        brightness: 62,
+        speed: 15,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 90,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-blackwell-core",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "Blackwell 算力核",
+            "Blackwell Core",
+            "Blackwell 算力核",
+            "Blackwell コア",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "次世代旗舰显卡专属流光，翡翠青绿与量子天蓝在灯条上如丝绸涌动",
+            "Next-gen flagship GPU signature blending luminous emerald mint and quantum cyan silk",
+            "次世代旗艦顯示卡專屬流光，翡翠青綠與量子天藍在燈條上如絲綢湧動",
+            "次世代フラッグシップ GPU 向けの象徴フロー。エメラルドミントと量子シアンが滑らかに巡ります",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "速度保持 26–34% 展现强劲而克制的算力脉冲感；也可点击一键同步全机形成统一旗舰主题",
+            "Keep Speed at 26–34% for refined flagship energy, or click Sync All to unify the entire rig",
+            "速度保持 26–34% 展現強勁而克制的算力脈衝感；也可點擊一鍵同步全機形成統一旗艦主題",
+            "速度 26–34% で洗練された演算コアの脈動を演出。全同期で筐体全体の統一テーマにも最適",
+        ),
+        vibe_tags: &["GPU", "Cyberpunk", "Nordic"],
+        mode: EffectMode::AuroraSilk,
+        primary_hex: "#00F5A0",
+        secondary_hex: "#00D9F5",
+        tertiary_hex: "#0B132B",
+        primary: Rgb::new(0x00, 0xF5, 0xA0),
+        secondary: Rgb::new(0x00, 0xD9, 0xF5),
+        tertiary: Rgb::new(0x0B, 0x13, 0x2B),
+        brightness: 82,
+        speed: 30,
+        scale: 92,
+        zone_phase: 16,
+        smoothness: 84,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-overclock-crimson",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "超频红警",
+            "Overclock Crimson",
+            "超頻紅警",
+            "オーバークロック紅蓮",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "高频超频与极限竞技状态，92% 炽烈绯红与熔橙脉冲释放显卡战力",
+            "High-voltage overclock energy—92% crimson and molten-orange pulses ignite your GPU bar",
+            "高頻超頻與極限競技狀態，92% 熾烈緋紅與熔橙脈衝釋放顯示卡戰力",
+            "極限オーバークロック演出。92% の鮮烈な深紅と溶岩オレンジのパルスが戦闘力を主張します",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "搭配暗色静音风扇时视觉冲击力最强；觉得节奏过猛可将速度微调至 38–44%",
+            "Pops dramatically against stealth case fans; trim Speed to 38–44% for a heavier pulse cadence",
+            "搭配暗色靜音風扇時視覺衝擊力最強；覺得節奏過猛可將速度微調至 38–44%",
+            "暗めのケースファンと組むと迫力抜群。強すぎると感じたら速度 38–44% に緩めてください",
+        ),
+        vibe_tags: &["GPU", "Cyberpunk"],
+        mode: EffectMode::NeonPulse,
+        primary_hex: "#FF1E42",
+        secondary_hex: "#FF6B00",
+        tertiary_hex: "#24040A",
+        primary: Rgb::new(0xFF, 0x1E, 0x42),
+        secondary: Rgb::new(0xFF, 0x6B, 0x00),
+        tertiary: Rgb::new(0x24, 0x04, 0x0A),
+        brightness: 92,
+        speed: 52,
+        scale: 112,
+        zone_phase: 20,
+        smoothness: 48,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-thermal-sentinel",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "显卡温控哨兵",
+            "GPU Thermal Sentinel",
+            "顯示卡溫控哨兵",
+            "GPU サーマル監視",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "专为显卡本体打造的实时温度指示灯：38°C 冰青 → 59°C 琥珀 → 80°C 赤红",
+            "Turns your GPU lightbar into a live NVML thermal gauge: 38°C ice cyan → 59°C amber → 80°C red",
+            "專為顯示卡本體打造的即時溫度指示燈：38°C 冰青 → 59°C 琥珀 → 80°C 赤紅",
+            "GPU ライトバー自体をリアルタイム温度計に。38°C 氷青 → 59°C 琥珀 → 80°C 深紅へ直感変化",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "无需改动机箱风扇灯效，单看显卡侧标即可实时掌控 3A 游戏与渲染时的核心温度",
+            "Leaves your case fans untouched while giving instant peripheral readouts of GPU core thermals",
+            "無需更動機殼風扇燈效，單看顯示卡側標即可即時掌控 3A 遊戲與渲染時的核心溫度",
+            "ケースファンの色を崩さず、GPU 側面ロゴの色だけで 3A ゲーム中の発熱を瞬時に把握できます",
+        ),
+        vibe_tags: &["GPU", "Reactive"],
+        mode: EffectMode::TemperatureSync,
+        primary_hex: "#00E5FF",
+        secondary_hex: "#F59E0B",
+        tertiary_hex: "#FF2E54",
+        primary: Rgb::new(0x00, 0xE5, 0xFF),
+        secondary: Rgb::new(0xF5, 0x9E, 0x0B),
+        tertiary: Rgb::new(0xFF, 0x2E, 0x54),
+        brightness: 84,
+        speed: 34,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 82,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 80,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-silent-ice-guard",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "低温静音守卫",
+            "Silent Ice Guard",
+            "低溫靜音守衛",
+            "静音アイスガード",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "水冷与大散热旗舰显卡优选，32–75°C 精细冰白转蔚蓝并在高载时红警提示",
+            "Calibrated for water-cooled & triple-fan GPUs (32–75°C): frost white → sky blue → crimson alert",
+            "水冷與大散熱旗艦顯示卡優選，32–75°C 精細冰白轉蔚藍並在高載時紅警提示",
+            "水冷・大型クーラー搭載 GPU 向けの 32–75°C 精密レンジ。氷白→空青→高負荷時のみ紅警告",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "日常低载保持淡雅冰白毫不刺眼，仅当显卡接近 75°C 警戒线时转为醒目绯红提醒",
+            "Stays serene frost-white during quiet browsing and only shifts to crimson near the 75°C ceiling",
+            "日常低載保持淡雅冰白毫不刺眼，僅當顯示卡接近 75°C 警戒線時轉為醒目緋紅提醒",
+            "普段の静音稼働時は穏やかな氷白を保ち、75°C 付近に迫った時だけ鮮やかに警告します",
+        ),
+        vibe_tags: &["GPU", "Reactive", "Nordic"],
+        mode: EffectMode::TemperatureSync,
+        primary_hex: "#E0F7FF",
+        secondary_hex: "#38BDF8",
+        tertiary_hex: "#FF2E54",
+        primary: Rgb::new(0xE0, 0xF7, 0xFF),
+        secondary: Rgb::new(0x38, 0xBD, 0xF8),
+        tertiary: Rgb::new(0xFF, 0x2E, 0x54),
+        brightness: 72,
+        speed: 28,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 86,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 32,
+        hot_c: 75,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-lava-load-meter",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "算力负载熔炉",
+            "Compute Load Forge",
+            "算力負載熔爐",
+            "演算ロード・フォージ",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "编译、AI 推理与视频导出监控，随 30–90% 系统算力负载由靛紫渐变为熔金",
+            "Maps 30–90% compute load onto your GPU bar—shifting smoothly from indigo through violet to amber",
+            "編譯、AI 推理與影片匯出監控，隨 30–90% 系統算力負載由靛紫漸變為熔金",
+            "ビルドや AI 推論、書き出し作業に。30–90% の演算負荷に応じて藍紫から溶岩ゴールドへ変貌",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "采用系统负载曲线驱动，即使散热极佳温度不高也能直观感知后台高并发运算进度",
+            "Driven by live load utilization so you can spot heavy background workloads even on cool loops",
+            "採用系統負載曲線驅動，即使散熱極佳溫度不高也能直覺感知後台高併發運算進度",
+            "温度ではなく負荷率で駆動するため、冷却性能が高く温度が上がらない環境でも稼働状況が一目瞭然",
+        ),
+        vibe_tags: &["GPU", "Reactive", "Cyberpunk"],
+        mode: EffectMode::TemperatureSync,
+        primary_hex: "#6366F1",
+        secondary_hex: "#A855F7",
+        tertiary_hex: "#F59E0B",
+        primary: Rgb::new(0x63, 0x66, 0xF1),
+        secondary: Rgb::new(0xA8, 0x55, 0xF7),
+        tertiary: Rgb::new(0xF5, 0x9E, 0x0B),
+        brightness: 85,
+        speed: 36,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 78,
+        reverse: false,
+        temp_source: TempSource::CpuLoad,
+        cool_c: 30,
+        hot_c: 90,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-bass-reactor",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "显卡声波反应堆",
+            "GPU Bass Reactor",
+            "顯示卡聲波反應堆",
+            "GPU ベース・リアクター",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "听歌与影音律动神器，仅让显卡灯条随系统鼓点节奏实时呼吸跃动",
+            "Turns your GPU lightbar into a crisp WASAPI beat reactor (115% gain) while fans stay calm",
+            "聽歌與影音律動神器，僅讓顯示卡燈條隨系統鼓點節奏即時呼吸躍動",
+            "音楽再生や MV 鑑賞に。ケースファンは落ち着いたまま GPU バーだけが低音ビートに連動します",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "115% 灵敏度专为显卡短灯条优化；若播放器音量偏小可进一步上调至 135–150%",
+            "115% audio gain is tuned for punchy GPU lightbar response—raise to 135–150% for low volume",
+            "115% 靈敏度專為顯示卡短燈條優化；若播放器音量偏小可進一步上調至 135–150%",
+            "感度 115% は GPU バーで弾む絶妙値。小音量再生時は 135–150% まで上げると反応が増します",
+        ),
+        vibe_tags: &["GPU", "Reactive", "Cyberpunk"],
+        mode: EffectMode::AudioReactive,
+        primary_hex: "#00F5FF",
+        secondary_hex: "#A855F7",
+        tertiary_hex: "#EC4899",
+        primary: Rgb::new(0x00, 0xF5, 0xFF),
+        secondary: Rgb::new(0xA8, 0x55, 0xF7),
+        tertiary: Rgb::new(0xEC, 0x48, 0x99),
+        brightness: 90,
+        speed: 58,
+        scale: 100,
+        zone_phase: 10,
+        smoothness: 64,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 115,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-cyber-katana",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new("赛博武士刃", "Cyber Katana", "賽博武士刃", "サイバー刀"),
+        recommended_for_i18n: LocalizedText::new(
+            "霓虹赛博机箱点睛之笔，激光洋红与电光青蓝在显卡刃口凌厉交替",
+            "Laser-magenta and electric-cyan blade pulses engineered for cybernetic GPU showcases",
+            "霓虹賽博機殼點睛之筆，雷射洋紅與電光青藍在顯示卡刃口凌厲交替",
+            "サイバーパンク筐体の主役に。レーザーマゼンタと電撃シアンが刃のように鋭く交差します",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "52% 柔和度保留利落刀锋对比，将柔和度调低至 35% 会呈现更具侵略性的霓虹闪切感",
+            "52% Smoothness preserves crisp edge contrast; lower to 35% for razor-sharp neon flashes",
+            "52% 柔和度保留俐落刀鋒對比，將柔和度調低至 35% 會呈現更具侵略性的霓虹閃切感",
+            "なめらかさ 52% でシャープな刃先を維持。35% 付近にするとさらに鋭いフラッシュ感になります",
+        ),
+        vibe_tags: &["GPU", "Cyberpunk"],
+        mode: EffectMode::NeonPulse,
+        primary_hex: "#FF007F",
+        secondary_hex: "#00F0FF",
+        tertiary_hex: "#160826",
+        primary: Rgb::new(0xFF, 0x00, 0x7F),
+        secondary: Rgb::new(0x00, 0xF0, 0xFF),
+        tertiary: Rgb::new(0x16, 0x08, 0x26),
+        brightness: 90,
+        speed: 48,
+        scale: 110,
+        zone_phase: 18,
+        smoothness: 52,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-plasma-arc",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "电弧核聚变",
+            "Arc Reactor",
+            "電弧核融合",
+            "アーク・リアクター",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "科幻反应堆视觉核心，冰白电弧与深钴等离子体在显卡中央蓄能涌动",
+            "Sci-fi core aesthetic—luminous arc white and cobalt plasma surging across the GPU bar",
+            "科幻反應堆視覺核心，冰白電弧與深鈷電漿體在顯示卡中央蓄能湧動",
+            "SF リアクター風のエネルギー核。白熱アークと深海コバルトのプラズマが GPU 中央で脈打ちます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "配黑灰/银白金属显卡装甲极具机械感，开启 Gamma 2.2 让深蓝暗部层次更加立体",
+            "Looks unmistakable on gunmetal or silver shrouds; Gamma 2.2 deepens the cobalt core contrast",
+            "配黑灰/銀白金屬顯示卡裝甲極具機械感，開啟 Gamma 2.2 讓深藍暗部層次更加立體",
+            "ガンメタやシルバー筐体の GPU に抜群の重厚感。ガンマ 2.2 で深藍の陰影が引き締まります",
+        ),
+        vibe_tags: &["GPU", "Cyberpunk", "Nordic"],
+        mode: EffectMode::PlasmaFlow,
+        primary_hex: "#E0F7FF",
+        secondary_hex: "#00C2FF",
+        tertiary_hex: "#0A2463",
+        primary: Rgb::new(0xE0, 0xF7, 0xFF),
+        secondary: Rgb::new(0x00, 0xC2, 0xFF),
+        tertiary: Rgb::new(0x0A, 0x24, 0x63),
+        brightness: 86,
+        speed: 34,
+        scale: 94,
+        zone_phase: 14,
+        smoothness: 80,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-hyper-violet",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "超维紫电",
+            "Hyper Violet",
+            "超維紫電",
+            "ハイパーバイオレット",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "紫黑高能主机专属灯效，电光薰衣草与深渊紫彗星沿显卡灯带疾驰",
+            "High-energy purple-black rigs—electric lavender and deep amethyst comets streak across your GPU",
+            "紫黑高能主機專屬燈效，電光薰衣草與深淵紫彗星沿顯示卡燈帶疾馳",
+            "黒紫ゲーミング構成に。鮮やかなラベンダーと深紫の彗星が GPU ライトバーを疾走します",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "长条形显卡灯带效果尤为惊艳；开启反转可自由切换紫电从左向右或从右向左划过",
+            "Shines on full-length GPU lightbars; toggle Reverse to flip the violet comet direction",
+            "長條形顯示卡燈帶效果尤為驚豔；開啟反轉可自由切換紫電從左向右或從右向左劃過",
+            "横長ライトバー搭載 GPU で真価を発揮。流れ反転で彗星の進行方向を自在に切り替えられます",
+        ),
+        vibe_tags: &["GPU", "Cyberpunk", "Vaporwave"],
+        mode: EffectMode::Comet,
+        primary_hex: "#C084FC",
+        secondary_hex: "#7C3AED",
+        tertiary_hex: "#1E103C",
+        primary: Rgb::new(0xC0, 0x84, 0xFC),
+        secondary: Rgb::new(0x7C, 0x3A, 0xED),
+        tertiary: Rgb::new(0x1E, 0x10, 0x3C),
+        brightness: 88,
+        speed: 46,
+        scale: 108,
+        zone_phase: 18,
+        smoothness: 54,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-acid-venom",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new("毒液酸绿", "Acid Venom", "毒液酸綠", "アシッドヴェノム"),
+        recommended_for_i18n: LocalizedText::new(
+            "生化机甲与暗黑绿装主机，高饱和荧光酸绿与翡翠毒液流光奔涌",
+            "Bio-mech & dark-green showcase builds with toxic acid-lime and emerald gradient flow",
+            "生化機甲與暗黑綠裝主機，高飽和螢光酸綠與翡翠毒液流光奔湧",
+            "バイオメカ・黒緑ビルドに。鮮烈なアシッドライムとエメラルドが脈打つように流れます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "深森绿底色（#052E16）让亮酸绿更具通透立体感，搭配黑曜隐匿风扇反差极佳",
+            "The deep forest base (#052E16) makes acid lime pop—pairs sharply with dark stealth fans",
+            "深森綠底色（#052E16）讓亮酸綠更具通透立體感，搭配黑曜隱匿風扇反差極佳",
+            "深緑ベース（#052E16）が鮮やかなライムを際立たせます。暗いステルスファンと相性抜群",
+        ),
+        vibe_tags: &["GPU", "Cyberpunk", "Nature"],
+        mode: EffectMode::GradientFlow,
+        primary_hex: "#A3FF12",
+        secondary_hex: "#10B981",
+        tertiary_hex: "#052E16",
+        primary: Rgb::new(0xA3, 0xFF, 0x12),
+        secondary: Rgb::new(0x10, 0xB9, 0x81),
+        tertiary: Rgb::new(0x05, 0x2E, 0x16),
+        brightness: 85,
+        speed: 38,
+        scale: 100,
+        zone_phase: 16,
+        smoothness: 74,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-crimson-samurai",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "绯红浪人",
+            "Crimson Samurai",
+            "緋紅浪人",
+            "緋紅の浪人",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "黑红硬朗风格显卡灯效，沉稳绯红与深赤暗影缓慢吐纳不张扬",
+            "Brooding black-and-red GPU style—refined crimson breathing with deep obsidian shadows",
+            "黑紅硬朗風格顯示卡燈效，沉穩緋紅與深赤暗影緩慢吐納不張揚",
+            "重厚な黒赤構成向けの GPU 演出。気品ある深紅と漆黒の陰影が落ち着いて呼吸します",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "78% 亮度兼顾红光质感与护眼平衡，夜间玩单机大作时可将亮度降至 55% 更显沉稳",
+            "78% balances rich crimson punch without harshness; lower to 55% for late-night story games",
+            "78% 亮度兼顧紅光質感與護眼平衡，夜間玩單機大作時可將亮度降至 55% 更顯沉穩",
+            "輝度 78% で重厚さと見やすさを両立。深夜のソロゲームでは 55% に落とすとさらに渋く映えます",
+        ),
+        vibe_tags: &["GPU", "Stealth"],
+        mode: EffectMode::Breathing,
+        primary_hex: "#FF2E54",
+        secondary_hex: "#B91C1C",
+        tertiary_hex: "#18050A",
+        primary: Rgb::new(0xFF, 0x2E, 0x54),
+        secondary: Rgb::new(0xB9, 0x1C, 0x1C),
+        tertiary: Rgb::new(0x18, 0x05, 0x0A),
+        brightness: 78,
+        speed: 26,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 86,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-neon-outrun",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new("落日飙车 84", "Outrun '84", "落日飆車 84", "アウトラン '84"),
+        recommended_for_i18n: LocalizedText::new(
+            "80 年代合成波与复古霓虹公路主题，落日粉、琥珀橙与霓紫顺滑流淌",
+            "Retro 80s synthwave GPU glow blending neon magenta, sunset amber, and royal ultraviolet",
+            "80 年代合成波與復古霓虹公路主題，落日粉、琥珀橙與霓紫順滑流淌",
+            "80 年代シンセウェーブ気分に。ネオンピンク・夕陽オレンジ・深い紫が滑らかに流れます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "单点 LED 显卡也会完整循环三色复古色调；与「蒸汽波日落」风扇组合尤为协调",
+            "Cycles smoothly across all 3 synthwave stops even on 1-LED GPUs—pairs naturally with Vaporwave fans",
+            "單點 LED 顯示卡也會完整循環三色復古色調；與「蒸汽波日落」風扇組合尤為協調",
+            "単灯 GPU でも 3 色が綺麗に循環。ケースファンを「ヴェイパーサンセット」にすると統一感抜群",
+        ),
+        vibe_tags: &["GPU", "Vaporwave"],
+        mode: EffectMode::GradientFlow,
+        primary_hex: "#FF4ECD",
+        secondary_hex: "#FF9F1C",
+        tertiary_hex: "#3A0CA3",
+        primary: Rgb::new(0xFF, 0x4E, 0xCD),
+        secondary: Rgb::new(0xFF, 0x9F, 0x1C),
+        tertiary: Rgb::new(0x3A, 0x0C, 0xA3),
+        brightness: 86,
+        speed: 36,
+        scale: 98,
+        zone_phase: 16,
+        smoothness: 76,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-quantum-prism",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "量子光谱",
+            "Quantum Prism",
+            "量子光譜",
+            "クォンタムプリズム",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "高级感显卡彩虹方案，80% 亮度配 28% 从容流速呈现光学棱镜折射质感",
+            "Studio-refined GPU rainbow wave at 80% brightness and calm 28% speed—sleek optical prism sheen",
+            "高級感顯示卡彩虹方案，80% 亮度配 28% 從容流速呈現光學稜鏡折射質感",
+            "上品な GPU レインボー。輝度 80%・速度 28% の落ち着いた流れで光学プリズムのような輝きに",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "刻意压低转速告别刺眼跑马灯；若想更快展示全色谱可将速度调至 40–48%",
+            "Intentionally paced slow to avoid cheap rainbow flicker; bump Speed to 40–48% for brisker sweeps",
+            "刻意壓低轉速告別刺眼跑馬燈；若想更快展示全色譜可將速度調至 40–48%",
+            "あえて低速に抑えて安っぽい点滅感を排除。もう少し動きを出したい時は速度 40–48% が目安",
+        ),
+        vibe_tags: &["GPU", "Vaporwave"],
+        mode: EffectMode::RainbowWave,
+        primary_hex: "#00E5FF",
+        secondary_hex: "#A855F7",
+        tertiary_hex: "#EC4899",
+        primary: Rgb::new(0x00, 0xE5, 0xFF),
+        secondary: Rgb::new(0xA8, 0x55, 0xF7),
+        tertiary: Rgb::new(0xEC, 0x48, 0x99),
+        brightness: 80,
+        speed: 28,
+        scale: 88,
+        zone_phase: 16,
+        smoothness: 84,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-holo-cycle",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "全息幻彩环",
+            "Hologram Cycle",
+            "全息幻彩環",
+            "ホログラムサイクル",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "专为单区/整条同步显卡灯效优化，丝滑遍历全色环如全息镀膜般温润流转",
+            "Tailored for single-zone & logo GPU LEDs—glides smoothly through the full holographic spectrum",
+            "專為單區/整條同步顯示卡燈效優化，絲滑遍歷全色環如全息鍍膜般溫潤流轉",
+            "単ゾーン・ロゴ LED 搭載 GPU に最適化。ホログラム塗装のように滑らかに全色相を巡ります",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "Color Cycle 让整块显卡灯牌同步匀变无断层，30% 速度配合 88% 柔和度极具质感",
+            "Color Cycle shifts the entire GPU emblem seamlessly—30% Speed and 88% Smoothness stay effortless",
+            "Color Cycle 讓整塊顯示卡燈牌同步勻變無斷層，30% 速度配合 88% 柔和度極具質感",
+            "色相循環は GPU ロゴ全体がムラなく美しく移り変わります。速度 30%・なめらかさ 88% が王道",
+        ),
+        vibe_tags: &["GPU", "Vaporwave"],
+        mode: EffectMode::ColorCycle,
+        primary_hex: "#38BDF8",
+        secondary_hex: "#F472B6",
+        tertiary_hex: "#34D399",
+        primary: Rgb::new(0x38, 0xBD, 0xF8),
+        secondary: Rgb::new(0xF4, 0x72, 0xB6),
+        tertiary: Rgb::new(0x34, 0xD3, 0x99),
+        brightness: 78,
+        speed: 30,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 88,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-champagne-gold",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "香槟鎏金",
+            "Champagne Gold",
+            "香檳鎏金",
+            "シャンパンゴールド",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "黑金奢华主机与胡桃木桌面点睛，68% 香槟暖金配古铜暗底轻奢呼吸",
+            "Luxury black-and-gold or walnut builds—68% champagne gold breathing gently over bronze shadow",
+            "黑金奢華主機與胡桃木桌面點睛，68% 香檳暖金配古銅暗底輕奢呼吸",
+            "黒金ラグジュアリーやウォールナットデスクに。68% のシャンパンゴールドが優雅に呼吸します",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "金色系高度依赖 Gamma 2.2 校正以避免偏黄偏绿；开启后呈现纯正高级香槟鎏金",
+            "Gold tones rely on Gamma 2.2 to avoid looking greenish—keep Gamma enabled for true champagne warmth",
+            "金色系高度依賴 Gamma 2.2 校正以避免偏黃偏綠；開啟後呈現純正高級香檳鎏金",
+            "ゴールド発色はガンマ 2.2 オンが鍵。緑みを抑え、気品あるシャンパンの輝きを忠実に再現します",
+        ),
+        vibe_tags: &["GPU", "Cozy Desk", "Minimal"],
+        mode: EffectMode::Breathing,
+        primary_hex: "#FFE8A3",
+        secondary_hex: "#D4AF37",
+        tertiary_hex: "#3D2B07",
+        primary: Rgb::new(0xFF, 0xE8, 0xA3),
+        secondary: Rgb::new(0xD4, 0xAF, 0x37),
+        tertiary: Rgb::new(0x3D, 0x2B, 0x07),
+        brightness: 68,
+        speed: 22,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 90,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-frost-diamond",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new("冰晶钻白", "Frost Diamond", "冰晶鑽白", "フロストダイヤ"),
+        recommended_for_i18n: LocalizedText::new(
+            "白色旗舰显卡与水钻风灯条，纯白与冰蓝星芒细碎闪烁如切面水晶",
+            "Crystal-cut white & silver GPU shrouds with pure diamond and frost-blue starlight glints",
+            "白色旗艦顯示卡與水鑽風燈條，純白與冰藍星芒細碎閃爍如切面水晶",
+            "ホワイト旗艦 GPU やクリスタル調バーに。純白と氷青の星屑がカットダイヤのように煌めきます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "调低柔和度至 50% 可强化钻石切面的清脆微闪感；搭配白色机箱清透不发黄",
+            "Lower Smoothness to 50% for sharper crystal facets; stays crisp ice-white inside white builds",
+            "調低柔和度至 50% 可強化鑽石切面的清脆微閃感；搭配白色機殼清透不發黃",
+            "なめらかさ 50% 付近でより繊細なクリスタルの煌めきに。白筐体でも黄ばみのない透明感です",
+        ),
+        vibe_tags: &["GPU", "Nordic", "Minimal"],
+        mode: EffectMode::Starlight,
+        primary_hex: "#FFFFFF",
+        secondary_hex: "#BAE6FD",
+        tertiary_hex: "#0F172A",
+        primary: Rgb::new(0xFF, 0xFF, 0xFF),
+        secondary: Rgb::new(0xBA, 0xE6, 0xFD),
+        tertiary: Rgb::new(0x0F, 0x17, 0x2A),
+        brightness: 74,
+        speed: 30,
+        scale: 102,
+        zone_phase: 12,
+        smoothness: 72,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-rose-quartz",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new("玫瑰石英", "Rose Quartz", "玫瑰石英", "ローズクォーツ"),
+        recommended_for_i18n: LocalizedText::new(
+            "粉色与浅色主题装机优选，樱粉与蔷薇玫瑰在深莓底色上如玉石丝滑流转",
+            "Pastel & white-pink GPU builds with silky petal pink and rose quartz over deep berry velvet",
+            "粉色與淺色主題裝機優選，櫻粉與薔薇玫瑰在深莓底色上如玉石絲滑流轉",
+            "ピンク・ホワイト系ビルドの GPU に。桜ピンクとローズクォーツが宝石のように滑らかに揺らぎます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "70% 亮度保留柔粉的温润饱和度，配合 88% 高柔和度呈现天然玫瑰石英的温润光泽",
+            "70% Brightness and 88% Smoothness preserve creamy rose saturation without clipping into white",
+            "70% 亮度保留柔粉的溫潤飽和度，配合 88% 高柔和度呈現天然玫瑰石英的溫潤光澤",
+            "輝度 70%・なめらかさ 88% が最も上品。白飛びを防ぎ天然ローズクォーツの艶を再現します",
+        ),
+        vibe_tags: &["GPU", "Cozy Desk", "Nature"],
+        mode: EffectMode::AuroraSilk,
+        primary_hex: "#FFC8DD",
+        secondary_hex: "#FF8FAB",
+        tertiary_hex: "#590D22",
+        primary: Rgb::new(0xFF, 0xC8, 0xDD),
+        secondary: Rgb::new(0xFF, 0x8F, 0xAB),
+        tertiary: Rgb::new(0x59, 0x0D, 0x22),
+        brightness: 70,
+        speed: 24,
+        scale: 90,
+        zone_phase: 14,
+        smoothness: 88,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-midnight-obsidian",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new("暗影潜行", "Shadow Stealth", "暗影潛行", "シャドウステルス"),
+        recommended_for_i18n: LocalizedText::new(
+            "极致低调与夜间观影专享，仅保留 22% 灰蓝微光勾勒显卡轮廓绝不抢镜",
+            "Ultra-stealth GPU silhouette—22% slate breathing subtly outlines your card with zero glare",
+            "極致低調與夜間觀影專享，僅保留 22% 灰藍微光勾勒顯示卡輪廓絕不搶鏡",
+            "究極の控えめ美学・夜間視聴に。22% のスレート微光が GPU 輪郭だけを静かに浮かび上がらせます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "95% 柔和度配合 16% 超缓速呼吸几乎无存在感，是既想保留一点质感又怕刺眼时的理想选择",
+            "95% Smoothness at 16% Speed feels whisper-quiet—ideal when you want subtle presence without glare",
+            "95% 柔和度配合 16% 超緩速呼吸幾乎無存在感，是既想保留一點質感又怕刺眼時的理想選擇",
+            "なめらかさ 95%・速度 16% でほとんど意識させない静謐さ。完全消灯より少しだけ質感を残したい時に",
+        ),
+        vibe_tags: &["GPU", "Stealth", "Minimal"],
+        mode: EffectMode::Breathing,
+        primary_hex: "#64748B",
+        secondary_hex: "#1E293B",
+        tertiary_hex: "#090D16",
+        primary: Rgb::new(0x64, 0x74, 0x8B),
+        secondary: Rgb::new(0x1E, 0x29, 0x3B),
+        tertiary: Rgb::new(0x09, 0x0D, 0x16),
+        brightness: 22,
+        speed: 16,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 95,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-amber-forge",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new("熔岩余烬", "Molten Ember", "熔岩餘燼", "モルテン・エンバー"),
+        recommended_for_i18n: LocalizedText::new(
+            "暖橙工业风与黑橙主机显卡焦点，金黄炉火与深褐余烬在散热装甲间轻柔摇曳",
+            "Forged amber-and-ember firelight flickering warmly across matte-black GPU armor",
+            "暖橙工業風與黑橙主機顯示卡焦點，金黃爐火與深褐餘燼在散熱裝甲間輕柔搖曳",
+            "黒橙ビルドやインダストリアル系に。黄金の炎と深い熾火が GPU クーラー間で温かく揺らめきます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "与「暖木书桌」或「炉火微醺」风扇绝配；想更温和可将亮度微降至 65%",
+            "Pairs effortlessly with Kyoto Warm Desk or Hearth fans; dim to 65% for gentler evening warmth",
+            "與「暖木書桌」或「爐火微醺」風扇絕配；想更溫和可將亮度微降至 65%",
+            "暖木デスクや暖炉ファンと好相性。夜間に落ち着かせたい時は輝度 65% 付近が心地よいです",
+        ),
+        vibe_tags: &["GPU", "Cozy Desk"],
+        mode: EffectMode::CyberFire,
+        primary_hex: "#FFD166",
+        secondary_hex: "#F95700",
+        tertiary_hex: "#3D0C02",
+        primary: Rgb::new(0xFF, 0xD1, 0x66),
+        secondary: Rgb::new(0xF9, 0x57, 0x00),
+        tertiary: Rgb::new(0x3D, 0x0C, 0x02),
+        brightness: 82,
+        speed: 36,
+        scale: 112,
+        zone_phase: 16,
+        smoothness: 68,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-deep-ocean",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "深海幽蓝",
+            "Abyssal Sapphire",
+            "深海幽藍",
+            "アビサルサファイア",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "冷静沉稳的深海蓝宝石流光，天蓝、宝蓝与午夜深蓝如暗流静谧涌动",
+            "Calm abyssal sapphire plasma flow weaving sky blue, royal cobalt, and deep ocean midnight",
+            "冷靜沉穩的深海藍寶石流光，天藍、寶藍與午夜深藍如暗流靜謐湧動",
+            "静謐な深海サファイアの液態フロー。空青とロイヤルブルーが深い群青に溶け合います",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "24% 舒缓流速久看不累，适合长时间编程、建模或全天候常驻显卡灯效",
+            "24% flow speed stays effortless to live with all day—ideal for coding, 3D work, and clean builds",
+            "24% 舒緩流速久看不累，適合長時間開發、建模或全天候常駐顯示卡燈效",
+            "速度 24% の穏やかな揺らぎで長時間見ても疲れず、開発・制作環境の常駐 GPU 光に最適です",
+        ),
+        vibe_tags: &["GPU", "Nature", "Nordic"],
+        mode: EffectMode::PlasmaFlow,
+        primary_hex: "#38BDF8",
+        secondary_hex: "#1D4ED8",
+        tertiary_hex: "#091029",
+        primary: Rgb::new(0x38, 0xBD, 0xF8),
+        secondary: Rgb::new(0x1D, 0x4E, 0xD8),
+        tertiary: Rgb::new(0x09, 0x10, 0x29),
+        brightness: 74,
+        speed: 24,
+        scale: 88,
+        zone_phase: 14,
+        smoothness: 86,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-matcha-zen",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new("京都抹茶", "Matcha Zen", "京都抹茶", "京都抹茶"),
+        recommended_for_i18n: LocalizedText::new(
+            "绿植与原木治愈桌面专属，嫩叶抹茶与森绿丝绸为显卡注入清新禅意",
+            "Organic botanical desk accent—soft matcha mist and forest green silk flowing calmly across your GPU",
+            "綠植與原木治癒桌面專屬，嫩葉抹茶與森綠絲綢為顯示卡注入清新禪意",
+            "観葉植物や木目デスクに寄り添う癒やし系。若葉の抹茶色と深森グリーンが静かに揺らぎます",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "64% 柔和亮度还原自然叶绿质感，不会像荧光绿那样刺眼，白天夜间同样舒适",
+            "64% Brightness keeps matcha organic and soothing rather than neon—comfortable day or night",
+            "64% 柔和亮度還原自然葉綠質感，不會像螢光綠那樣刺眼，白天夜間同樣舒適",
+            "輝度 64% でネオン感を抑えた自然な抹茶発色に。昼夜を問わず目に優しい落ち着きです",
+        ),
+        vibe_tags: &["GPU", "Nature", "Cozy Desk"],
+        mode: EffectMode::AuroraSilk,
+        primary_hex: "#BBF7D0",
+        secondary_hex: "#4ADE80",
+        tertiary_hex: "#14532D",
+        primary: Rgb::new(0xBB, 0xF7, 0xD0),
+        secondary: Rgb::new(0x4A, 0xDE, 0x80),
+        tertiary: Rgb::new(0x14, 0x53, 0x2D),
+        brightness: 64,
+        speed: 22,
+        scale: 88,
+        zone_phase: 14,
+        smoothness: 88,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
+    },
+    PresetMeta {
+        id: "gpu-stealth-off",
+        scenario: PresetScenario::Gpu,
+        name_i18n: LocalizedText::new(
+            "显卡纯黑熄灯",
+            "GPU Blackout",
+            "顯示卡純黑熄燈",
+            "GPU ブラックアウト",
+        ),
+        recommended_for_i18n: LocalizedText::new(
+            "一键仅关闭显卡 LED（完全保留机箱风扇灯效），彻底消除显卡标牌反光",
+            "Turns off ONLY your GPU LED while keeping case fans lit—zero badge glare on OLED screens",
+            "一鍵僅關閉顯示卡 LED（完全保留機殼風扇燈效），徹底消除顯示卡標牌反光",
+            "ケースファンの光を保ったまま GPU LED のみを完全消灯。画面へのロゴ映り込みをゼロにします",
+        ),
+        tuning_tip_i18n: LocalizedText::new(
+            "纯黑关闭后显卡灯区进入 0% CPU 休眠，随时点击任意显卡专属方案即可瞬间唤醒点亮",
+            "Puts GPU RGB into 0% CPU sleep; click any other GPU Exclusive preset anytime to relight instantly",
+            "純黑關閉後顯示卡燈區進入 0% CPU 休眠，隨時點擊任意顯示卡專屬方案即可瞬間喚醒點亮",
+            "消灯中は GPU ゾーンが CPU 0% で完全休止。他の GPU 専用プリセットを押せば即座に再点灯します",
+        ),
+        vibe_tags: &["GPU", "Stealth", "Minimal"],
+        mode: EffectMode::Off,
+        primary_hex: "#1E293B",
+        secondary_hex: "#0F172A",
+        tertiary_hex: "#020617",
+        primary: Rgb::new(0x1E, 0x29, 0x3B),
+        secondary: Rgb::new(0x0F, 0x17, 0x2A),
+        tertiary: Rgb::new(0x02, 0x06, 0x17),
+        brightness: 0,
+        speed: 15,
+        scale: 100,
+        zone_phase: 0,
+        smoothness: 90,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_only: true,
+        gpu_effect_override: None,
     },
 ];
 
 // ===========================================================================
-// Interactive Lighting Configuration Guide: 6 One-Click Setup Recipes
+// Interactive Lighting Configuration Guide: 8 One-Click Setup Recipes
 // ===========================================================================
 
 /// One-click scenario recipe teaching users why specific RGB settings look great
@@ -1098,6 +2520,7 @@ pub struct SetupRecipe {
     pub cool_c: u8,
     pub hot_c: u8,
     pub audio_sensitivity: u8,
+    pub gpu_effect_override: Option<GpuEffectOverride>,
 }
 
 impl SetupRecipe {
@@ -1137,13 +2560,19 @@ impl SetupRecipe {
         }
     }
 
+    /// Build the optional dedicated GPU `EffectConfig` for dual-zone GPU-pairing recipes.
+    pub fn gpu_effect_config(&self) -> Option<EffectConfig> {
+        self.gpu_effect_override.map(|o| o.to_effect_config())
+    }
+
     /// Look up the companion preset metadata referenced by `self.preset_id`.
     pub fn linked_preset(&self) -> Option<&'static PresetMeta> {
         find_preset_meta(self.preset_id)
     }
 }
 
-/// 6 practical scenario-based one-click setup recipes for the Interactive Lighting Guide.
+/// 8 practical scenario-based one-click setup recipes for the Interactive Lighting Guide
+/// (6 preserved classic recipes + 2 GPU-pairing dual-zone recipes).
 pub const SETUP_RECIPES: &[SetupRecipe] = &[
     SetupRecipe {
         id: "night-eye-care",
@@ -1190,6 +2619,7 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_effect_override: None,
     },
     SetupRecipe {
         id: "esports-relay",
@@ -1236,6 +2666,7 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_effect_override: None,
     },
     SetupRecipe {
         id: "cinema-zero-glare",
@@ -1282,6 +2713,7 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_effect_override: None,
     },
     SetupRecipe {
         id: "studio-minimal-silk",
@@ -1328,6 +2760,7 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_effect_override: None,
     },
     SetupRecipe {
         id: "gpu-thermal-radar",
@@ -1374,6 +2807,7 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 100,
+        gpu_effect_override: None,
     },
     SetupRecipe {
         id: "audio-beat-desk",
@@ -1420,6 +2854,131 @@ pub const SETUP_RECIPES: &[SetupRecipe] = &[
         cool_c: 38,
         hot_c: 82,
         audio_sensitivity: 110,
+        gpu_effect_override: None,
+    },
+    SetupRecipe {
+        id: "gpu-hero-contrast",
+        scenario: PresetScenario::Gpu,
+        preset_id: "stealth-gpu-accent",
+        recommend_gamma: true,
+        title_i18n: LocalizedText::new(
+            "暗影风扇 + 显卡主角焦点",
+            "Stealth Fans + GPU Hero Spotlight",
+            "暗影風扇 + 顯示卡主角焦點",
+            "ステルスファン＋GPU 主役スポットライト",
+        ),
+        badge_i18n: LocalizedText::new(
+            "双区反差 · 显卡 88% 主角光",
+            "Dual-Zone · 88% GPU Hero",
+            "雙區反差 · 顯示卡 88% 主角光",
+            "デュアルゾーン · GPU 主役 88%",
+        ),
+        why_it_works_i18n: LocalizedText::new(
+            "全机亮成一片反而淹没硬件细节：把机箱风扇压暗至 22% 暗岩微息，同时让显卡灯条以 88% 钛金冰青极光丝绸独立绽放，瞬间营造展厅级视觉焦点与景深层次。",
+            "When every fan blasts at 100%, your flagship GPU blends into the noise. Dimming case fans to 22% stealth slate while illuminating the GPU at 88% titanium-cyan Aurora Silk creates instant showroom depth.",
+            "全機亮成一片反而淹沒硬體細節：把機殼風扇壓暗至 22% 暗岩微息，同時讓顯示卡燈條以 88% 鈦金冰青極光絲綢獨立綻放，瞬間營造展廳級視覺焦點與景深層次。",
+            "全ファンを最大発光させると主役の GPU が埋もれてしまいます。ケースファンを 22% の暗岩呼吸に抑え、GPU だけを 88% チタンシアンで輝かせることで展示機のような立体感が生まれます。",
+        ),
+        recommended_params_summary_i18n: LocalizedText::new(
+            "风扇 22% 暗岩呼吸 · 显卡 88% 钛金冰青极光丝绸 · 自动双区控制",
+            "Fans 22% Slate Breathing · GPU 88% Titanium-Cyan Aurora Silk · Dual-Zone",
+            "風扇 22% 暗岩呼吸 · 顯示卡 88% 鈦金冰青極光絲綢 · 自動雙區控制",
+            "ファン 22% 暗岩呼吸 · GPU 88% チタンシアンオーロラ · デュアルゾーン",
+        ),
+        preview_colors: [
+            Rgb::new(0x64, 0x74, 0x8B),
+            Rgb::new(0x1E, 0x29, 0x3B),
+            Rgb::new(0x09, 0x0D, 0x16),
+        ],
+        mode: EffectMode::Breathing,
+        brightness: 22,
+        speed: 16,
+        scale: 100,
+        zone_phase: 10,
+        smoothness: 95,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_effect_override: Some(GpuEffectOverride {
+            mode: EffectMode::AuroraSilk,
+            primary: Rgb::new(0xE0, 0xF7, 0xFF),
+            secondary: Rgb::new(0x00, 0xE5, 0xFF),
+            tertiary: Rgb::new(0x1E, 0x3A, 0x8A),
+            brightness: 88,
+            speed: 28,
+            scale: 90,
+            zone_phase: 15,
+            smoothness: 84,
+            reverse: false,
+            temp_source: TempSource::Gpu,
+            cool_c: 38,
+            hot_c: 82,
+            audio_sensitivity: 100,
+        }),
+    },
+    SetupRecipe {
+        id: "gpu-thermal-hybrid",
+        scenario: PresetScenario::Gpu,
+        preset_id: "aurora-thermal-hybrid",
+        recommend_gamma: true,
+        title_i18n: LocalizedText::new(
+            "风扇极光氛围 + 显卡独立温控表",
+            "Aurora Fans + Live GPU Thermal Bar",
+            "風扇極光氛圍 + 顯示卡獨立溫控表",
+            "オーロラファン＋GPU 独立温度計",
+        ),
+        badge_i18n: LocalizedText::new(
+            "颜值监控兼得 · 38–82°C",
+            "Style + Telemetry · 38–82°C",
+            "顏值監控兼得 · 38–82°C",
+            "美観×監視 · 38–82°C",
+        ),
+        why_it_works_i18n: LocalizedText::new(
+            "不想为了看温度牺牲整机桌搭颜值？此方案让机箱风扇常驻 64% 柔滑极光丝绸，仅把显卡灯条独立绑定 NVML 38–82°C 实时温度色阶——高载升温时只有显卡亮起暖琥珀与警示赤红。",
+            "No need to sacrifice desk aesthetics for thermals: your case fans stay serene in 64% Aurora Silk while the GPU bar independently tracks live NVML thermals from 38°C ice cyan to 82°C crimson.",
+            "不想為了看溫度犧牲整機桌搭顏值？此方案讓機殼風扇常駐 64% 柔滑極光絲綢，僅把顯示卡燈條獨立綁定 NVML 38–82°C 即時溫度色階——高載升溫時只有顯示卡亮起暖琥珀與警示赤紅。",
+            "温度監視のためにケース全体の美観を妥協する必要はありません。ファンは穏やかな 64% オーロラシルクを維持し、GPU バーのみを 38–82°C の NVML リアルタイム温度計として連動させます。",
+        ),
+        recommended_params_summary_i18n: LocalizedText::new(
+            "风扇 64% 极光丝绸 · 显卡 38–82°C 温控光谱（86% 亮度）· 自动双区控制",
+            "Fans 64% Aurora Silk · GPU 38–82°C Thermal Sync (86%) · Dual-Zone",
+            "風扇 64% 極光絲綢 · 顯示卡 38–82°C 溫控光譜（86% 亮度）· 自動雙區控制",
+            "ファン 64% オーロラシルク · GPU 38–82°C 温度シンク（輝度 86%）· デュアルゾーン",
+        ),
+        preview_colors: [
+            Rgb::new(0x00, 0xF5, 0xD4),
+            Rgb::new(0x00, 0xBB, 0xF9),
+            Rgb::new(0x7B, 0x2C, 0xBF),
+        ],
+        mode: EffectMode::AuroraSilk,
+        brightness: 64,
+        speed: 26,
+        scale: 88,
+        zone_phase: 20,
+        smoothness: 86,
+        reverse: false,
+        temp_source: TempSource::Gpu,
+        cool_c: 38,
+        hot_c: 82,
+        audio_sensitivity: 100,
+        gpu_effect_override: Some(GpuEffectOverride {
+            mode: EffectMode::TemperatureSync,
+            primary: Rgb::new(0x00, 0xE5, 0xFF),
+            secondary: Rgb::new(0xF5, 0x9E, 0x0B),
+            tertiary: Rgb::new(0xFF, 0x2E, 0x54),
+            brightness: 86,
+            speed: 35,
+            scale: 100,
+            zone_phase: 0,
+            smoothness: 82,
+            reverse: false,
+            temp_source: TempSource::Gpu,
+            cool_c: 38,
+            hot_c: 82,
+            audio_sensitivity: 100,
+        }),
     },
 ];
 
@@ -1594,7 +3153,7 @@ pub const PARAMETER_TIPS: &[ParameterTip] = &[
 // Catalog Lookup & Conversion Helpers
 // ===========================================================================
 
-/// Materialize all 20 curated built-in presets for `AppConfig`.
+/// Materialize all 50 curated built-in presets for `AppConfig`.
 pub fn all_builtin_presets() -> Vec<Preset> {
     PRESET_CATALOG.iter().map(PresetMeta::preset).collect()
 }
@@ -1612,12 +3171,17 @@ pub fn presets_for_scenario(scenario: PresetScenario) -> Vec<&'static PresetMeta
         .collect()
 }
 
-/// Returns `true` if `id` is one of the 20 curated built-in catalog preset IDs.
+/// Return all 24 curated GPU-Exclusive presets (`gpu_only == true`).
+pub fn gpu_presets() -> Vec<&'static PresetMeta> {
+    PRESET_CATALOG.iter().filter(|meta| meta.gpu_only).collect()
+}
+
+/// Returns `true` if `id` is one of the 50 curated built-in catalog preset IDs.
 pub fn is_builtin_preset_id(id: &str) -> bool {
     BUILTIN_PRESET_IDS.contains(&id)
 }
 
-/// Resolve the localized display name for any of the 20 built-in catalog presets,
+/// Resolve the localized display name for any of the 50 built-in catalog presets,
 /// falling back to `fallback` for user-created custom or legacy presets.
 pub fn localized_preset_name<'a>(
     lang: ResolvedLang,
@@ -1679,11 +3243,19 @@ mod tests {
     }
 
     fn assert_valid_effect_config(eff: &EffectConfig, context: &str) {
-        assert!(
-            (1..=100).contains(&eff.brightness),
-            "Invalid brightness {} in {context}",
-            eff.brightness
-        );
+        if eff.mode == EffectMode::Off {
+            assert_eq!(
+                eff.brightness, 0,
+                "Off mode must have brightness 0 in {context}, found {}",
+                eff.brightness
+            );
+        } else {
+            assert!(
+                (1..=100).contains(&eff.brightness),
+                "Invalid brightness {} in {context}",
+                eff.brightness
+            );
+        }
         assert!(
             (1..=100).contains(&eff.speed),
             "Invalid speed {} in {context}",
@@ -1718,9 +3290,9 @@ mod tests {
     }
 
     #[test]
-    fn catalog_has_20_unique_presets_and_preserves_all_12_legacy_v2_ids() {
-        assert_eq!(PRESET_CATALOG.len(), 20);
-        assert_eq!(BUILTIN_PRESET_IDS.len(), 20);
+    fn catalog_has_50_unique_presets_and_preserves_all_20_original_v2_ids() {
+        assert_eq!(PRESET_CATALOG.len(), 50);
+        assert_eq!(BUILTIN_PRESET_IDS.len(), 50);
         assert_eq!(LEGACY_V2_PRESET_IDS.len(), 12);
 
         let mut seen = HashSet::new();
@@ -1740,16 +3312,15 @@ mod tests {
         assert!(!is_builtin_preset_id("custom-12345"));
         assert!(find_preset_meta("non-existent-preset").is_none());
 
-        // All 12 original v2 preset IDs are intact
-        for &legacy_id in LEGACY_V2_PRESET_IDS {
-            assert!(
-                find_preset_meta(legacy_id).is_some(),
-                "Missing preserved v2 preset ID: {legacy_id}"
-            );
+        // All 12 original v2 preset IDs are intact at indices 0..12
+        for (idx, &legacy_id) in LEGACY_V2_PRESET_IDS.iter().enumerate() {
+            assert_eq!(PRESET_CATALOG[idx].id, legacy_id);
+            assert!(!PRESET_CATALOG[idx].gpu_only);
+            assert!(PRESET_CATALOG[idx].gpu_effect_override.is_none());
         }
 
-        // All 8 new curated presets exist with exact requested modes, scenarios, palettes & key tuning
-        let expected_new: &[(&str, PresetScenario, EffectMode, [&str; 3])] = &[
+        // Preserved v2 designer scenes 13..=20 remain untouched
+        let preserved_20_tail: &[(&str, PresetScenario, EffectMode, [&str; 3])] = &[
             (
                 "sakura-breeze",
                 PresetScenario::Ambient,
@@ -1800,9 +3371,9 @@ mod tests {
             ),
         ];
 
-        for &(id, scenario, mode, hexes) in expected_new {
-            let meta = find_preset_meta(id)
-                .unwrap_or_else(|| panic!("Missing new curated preset: {id}"));
+        for (offset, &(id, scenario, mode, hexes)) in preserved_20_tail.iter().enumerate() {
+            let meta = &PRESET_CATALOG[12 + offset];
+            assert_eq!(meta.id, id);
             assert_eq!(meta.scenario, scenario, "Scenario mismatch for {id}");
             assert_eq!(meta.mode, mode, "EffectMode mismatch for {id}");
             assert_eq!(
@@ -1810,22 +3381,93 @@ mod tests {
                 hexes,
                 "Hex palette mismatch for {id}"
             );
+            assert!(!meta.gpu_only);
+            assert!(meta.gpu_effect_override.is_none());
         }
 
-        // Key signature parameter checks
+        // Key signature parameter checks on preserved presets
         assert_eq!(find_preset_meta("focus-daylight").unwrap().brightness, 42);
         assert_eq!(find_preset_meta("deep-cinema").unwrap().brightness, 24);
         let prism = find_preset_meta("prism-studio").unwrap();
         assert_eq!(prism.brightness, 78);
         assert_eq!(prism.speed, 34);
 
-        // Materialized `Vec<Preset>` matches catalog count and structure
+        // 6 new whole-rig & dual-zone presets (`PRESET_CATALOG[20..26]`)
+        let cyber = find_preset_meta("cyber-ice-fire").unwrap();
+        assert_eq!(cyber.scenario, PresetScenario::Gaming);
+        assert!(!cyber.gpu_only);
+        assert_eq!(cyber.mode, EffectMode::AuroraSilk);
+        let cyber_gpu = cyber.gpu_effect_override.expect("cyber-ice-fire dual-zone GPU override");
+        assert_eq!(cyber_gpu.mode, EffectMode::CyberFire);
+        assert_eq!(cyber_gpu.primary.to_hex(), "#FFE066");
+        assert_eq!(cyber_gpu.secondary.to_hex(), "#FF4D00");
+        assert_eq!(cyber_gpu.tertiary.to_hex(), "#3B0712");
+
+        let stealth = find_preset_meta("stealth-gpu-accent").unwrap();
+        assert_eq!(stealth.scenario, PresetScenario::Minimal);
+        assert!(!stealth.gpu_only);
+        assert_eq!(stealth.mode, EffectMode::Breathing);
+        assert_eq!(stealth.brightness, 22);
+        let stealth_gpu = stealth
+            .gpu_effect_override
+            .expect("stealth-gpu-accent dual-zone GPU override");
+        assert_eq!(stealth_gpu.mode, EffectMode::AuroraSilk);
+        assert_eq!(stealth_gpu.brightness, 88);
+        assert_eq!(stealth_gpu.primary.to_hex(), "#E0F7FF");
+        assert_eq!(stealth_gpu.secondary.to_hex(), "#00E5FF");
+        assert_eq!(stealth_gpu.tertiary.to_hex(), "#1E3A8A");
+
+        let hybrid = find_preset_meta("aurora-thermal-hybrid").unwrap();
+        assert_eq!(hybrid.scenario, PresetScenario::Reactive);
+        assert!(!hybrid.gpu_only);
+        assert_eq!(hybrid.mode, EffectMode::AuroraSilk);
+        let hybrid_gpu = hybrid
+            .gpu_effect_override
+            .expect("aurora-thermal-hybrid dual-zone GPU override");
+        assert_eq!(hybrid_gpu.mode, EffectMode::TemperatureSync);
+        assert_eq!(hybrid_gpu.temp_source, TempSource::Gpu);
+        assert_eq!(hybrid_gpu.cool_c, 38);
+        assert_eq!(hybrid_gpu.hot_c, 82);
+
+        let cotton = find_preset_meta("cotton-candy-cloud").unwrap();
+        assert_eq!(cotton.scenario, PresetScenario::Ambient);
+        assert_eq!(cotton.mode, EffectMode::PlasmaFlow);
+        assert_eq!(
+            [cotton.primary_hex, cotton.secondary_hex, cotton.tertiary_hex],
+            ["#A5F3FC", "#C4B5FD", "#FBCFE8"]
+        );
+
+        let velvet = find_preset_meta("crimson-velvet-cinema").unwrap();
+        assert_eq!(velvet.scenario, PresetScenario::Cinema);
+        assert_eq!(velvet.mode, EffectMode::Breathing);
+        assert_eq!(velvet.brightness, 28);
+        assert_eq!(
+            [velvet.primary_hex, velvet.secondary_hex, velvet.tertiary_hex],
+            ["#E11D48", "#881337", "#1C040B"]
+        );
+
+        let reef = find_preset_meta("bioluminescent-reef").unwrap();
+        assert_eq!(reef.scenario, PresetScenario::Ambient);
+        assert_eq!(reef.mode, EffectMode::GradientFlow);
+        assert_eq!(
+            [reef.primary_hex, reef.secondary_hex, reef.tertiary_hex],
+            ["#2DD4BF", "#8B5CF6", "#FB7185"]
+        );
+
+        // Materialized `Vec<Preset>` matches catalog count and dual-zone / gpu_only rules
         let materialized = all_builtin_presets();
-        assert_eq!(materialized.len(), 20);
+        assert_eq!(materialized.len(), 50);
         for (preset, meta) in materialized.iter().zip(PRESET_CATALOG.iter()) {
             assert_eq!(preset.id, meta.id);
             assert_eq!(preset.name, meta.name(ResolvedLang::EnUs));
-            assert!(preset.sync_all);
+            assert_eq!(
+                preset.sync_all,
+                !meta.gpu_only && meta.gpu_effect_override.is_none(),
+                "sync_all mismatch for {}",
+                meta.id
+            );
+            assert_eq!(preset.gpu_only, meta.gpu_only);
+            assert_eq!(preset.gpu_effect, meta.gpu_effect_config());
             assert_eq!(preset.global_effect, meta.effect_config());
             assert!(preset.zone_effects.is_empty());
             assert!(preset.channel_effects.is_empty());
@@ -1833,7 +3475,68 @@ mod tests {
     }
 
     #[test]
-    fn all_20_presets_have_valid_hex_palettes_params_and_4_language_copy() {
+    fn gpu_exclusives_and_quick_gpu_strip_are_complete_and_tuned() {
+        let gpus = gpu_presets();
+        assert_eq!(gpus.len(), 24);
+        assert_eq!(presets_for_scenario(PresetScenario::Gpu), gpus);
+
+        for meta in &gpus {
+            assert!(meta.gpu_only, "GPU preset {} must set gpu_only=true", meta.id);
+            assert_eq!(meta.scenario, PresetScenario::Gpu);
+            assert!(meta.gpu_effect_override.is_none());
+            assert!(
+                meta.vibe_tags.contains(&"GPU"),
+                "GPU preset {} must include \"GPU\" vibe tag",
+                meta.id
+            );
+            let p = meta.preset();
+            assert!(!p.sync_all);
+            assert!(p.gpu_only);
+            assert!(p.gpu_effect.is_none());
+        }
+
+        // Quick GPU strip
+        assert_eq!(QUICK_GPU_PRESET_IDS.len(), 8);
+        let mut quick_seen = HashSet::new();
+        for &id in QUICK_GPU_PRESET_IDS {
+            assert!(quick_seen.insert(id), "Duplicate quick GPU preset ID: {id}");
+            let meta = find_preset_meta(id)
+                .unwrap_or_else(|| panic!("Quick GPU preset {id} missing from catalog"));
+            assert!(meta.gpu_only, "Quick GPU preset {id} must be gpu_only");
+            assert_eq!(meta.scenario, PresetScenario::Gpu);
+        }
+
+        // Targeted checks on flagship GPU presets
+        let emerald = find_preset_meta("gpu-geforce-emerald").unwrap();
+        assert_eq!(emerald.mode, EffectMode::Breathing);
+        assert_eq!(emerald.brightness, 82);
+        assert_eq!(emerald.speed, 24);
+        assert_eq!(emerald.smoothness, 88);
+
+        let sentinel = find_preset_meta("gpu-thermal-sentinel").unwrap();
+        assert_eq!(sentinel.mode, EffectMode::TemperatureSync);
+        assert_eq!(sentinel.temp_source, TempSource::Gpu);
+        assert_eq!(sentinel.cool_c, 38);
+        assert_eq!(sentinel.hot_c, 80);
+
+        let load_meter = find_preset_meta("gpu-lava-load-meter").unwrap();
+        assert_eq!(load_meter.mode, EffectMode::TemperatureSync);
+        assert_eq!(load_meter.temp_source, TempSource::CpuLoad);
+        assert_eq!(load_meter.cool_c, 30);
+        assert_eq!(load_meter.hot_c, 90);
+
+        let bass = find_preset_meta("gpu-bass-reactor").unwrap();
+        assert_eq!(bass.mode, EffectMode::AudioReactive);
+        assert_eq!(bass.audio_sensitivity, 115);
+
+        let blackout = find_preset_meta("gpu-stealth-off").unwrap();
+        assert_eq!(blackout.mode, EffectMode::Off);
+        assert_eq!(blackout.brightness, 0);
+        assert!(blackout.gpu_only);
+    }
+
+    #[test]
+    fn all_50_presets_have_valid_hex_palettes_params_and_4_language_copy() {
         const CANONICAL_VIBES: &[&str] = &[
             "Cyberpunk",
             "Nordic",
@@ -1843,6 +3546,7 @@ mod tests {
             "Nature",
             "Reactive",
             "Minimal",
+            "GPU",
         ];
 
         for meta in PRESET_CATALOG {
@@ -1873,9 +3577,12 @@ mod tests {
                 [meta.primary, meta.secondary, meta.tertiary]
             );
 
-            // EffectConfig bounds
+            // EffectConfig bounds (global + optional GPU override)
             let eff = meta.effect_config();
             assert_valid_effect_config(&eff, meta.id);
+            if let Some(gpu_eff) = meta.gpu_effect_config() {
+                assert_valid_effect_config(&gpu_eff, &format!("{}.gpu_effect_override", meta.id));
+            }
 
             // Vibe tags non-empty and canonical
             assert!(
@@ -1913,7 +3620,11 @@ mod tests {
     }
 
     #[test]
-    fn preset_scenarios_cover_all_20_presets_and_localize_in_4_languages() {
+    fn all_7_preset_scenarios_cover_all_50_presets_and_localize_in_4_languages() {
+        assert_eq!(PresetScenario::ALL.len(), 7);
+        assert_eq!(PresetScenario::ALL[0], PresetScenario::Gpu);
+        assert_eq!(presets_for_scenario(PresetScenario::Gpu).len(), 24);
+
         let mut total_covered = 0usize;
         for &scenario in PresetScenario::ALL {
             assert_eq!(PresetScenario::from_id(scenario.id()), Some(scenario));
@@ -1932,6 +3643,15 @@ mod tests {
             }
         }
         assert_eq!(total_covered, PRESET_CATALOG.len());
+
+        // GPU scenario aliases (case-insensitive)
+        for alias in ["gpu", "GPU", "graphics", "RTX", "gpu-only", "GPU_ONLY"] {
+            assert_eq!(
+                PresetScenario::from_id(alias),
+                Some(PresetScenario::Gpu),
+                "Failed to parse GPU alias {alias:?}"
+            );
+        }
         assert_eq!(PresetScenario::from_id("work_focus"), Some(PresetScenario::WorkFocus));
         assert_eq!(PresetScenario::from_id("unknown-scenario"), None);
     }
@@ -1946,6 +3666,17 @@ mod tests {
                     "Catalog diverged from config::builtin_presets() for {}",
                     existing.id
                 );
+                assert_eq!(
+                    existing.gpu_only, meta.gpu_only,
+                    "gpu_only diverged for {}",
+                    existing.id
+                );
+                assert_eq!(
+                    existing.gpu_effect,
+                    meta.gpu_effect_config(),
+                    "gpu_effect diverged for {}",
+                    existing.id
+                );
                 let expected_tags: Vec<String> =
                     meta.vibe_tags.iter().map(|t| (*t).to_string()).collect();
                 assert_eq!(
@@ -1958,8 +3689,8 @@ mod tests {
     }
 
     #[test]
-    fn all_6_setup_recipes_are_valid_localized_and_link_to_presets() {
-        assert_eq!(SETUP_RECIPES.len(), 6);
+    fn all_8_setup_recipes_are_valid_localized_and_link_to_presets() {
+        assert_eq!(SETUP_RECIPES.len(), 8);
 
         let mut seen_ids = HashSet::new();
         for recipe in SETUP_RECIPES {
@@ -1985,6 +3716,10 @@ mod tests {
                 recipe.preview_colors
             );
 
+            if let Some(gpu_eff) = recipe.gpu_effect_config() {
+                assert_valid_effect_config(&gpu_eff, &format!("{}.gpu_effect_override", recipe.id));
+            }
+
             for &lang in ResolvedLang::ALL {
                 let ctx = format!("recipe({}, {lang:?})", recipe.id);
                 assert_clean_copy(recipe.title(lang), &format!("{ctx}.title"));
@@ -1997,34 +3732,65 @@ mod tests {
             }
         }
 
-        // Targeted checks on key recipe parameters
+        // Targeted checks on 6 preserved classic recipes
         let night = find_setup_recipe("night-eye-care").unwrap();
         assert!((35..=45).contains(&night.brightness));
         assert!(night.recommend_gamma);
+        assert!(night.gpu_effect_override.is_none());
 
         let esports = find_setup_recipe("esports-relay").unwrap();
         assert!((80..=90).contains(&esports.brightness));
         assert_eq!(esports.zone_phase, 25);
+        assert!(esports.gpu_effect_override.is_none());
 
         let cinema = find_setup_recipe("cinema-zero-glare").unwrap();
         assert!((20..=28).contains(&cinema.brightness));
         assert!(cinema.smoothness >= 90);
+        assert!(cinema.gpu_effect_override.is_none());
 
         let minimal = find_setup_recipe("studio-minimal-silk").unwrap();
         assert!((30..=50).contains(&minimal.brightness));
         assert!((24..=30).contains(&minimal.speed));
         assert_eq!(minimal.mode, EffectMode::AuroraSilk);
+        assert!(minimal.gpu_effect_override.is_none());
 
         let thermal = find_setup_recipe("gpu-thermal-radar").unwrap();
         assert_eq!(thermal.mode, EffectMode::TemperatureSync);
         assert_eq!(thermal.cool_c, 38);
         assert_eq!(thermal.hot_c, 82);
+        assert!(thermal.gpu_effect_override.is_none());
 
         let audio = find_setup_recipe("audio-beat-desk").unwrap();
         assert_eq!(audio.mode, EffectMode::AudioReactive);
         assert_eq!(audio.audio_sensitivity, 110);
+        assert!(audio.gpu_effect_override.is_none());
+
+        // Targeted checks on 2 new GPU-pairing recipes
+        let hero = find_setup_recipe("gpu-hero-contrast").unwrap();
+        assert_eq!(hero.scenario, PresetScenario::Gpu);
+        assert_eq!(hero.preset_id, "stealth-gpu-accent");
+        assert_eq!(hero.mode, EffectMode::Breathing);
+        assert_eq!(hero.brightness, 22);
+        let hero_gpu = hero
+            .gpu_effect_override
+            .expect("gpu-hero-contrast must include GPU override");
+        assert_eq!(hero_gpu.mode, EffectMode::AuroraSilk);
+        assert_eq!(hero_gpu.brightness, 88);
+
+        let hybrid = find_setup_recipe("gpu-thermal-hybrid").unwrap();
+        assert_eq!(hybrid.scenario, PresetScenario::Gpu);
+        assert_eq!(hybrid.preset_id, "aurora-thermal-hybrid");
+        assert_eq!(hybrid.mode, EffectMode::AuroraSilk);
+        let hybrid_gpu = hybrid
+            .gpu_effect_override
+            .expect("gpu-thermal-hybrid must include GPU override");
+        assert_eq!(hybrid_gpu.mode, EffectMode::TemperatureSync);
+        assert_eq!(hybrid_gpu.temp_source, TempSource::Gpu);
+        assert_eq!(hybrid_gpu.cool_c, 38);
+        assert_eq!(hybrid_gpu.hot_c, 82);
 
         assert_eq!(recipes_for_scenario(PresetScenario::Reactive).len(), 2);
+        assert_eq!(recipes_for_scenario(PresetScenario::Gpu).len(), 2);
         assert!(find_setup_recipe("missing-recipe").is_none());
     }
 

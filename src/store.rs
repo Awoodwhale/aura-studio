@@ -76,12 +76,17 @@ fn render_sync_frame(
 ) -> LiveFrameSnapshot {
     let temp_c = telem.gpu.as_ref().and_then(|g| g.temp_c).map(|t| t as f32);
     let mut zone_leds = Vec::with_capacity(cfg.zones.len());
+    let mut active_zone_idx = 0usize;
     for (idx, zone) in cfg.zones.iter().enumerate() {
         let led_count = (zone.led_count as usize).clamp(1, zone.max_leds.max(1) as usize);
         let eff = cfg.effective_effect(idx);
+        let effective_z_idx = active_zone_idx;
+        if zone.enabled {
+            active_zone_idx += 1;
+        }
         let ctx = RenderContext {
             time_s: base.anim_time as f64,
-            zone_index: idx,
+            zone_index: effective_z_idx,
             temp_c,
             cpu_load_pct: telem.cpu_usage_pct,
             audio_peak: base.audio_peak,
@@ -284,6 +289,7 @@ pub fn toggle_sync() {
             enter_per_zone_mode(c);
         } else {
             c.sync_all = true;
+            c.active_gpu_preset_id = None;
         }
         c.active_preset_id = None;
     });
@@ -303,6 +309,7 @@ pub fn set_target(target: EditTarget) {
     let cfg = AuraEngine::global().update_config(|c| {
         if is_global {
             c.sync_all = true;
+            c.active_gpu_preset_id = None;
         } else {
             enter_per_zone_mode(c);
         }
@@ -332,9 +339,10 @@ pub fn current_effect() -> EffectConfig {
 pub fn mutate_active_effect<F: FnOnce(&mut EffectConfig)>(f: F) {
     let tgt = state().with(|s| s.target.get_untracked());
     let cfg = AuraEngine::global().update_config(|c| {
-        c.active_preset_id = None;
         match &tgt {
             EditTarget::Global => {
+                c.active_preset_id = None;
+                c.active_gpu_preset_id = None;
                 c.sync_all = true;
                 f(&mut c.global_effect);
                 if c.global_effect.mode != EffectMode::Off {
@@ -344,12 +352,18 @@ pub fn mutate_active_effect<F: FnOnce(&mut EffectConfig)>(f: F) {
             EditTarget::Zone(zone_id) => {
                 enter_per_zone_mode(c);
                 if let Some(zone) = c.zones.iter_mut().find(|z| &z.id == zone_id) {
+                    if zone.kind == crate::hal::ZoneKind::Gpu {
+                        c.active_gpu_preset_id = None;
+                    } else {
+                        c.active_preset_id = None;
+                    }
                     f(&mut zone.effect);
                     if zone.effect.mode != EffectMode::Off {
                         c.master_power = true;
                         zone.enabled = true;
                     }
                 } else {
+                    c.active_preset_id = None;
                     f(&mut c.global_effect);
                     if c.global_effect.mode != EffectMode::Off {
                         c.master_power = true;
@@ -367,6 +381,7 @@ pub fn set_master_brightness(brightness: u8) {
     let b = brightness.min(100);
     let cfg = AuraEngine::global().update_config(|c| {
         c.active_preset_id = None;
+        c.active_gpu_preset_id = None;
         c.global_effect.brightness = b;
         for z in &mut c.zones {
             z.effect.brightness = b;
@@ -385,11 +400,96 @@ pub fn update_zone<F: FnOnce(&mut ZoneConfig)>(zone_id: &str, f: F) {
     force_refresh_frame();
 }
 
+fn format_preset_toast(lang: ResolvedLang, prefix_key: TextKey, preset_id: &str, fallback: &str) -> String {
+    let label = i18n::preset_name(lang, preset_id, fallback);
+    match lang {
+        ResolvedLang::EnUs => format!("{}: {label}", tr(lang, prefix_key)),
+        ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => {
+            format!("{}：{label}", tr(lang, prefix_key))
+        }
+    }
+}
+
 pub fn apply_preset(id: &str) {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
     let cfg = AuraEngine::global().apply_preset(id);
+    let is_gpu_applied = cfg.active_gpu_preset_id.as_deref() == Some(id);
+    let toast = if is_gpu_applied {
+        let fallback = cfg
+            .presets
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.name.as_str())
+            .unwrap_or(id);
+        Some(format_preset_toast(
+            cur_lang,
+            TextKey::ToastGpuPresetApplied,
+            id,
+            fallback,
+        ))
+    } else {
+        None
+    };
     state().with(|s| {
-        s.target.set(default_target_for_config(&cfg));
+        if is_gpu_applied {
+            if let Some(gpu_z) = cfg.zones.iter().find(|z| z.kind == crate::hal::ZoneKind::Gpu) {
+                s.target.set(EditTarget::Zone(gpu_z.id.clone()));
+            }
+        } else {
+            s.target.set(default_target_for_config(&cfg));
+        }
         s.config.set(cfg);
+        if let Some(msg) = toast {
+            s.toast_msg.set(Some(msg));
+        }
+    });
+    force_refresh_frame();
+}
+
+/// Apply ANY preset exclusively to GPU zone(s) while preserving case-fan lighting.
+pub fn apply_preset_gpu_only(id: &str) {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().apply_preset_gpu_only(id);
+    let fallback = cfg
+        .presets
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| p.name.as_str())
+        .unwrap_or(id);
+    let toast = format_preset_toast(cur_lang, TextKey::ToastGpuPresetApplied, id, fallback);
+    state().with(|s| {
+        if let Some(gpu_z) = cfg.zones.iter().find(|z| z.kind == crate::hal::ZoneKind::Gpu) {
+            s.target.set(EditTarget::Zone(gpu_z.id.clone()));
+        } else {
+            s.target.set(default_target_for_config(&cfg));
+        }
+        s.config.set(cfg);
+        s.toast_msg.set(Some(toast));
+    });
+    force_refresh_frame();
+}
+
+/// Apply ANY preset (including GPU-exclusive presets) synced across all lighting zones.
+pub fn apply_preset_sync_all(id: &str) {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().apply_preset_sync_all(id);
+    let fallback = cfg
+        .presets
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| p.name.as_str())
+        .unwrap_or(id);
+    let toast = format_preset_toast(cur_lang, TextKey::ToastSyncAllPresetApplied, id, fallback);
+    state().with(|s| {
+        s.target.set(EditTarget::Global);
+        s.config.set(cfg);
+        s.toast_msg.set(Some(toast));
     });
     force_refresh_frame();
 }
@@ -402,8 +502,9 @@ pub fn apply_recipe(recipe_id: &str) {
     let cur_lang = state()
         .with(|s| s.config.get_untracked().language)
         .resolve();
-    let cfg = AuraEngine::global().apply_recipe(
+    let cfg = AuraEngine::global().apply_recipe_with_gpu(
         recipe.effect_config(),
+        recipe.gpu_effect_override.map(|o| o.to_effect_config()),
         recipe.preset_id,
         if recipe.recommend_gamma {
             Some(true)
@@ -424,7 +525,7 @@ pub fn apply_recipe(recipe_id: &str) {
         ),
     };
     state().with(|s| {
-        s.target.set(EditTarget::Global);
+        s.target.set(default_target_for_config(&cfg));
         s.config.set(cfg);
         s.toast_msg.set(Some(toast));
     });
@@ -633,6 +734,12 @@ pub fn set_presets_tab(tab: PresetsSubView) {
 
 pub fn open_presets_guide() {
     set_presets_tab(PresetsSubView::Guide);
+    set_page(AppPage::Presets);
+}
+
+pub fn open_gpu_presets() {
+    set_vibe_filter("gpu");
+    set_presets_tab(PresetsSubView::Gallery);
     set_page(AppPage::Presets);
 }
 

@@ -14,8 +14,8 @@
 //!   and `rE0 < 0x05`).
 
 use std::ffi::c_void;
-use std::sync::{Arc, Mutex};
-use std::thread;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{FreeLibrary, HMODULE};
@@ -78,8 +78,9 @@ const PALIT_V2_CTRL_OFF: u8 = 0x00;
 const PALIT_V2_CTRL_DIRECT: u8 = 0x01;
 const PALIT_V2_MODE_STATIC: u8 = 0x00;
 
-/// Rate-limit GPU I2C updates to ~12.5 Hz to prevent driver RM-lock micro-stutter on DWM/games.
-const MIN_I2C_WRITE_INTERVAL: Duration = Duration::from_millis(80);
+/// Match the 30 FPS (33.3 ms) AuraEngine fan cadence on a dedicated non-blocking I2C thread
+/// so GPU color transitions stay visually locked to the case fans without stalling USB HID frames.
+const MIN_I2C_WRITE_INTERVAL: Duration = Duration::from_millis(33);
 
 /// Exact x64 `NV_I2C_INFO_V3` structure passed to `NvAPI_I2CReadEx` / `NvAPI_I2CWriteEx`.
 ///
@@ -520,135 +521,54 @@ impl NvApiLibrary {
     }
 }
 
-/// Physical NVIDIA GPU RGB controller driven over NVAPI I2C (Port 1 @ 100 kHz).
-pub struct NvApiGpuController {
+/// Shared 1-slot latest-wins mailbox between `AuraEngine` and the dedicated GPU I2C thread.
+struct GpuI2cSlot {
+    desired_rgb: Option<[u8; 3]>,
+    force_off: bool,
+    connected: bool,
+    last_error: Option<String>,
+    shutdown: bool,
+}
+
+struct GpuI2cMailbox {
+    state: Mutex<GpuI2cSlot>,
+    wake_cv: Condvar,
+}
+
+/// Internal hardware session owned exclusively by the dedicated `aura-nvapi-i2c` thread.
+struct GpuI2cSession {
     lib: Arc<NvApiLibrary>,
     gpu_handle: usize,
     protocol: GpuRgbProtocol,
-    topology: DeviceTopology,
-    connected: bool,
     initialized: bool,
     is_hw_off: bool,
     last_rgb: Option<[u8; 3]>,
-    pending_rgb: Option<[u8; 3]>,
     last_write_at: Option<Instant>,
 }
 
-impl NvApiGpuController {
-    fn probe_gpu(
-        lib: &Arc<NvApiLibrary>,
-        gpu_idx: usize,
-        gpu_handle: usize,
-    ) -> Option<Self> {
-        let pci = match lib.get_pci_identifiers(gpu_handle) {
-            Ok(p) => p,
-            Err(err) => {
-                log::debug!("NVAPI GPU #{gpu_idx}: {err}");
-                return None;
-            }
-        };
+/// Physical NVIDIA GPU RGB controller driven over NVAPI I2C (Port 1 @ 100 kHz)
+/// on a dedicated non-blocking 30 FPS latest-wins worker thread.
+pub struct NvApiGpuController {
+    topology: DeviceTopology,
+    mailbox: Arc<GpuI2cMailbox>,
+    worker: Option<JoinHandle<()>>,
+    last_submitted_rgb: Option<[u8; 3]>,
+}
 
-        let raw_name = lib.get_full_name(gpu_handle);
-        let protocol = Self::detect_protocol(lib, gpu_idx, gpu_handle, pci)?;
-
-        let vendor = vendor_name_for_pci(pci);
-        let display_name = format_gpu_display_name(&raw_name, vendor);
-        let short_zone_name = format_short_gpu_zone_name(&raw_name);
-        let addr = protocol.i2c_addr();
-
-        let topology = DeviceTopology {
-            controller_id: format!("nvapi-gpu-{gpu_idx}"),
-            display_name,
-            vendor: vendor.to_string(),
-            is_virtual: false,
-            diagnostics: DeviceDiagnostics {
-                vid: pci.vendor_id,
-                pid: pci.device_id,
-                firmware: format!("Subsys {:04X}:{:04X}", pci.sub_vendor_id, pci.sub_device_id),
-                protocol: protocol.label().to_string(),
-                device_path: format!("nvapi://gpu-{gpu_idx}/i2c-p1-0x{addr:02X}"),
-                channel_summary: "1 RGB Zone (Direct I2C Live RAM)".to_string(),
-            },
-            zones: vec![ZoneDescriptor {
-                id: format!("gpu-{gpu_idx}-rgb"),
-                hw_channel: 0,
-                default_name: short_zone_name,
-                kind: ZoneKind::Gpu,
-                capability: ZoneCapability::FixedMultiLed {
-                    led_count: 1,
-                    rgb_12v_headers: 0,
-                },
-            }],
-        };
-
-        log::info!(
-            "NVAPI GPU RGB detected: {} ({:04X}:{:04X}, subsys {:04X}:{:04X}) via {}",
-            topology.display_name,
-            pci.vendor_id,
-            pci.device_id,
-            pci.sub_vendor_id,
-            pci.sub_device_id,
-            protocol.label()
-        );
-
-        Some(Self {
-            lib: Arc::clone(lib),
-            gpu_handle,
-            protocol,
-            topology,
-            connected: true,
-            initialized: false,
-            is_hw_off: false,
-            last_rgb: None,
-            pending_rgb: None,
-            last_write_at: None,
-        })
-    }
-
-    /// Strict read-only protocol fingerprint gate — performs zero writes during detection.
-    fn detect_protocol(
-        lib: &NvApiLibrary,
-        gpu_idx: usize,
-        gpu_handle: usize,
-        pci: PciIdentifiers,
-    ) -> Option<GpuRgbProtocol> {
-        // Protocol 1: Gainward / GALAX v2 (0x51 @ 100 kHz, Port 1)
-        if is_eligible_0x51_pci(pci) {
-            if let (Ok(r00), Ok(r05), Ok(r06), Ok(r07), Ok(r2d), Ok(r2f)) = (
-                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x00),
-                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x05),
-                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x06),
-                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x07),
-                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x2D),
-                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x2F),
-            ) {
-                if is_valid_0x51_fingerprint(r00, [r05, r06, r07], r2d, r2f) {
-                    return Some(GpuRgbProtocol::GainwardGalaxV2);
-                }
-                log::debug!(
-                    "NVAPI GPU #{gpu_idx} 0x51 fingerprint rejected: r00=0x{r00:02X} r05..07=[{r05:02X},{r06:02X},{r07:02X}] r2D=0x{r2d:02X} r2F=0x{r2f:02X}"
-                );
-            }
+impl Drop for NvApiGpuController {
+    fn drop(&mut self) {
+        {
+            let mut st = self.mailbox.state.lock().unwrap();
+            st.shutdown = true;
         }
-
-        // Protocol 2: Palit / Global Gainward v2 (0x49 @ 100 kHz, Port 1)
-        if is_eligible_0x49_pci(pci) {
-            if let (Ok(r00), Ok(re0)) = (
-                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_PALIT_V2, 0x00),
-                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_PALIT_V2, PALIT_V2_REG_MODE),
-            ) {
-                if is_valid_0x49_fingerprint(r00, re0) {
-                    return Some(GpuRgbProtocol::PalitV2);
-                }
-                log::debug!(
-                    "NVAPI GPU #{gpu_idx} 0x49 fingerprint rejected: r00=0x{r00:02X} rE0=0x{re0:02X}"
-                );
-            }
+        self.mailbox.wake_cv.notify_all();
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
         }
-
-        None
     }
+}
 
+impl GpuI2cSession {
     fn init_direct_mode(&mut self) -> Result<(), String> {
         match self.protocol {
             GpuRgbProtocol::GainwardGalaxV2 => {
@@ -728,7 +648,6 @@ impl NvApiGpuController {
         self.initialized = true;
         self.is_hw_off = true;
         self.last_rgb = Some([0, 0, 0]);
-        self.pending_rgb = None;
         self.last_write_at = Some(Instant::now());
         Ok(())
     }
@@ -765,9 +684,209 @@ impl NvApiGpuController {
             }
         }
         self.last_rgb = Some(rgb);
-        self.pending_rgb = None;
         self.last_write_at = Some(Instant::now());
         Ok(())
+    }
+
+    fn run_worker(mut self, mailbox: Arc<GpuI2cMailbox>) {
+        loop {
+            let (target_rgb, force_off) = {
+                let mut st = mailbox.state.lock().unwrap();
+                while !st.shutdown && st.desired_rgb.is_none() && !st.force_off {
+                    st = mailbox.wake_cv.wait(st).unwrap();
+                }
+                if st.shutdown {
+                    break;
+                }
+
+                // Pace consecutive live RGB writes to MIN_I2C_WRITE_INTERVAL (33ms / 30 FPS)
+                // while always letting hardware Off pass immediately and letting newer frames
+                // replace stale ones inside the wait window.
+                if !st.force_off && st.desired_rgb != Some([0, 0, 0]) {
+                    if let Some(last) = self.last_write_at {
+                        let elapsed = last.elapsed();
+                        if elapsed < MIN_I2C_WRITE_INTERVAL {
+                            let rem = MIN_I2C_WRITE_INTERVAL - elapsed;
+                            let (guard, _) = mailbox.wake_cv.wait_timeout(st, rem).unwrap();
+                            st = guard;
+                            if st.shutdown {
+                                break;
+                            }
+                            if !st.force_off
+                                && st.desired_rgb != Some([0, 0, 0])
+                                && last.elapsed() < MIN_I2C_WRITE_INTERVAL
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                }
+
+                let off = st.force_off;
+                st.force_off = false;
+                let rgb = st.desired_rgb.take();
+                (rgb, off)
+            };
+
+            let write_res = if force_off || target_rgb == Some([0, 0, 0]) {
+                if !force_off && self.initialized && self.is_hw_off {
+                    Ok(())
+                } else {
+                    self.write_hw_off()
+                }
+            } else if let Some(rgb) = target_rgb {
+                if self.initialized && !self.is_hw_off && self.last_rgb == Some(rgb) {
+                    Ok(())
+                } else {
+                    self.write_live_rgb(rgb)
+                }
+            } else {
+                Ok(())
+            };
+
+            if let Err(err) = write_res {
+                let mut st = mailbox.state.lock().unwrap();
+                st.connected = false;
+                st.last_error = Some(err);
+                break;
+            }
+        }
+    }
+}
+
+impl NvApiGpuController {
+    fn probe_gpu(
+        lib: &Arc<NvApiLibrary>,
+        gpu_idx: usize,
+        gpu_handle: usize,
+    ) -> Option<Self> {
+        let pci = match lib.get_pci_identifiers(gpu_handle) {
+            Ok(p) => p,
+            Err(err) => {
+                log::debug!("NVAPI GPU #{gpu_idx}: {err}");
+                return None;
+            }
+        };
+
+        let raw_name = lib.get_full_name(gpu_handle);
+        let protocol = Self::detect_protocol(lib, gpu_idx, gpu_handle, pci)?;
+
+        let vendor = vendor_name_for_pci(pci);
+        let display_name = format_gpu_display_name(&raw_name, vendor);
+        let short_zone_name = format_short_gpu_zone_name(&raw_name);
+        let addr = protocol.i2c_addr();
+
+        let topology = DeviceTopology {
+            controller_id: format!("nvapi-gpu-{gpu_idx}"),
+            display_name,
+            vendor: vendor.to_string(),
+            is_virtual: false,
+            diagnostics: DeviceDiagnostics {
+                vid: pci.vendor_id,
+                pid: pci.device_id,
+                firmware: format!("Subsys {:04X}:{:04X}", pci.sub_vendor_id, pci.sub_device_id),
+                protocol: protocol.label().to_string(),
+                device_path: format!("nvapi://gpu-{gpu_idx}/i2c-p1-0x{addr:02X}"),
+                channel_summary: "1 RGB Zone (Direct I2C 30 Hz Sync)".to_string(),
+            },
+            zones: vec![ZoneDescriptor {
+                id: format!("gpu-{gpu_idx}-rgb"),
+                hw_channel: 0,
+                default_name: short_zone_name,
+                kind: ZoneKind::Gpu,
+                capability: ZoneCapability::FixedMultiLed {
+                    led_count: 1,
+                    rgb_12v_headers: 0,
+                },
+            }],
+        };
+
+        log::info!(
+            "NVAPI GPU RGB detected: {} ({:04X}:{:04X}, subsys {:04X}:{:04X}) via {}",
+            topology.display_name,
+            pci.vendor_id,
+            pci.device_id,
+            pci.sub_vendor_id,
+            pci.sub_device_id,
+            protocol.label()
+        );
+
+        let mailbox = Arc::new(GpuI2cMailbox {
+            state: Mutex::new(GpuI2cSlot {
+                desired_rgb: None,
+                force_off: false,
+                connected: true,
+                last_error: None,
+                shutdown: false,
+            }),
+            wake_cv: Condvar::new(),
+        });
+
+        let session = GpuI2cSession {
+            lib: Arc::clone(lib),
+            gpu_handle,
+            protocol,
+            initialized: false,
+            is_hw_off: false,
+            last_rgb: None,
+            last_write_at: None,
+        };
+        let worker_mailbox = Arc::clone(&mailbox);
+        let worker = thread::Builder::new()
+            .name(format!("aura-nvapi-i2c-{gpu_idx}"))
+            .spawn(move || session.run_worker(worker_mailbox))
+            .ok()?;
+
+        Some(Self {
+            topology,
+            mailbox,
+            worker: Some(worker),
+            last_submitted_rgb: None,
+        })
+    }
+
+    /// Strict read-only protocol fingerprint gate — performs zero writes during detection.
+    fn detect_protocol(
+        lib: &NvApiLibrary,
+        gpu_idx: usize,
+        gpu_handle: usize,
+        pci: PciIdentifiers,
+    ) -> Option<GpuRgbProtocol> {
+        // Protocol 1: Gainward / GALAX v2 (0x51 @ 100 kHz, Port 1)
+        if is_eligible_0x51_pci(pci) {
+            if let (Ok(r00), Ok(r05), Ok(r06), Ok(r07), Ok(r2d), Ok(r2f)) = (
+                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x00),
+                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x05),
+                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x06),
+                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x07),
+                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x2D),
+                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, 0x2F),
+            ) {
+                if is_valid_0x51_fingerprint(r00, [r05, r06, r07], r2d, r2f) {
+                    return Some(GpuRgbProtocol::GainwardGalaxV2);
+                }
+                log::debug!(
+                    "NVAPI GPU #{gpu_idx} 0x51 fingerprint rejected: r00=0x{r00:02X} r05..07=[{r05:02X},{r06:02X},{r07:02X}] r2D=0x{r2d:02X} r2F=0x{r2f:02X}"
+                );
+            }
+        }
+
+        // Protocol 2: Palit / Global Gainward v2 (0x49 @ 100 kHz, Port 1)
+        if is_eligible_0x49_pci(pci) {
+            if let (Ok(r00), Ok(re0)) = (
+                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_PALIT_V2, 0x00),
+                lib.i2c_read_reg_u8(gpu_handle, I2C_ADDR_PALIT_V2, PALIT_V2_REG_MODE),
+            ) {
+                if is_valid_0x49_fingerprint(r00, re0) {
+                    return Some(GpuRgbProtocol::PalitV2);
+                }
+                log::debug!(
+                    "NVAPI GPU #{gpu_idx} 0x49 fingerprint rejected: r00=0x{r00:02X} rE0=0x{re0:02X}"
+                );
+            }
+        }
+
+        None
     }
 }
 
@@ -777,16 +896,7 @@ impl RgbController for NvApiGpuController {
     }
 
     fn is_connected(&self) -> bool {
-        self.connected
-    }
-
-    fn pending_retry_after(&self) -> Option<Duration> {
-        self.pending_rgb?;
-        let elapsed = self
-            .last_write_at
-            .map(|t| t.elapsed())
-            .unwrap_or(MIN_I2C_WRITE_INTERVAL);
-        Some(MIN_I2C_WRITE_INTERVAL.saturating_sub(elapsed))
+        self.mailbox.state.lock().unwrap().connected
     }
 
     fn set_zone_frame(&mut self, zone_idx: usize, leds: &[[u8; 3]]) -> Result<(), String> {
@@ -795,53 +905,38 @@ impl RgbController for NvApiGpuController {
         }
         let rgb = collapse_rgb(leds);
 
-        // Clean hardware Off path: never dropped by rate-limiter so Power Off is immediate.
-        if rgb == [0, 0, 0] {
-            if self.initialized && self.is_hw_off {
-                self.pending_rgb = None;
-                return Ok(());
-            }
-            let res = self.write_hw_off();
-            if res.is_err() {
-                self.connected = false;
-            }
-            return res;
+        let mut st = self.mailbox.state.lock().unwrap();
+        if !st.connected {
+            return Err(st
+                .last_error
+                .clone()
+                .unwrap_or_else(|| "NVAPI GPU I2C disconnected".to_string()));
         }
 
-        // Deduplicate identical (or imperceptible <=2 sum-delta) live RGB colors to minimize I2C bus traffic.
-        if self.initialized && !self.is_hw_off {
-            if let Some(prev) = self.last_rgb {
-                let delta = (rgb[0] as i16 - prev[0] as i16).abs()
-                    + (rgb[1] as i16 - prev[1] as i16).abs()
-                    + (rgb[2] as i16 - prev[2] as i16).abs();
-                if delta <= 2 {
-                    self.pending_rgb = None;
-                    return Ok(());
-                }
-            }
+        if self.last_submitted_rgb == Some(rgb) {
+            return Ok(());
         }
-
-        // Rate-limit live I2C updates to <= 20 Hz without blocking the 30 FPS fan loop.
-        if let Some(last) = self.last_write_at {
-            if last.elapsed() < MIN_I2C_WRITE_INTERVAL {
-                self.pending_rgb = Some(rgb);
-                return Ok(());
-            }
-        }
-
-        let res = self.write_live_rgb(rgb);
-        if res.is_err() {
-            self.connected = false;
-        }
-        res
+        self.last_submitted_rgb = Some(rgb);
+        st.desired_rgb = Some(rgb);
+        drop(st);
+        self.mailbox.wake_cv.notify_one();
+        Ok(())
     }
 
     fn set_all_off(&mut self) -> Result<(), String> {
-        let res = self.write_hw_off();
-        if res.is_err() {
-            self.connected = false;
+        let mut st = self.mailbox.state.lock().unwrap();
+        if !st.connected {
+            return Err(st
+                .last_error
+                .clone()
+                .unwrap_or_else(|| "NVAPI GPU I2C disconnected".to_string()));
         }
-        res
+        self.last_submitted_rgb = Some([0, 0, 0]);
+        st.desired_rgb = Some([0, 0, 0]);
+        st.force_off = true;
+        drop(st);
+        self.mailbox.wake_cv.notify_one();
+        Ok(())
     }
 }
 

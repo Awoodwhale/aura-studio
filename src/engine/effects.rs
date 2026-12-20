@@ -183,23 +183,39 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
             // with gentle aurora curtain-shimmer luma modulation (0.72..1.0).
             let ts = phase * dir * 1.4;
             let zp = zone_phase * TAU;
-            for (i, px) in out.iter_mut().enumerate() {
-                let x = (i as f32 / n as f32) * TAU * scale + zp;
-                let h = (x + ts).sin()
-                    + 0.5 * (1.9 * x - 1.3 * ts).sin()
-                    + 0.25 * (3.1 * x + 2.1 * ts).sin();
-                let u_raw = ((h / 1.75) * 0.5 + 0.5).clamp(0.0, 1.0);
-                let u = smoothstep(0.05, 0.95, u_raw);
-                let u = u_raw + (u - u_raw) * smoothness;
-                let shimmer = 0.72 + 0.28 * (0.5 + 0.5 * (0.85 * x + 1.7 * ts).sin());
+            if n == 1 {
+                // Single-LED GPU lightbar: lock cleanly to the exact fundamental aurora tempo
+                // (`ts = phase * 1.4`) without high-frequency 2.1x harmonic beating.
+                let x = 0.5 * TAU * scale + zp;
+                let h = 0.82 * (x + ts).sin() + 0.18 * (0.5 * x - 0.5 * ts).sin();
+                let u_raw = (h * 0.5 + 0.5).clamp(0.0, 1.0);
+                let u = u_raw + (smoothstep(0.06, 0.94, u_raw) - u_raw) * smoothness;
+                let shimmer = 0.84 + 0.16 * (0.5 + 0.5 * (x + 0.7 * ts).sin());
                 let c = sample_palette3(cfg.primary, cfg.secondary, cfg.tertiary, u, smoothness);
-                *px = c.scale(bright * shimmer).to_array();
+                out[0] = c.scale(bright * shimmer).to_array();
+            } else {
+                for (i, px) in out.iter_mut().enumerate() {
+                    let x = (i as f32 / n as f32) * TAU * scale + zp;
+                    let h = (x + ts).sin()
+                        + 0.5 * (1.9 * x - 1.3 * ts).sin()
+                        + 0.25 * (3.1 * x + 2.1 * ts).sin();
+                    let u_raw = ((h / 1.75) * 0.5 + 0.5).clamp(0.0, 1.0);
+                    let u = smoothstep(0.05, 0.95, u_raw);
+                    let u = u_raw + (u - u_raw) * smoothness;
+                    let shimmer = 0.72 + 0.28 * (0.5 + 0.5 * (0.85 * x + 1.7 * ts).sin());
+                    let c = sample_palette3(cfg.primary, cfg.secondary, cfg.tertiary, u, smoothness);
+                    *px = c.scale(bright * shimmer).to_array();
+                }
             }
         }
 
         EffectMode::GradientFlow => {
             for (i, px) in out.iter_mut().enumerate() {
-                let frac = (i as f32 / n as f32) * scale;
+                let frac = if n == 1 {
+                    0.5 * scale
+                } else {
+                    (i as f32 / n as f32) * scale
+                };
                 let u = (frac - t * 0.35).rem_euclid(1.0);
                 let c = sample_palette3_cyclic(
                     cfg.primary,
@@ -216,16 +232,28 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
             // 3-wave spatial-temporal interference for liquid iridescent flow.
             let ts = phase * dir * 1.6;
             let zp = zone_phase * TAU;
-            for (i, px) in out.iter_mut().enumerate() {
-                let x = (i as f32 / n as f32) * TAU * scale;
-                let v = (x + ts).sin()
-                    + (1.6 * x - 0.85 * ts).sin()
-                    + (0.55 * x + 1.45 * ts + zp).sin();
-                let u_lin = ((v / 3.0) * 0.5 + 0.5).clamp(0.0, 1.0);
+            if n == 1 {
+                // Single-LED GPU lightbar: lock to exact fundamental plasma cadence (`ts`)
+                // with gentle secondary tide so transitions stay silky and speed-matched to fans.
+                let x = 0.5 * TAU * scale;
+                let v = 0.78 * (x + ts + zp).sin() + 0.22 * (0.5 * ts - zp).sin();
+                let u_lin = (v * 0.5 + 0.5).clamp(0.0, 1.0);
                 let u_cos = 0.5 - 0.5 * (u_lin * PI).cos();
                 let u = u_lin + (u_cos - u_lin) * smoothness;
                 let c = sample_palette3(cfg.primary, cfg.secondary, cfg.tertiary, u, smoothness);
-                *px = c.scale(bright).to_array();
+                out[0] = c.scale(bright).to_array();
+            } else {
+                for (i, px) in out.iter_mut().enumerate() {
+                    let x = (i as f32 / n as f32) * TAU * scale;
+                    let v = (x + ts).sin()
+                        + (1.6 * x - 0.85 * ts).sin()
+                        + (0.55 * x + 1.45 * ts + zp).sin();
+                    let u_lin = ((v / 3.0) * 0.5 + 0.5).clamp(0.0, 1.0);
+                    let u_cos = 0.5 - 0.5 * (u_lin * PI).cos();
+                    let u = u_lin + (u_cos - u_lin) * smoothness;
+                    let c = sample_palette3(cfg.primary, cfg.secondary, cfg.tertiary, u, smoothness);
+                    *px = c.scale(bright).to_array();
+                }
             }
         }
 
@@ -233,25 +261,44 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
             let floor = cfg.tertiary.scale(bright * 0.18);
             let zone_salt = (ctx.zone_index as f32) * 13.37;
             let exponent = 2.0 + (1.0 - smoothness) * 2.5;
-            for (i, px) in out.iter_mut().enumerate() {
-                let idx_f = i as f32 + zone_salt;
-                let seed = (idx_f * 1.618_034 + 0.37).fract() * TAU;
-                let freq = (0.65 + ((i * 7 + ctx.zone_index * 5 + 3) % 11) as f32 * 0.11) * scale.sqrt();
-                let s = (phase * freq * dir + seed).sin();
-                let glint = if s > 0.30 {
-                    ((s - 0.30) / 0.70).clamp(0.0, 1.0).powf(exponent)
-                } else {
-                    0.0
-                };
+            if n == 1 {
+                // Single-LED GPU lightbar: dual gentle starlight glints over a twilight floor
+                // so the GPU shimmers continuously in tempo with multi-LED twinkling fans.
+                let zp = zone_phase * TAU;
+                let s1 = 0.5 + 0.5 * (phase * 0.85 * scale.sqrt() * dir + zp).sin();
+                let s2 = 0.5 + 0.5 * (phase * 1.32 * scale.sqrt() * dir + 2.1 + zp).sin();
+                let glint = (s1.powf(1.6 + (1.0 - smoothness) * 1.4) * 0.65
+                    + s2.powf(2.0 + (1.0 - smoothness) * 1.4) * 0.55)
+                    .clamp(0.0, 1.0);
+                let base_floor = cfg.tertiary.scale(bright * 0.28);
                 let star_color = lerp_rgb(cfg.secondary, cfg.primary, glint);
-                let c = lerp_rgb(floor, star_color.scale(bright), glint);
-                *px = c.to_array();
+                out[0] = lerp_rgb(base_floor, star_color.scale(bright), glint).to_array();
+            } else {
+                for (i, px) in out.iter_mut().enumerate() {
+                    let idx_f = i as f32 + zone_salt;
+                    let seed = (idx_f * 1.618_034 + 0.37).fract() * TAU;
+                    let freq = (0.65 + ((i * 7 + ctx.zone_index * 5 + 3) % 11) as f32 * 0.11)
+                        * scale.sqrt();
+                    let s = (phase * freq * dir + seed).sin();
+                    let glint = if s > 0.30 {
+                        ((s - 0.30) / 0.70).clamp(0.0, 1.0).powf(exponent)
+                    } else {
+                        0.0
+                    };
+                    let star_color = lerp_rgb(cfg.secondary, cfg.primary, glint);
+                    let c = lerp_rgb(floor, star_color.scale(bright), glint);
+                    *px = c.to_array();
+                }
             }
         }
 
         EffectMode::RainbowWave => {
             for (i, px) in out.iter_mut().enumerate() {
-                let frac = (i as f32 / n as f32) * scale;
+                let frac = if n == 1 {
+                    0.5 * scale
+                } else {
+                    (i as f32 / n as f32) * scale
+                };
                 let hue = (frac - t * 0.45).rem_euclid(1.0);
                 *px = hsv_to_rgb(hue, 1.0, bright);
             }
@@ -260,14 +307,16 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
         EffectMode::NeonPulse => {
             // Dual counter-traveling Gaussian-eased energy beams colliding additively
             // over a subtle tertiary ambient floor (0.14).
-            let sigma = 0.055 + smoothness * 0.145;
-            let inv_sigma = 1.0 / sigma;
             let pos_a = (phase * 0.65 * dir + zone_phase).rem_euclid(1.0);
             let pos_b = (-phase * 0.58 * dir + 0.5 - zone_phase * 0.5).rem_euclid(1.0);
-            let ambient = cfg.tertiary.scale(bright * 0.14);
 
-            for (i, px) in out.iter_mut().enumerate() {
-                let u = ((i as f32 / n as f32) * scale).rem_euclid(1.0);
+            if n == 1 {
+                // Single-LED GPU lightbar: widen the optical diffuser envelope so the GPU
+                // smoothly swells cyan <-> magenta in exact tempo (`0.65` / `-0.58`) with the
+                // fans instead of sitting dark between narrow stroboscopic spikes.
+                let sigma_1d = 0.22 + smoothness * 0.16;
+                let inv_sigma = 1.0 / sigma_1d;
+                let u = 0.5;
                 let da_raw = (u - pos_a).abs();
                 let da = da_raw.min(1.0 - da_raw);
                 let db_raw = (u - pos_b).abs();
@@ -275,107 +324,176 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
 
                 let ea = (-(da * inv_sigma) * (da * inv_sigma)).exp();
                 let eb = (-(db * inv_sigma) * (db * inv_sigma)).exp();
-
+                let ambient = cfg.tertiary.scale(bright * 0.28);
                 let ca = cfg.primary.scale(bright * ea);
                 let cb = cfg.secondary.scale(bright * eb);
-                *px = [
+                out[0] = [
                     ambient.r.saturating_add(ca.r).saturating_add(cb.r),
                     ambient.g.saturating_add(ca.g).saturating_add(cb.g),
                     ambient.b.saturating_add(ca.b).saturating_add(cb.b),
                 ];
+            } else {
+                let sigma = 0.055 + smoothness * 0.145;
+                let inv_sigma = 1.0 / sigma;
+                let ambient = cfg.tertiary.scale(bright * 0.14);
+
+                for (i, px) in out.iter_mut().enumerate() {
+                    let u = ((i as f32 / n as f32) * scale).rem_euclid(1.0);
+                    let da_raw = (u - pos_a).abs();
+                    let da = da_raw.min(1.0 - da_raw);
+                    let db_raw = (u - pos_b).abs();
+                    let db = db_raw.min(1.0 - db_raw);
+
+                    let ea = (-(da * inv_sigma) * (da * inv_sigma)).exp();
+                    let eb = (-(db * inv_sigma) * (db * inv_sigma)).exp();
+
+                    let ca = cfg.primary.scale(bright * ea);
+                    let cb = cfg.secondary.scale(bright * eb);
+                    *px = [
+                        ambient.r.saturating_add(ca.r).saturating_add(cb.r),
+                        ambient.g.saturating_add(ca.g).saturating_add(cb.g),
+                        ambient.b.saturating_add(ca.b).saturating_add(cb.b),
+                    ];
+                }
             }
         }
 
         EffectMode::Comet => {
-            let head = (t * 0.72).rem_euclid(1.0) * n as f32;
-            let tail_frac = (0.30 + smoothness * 0.35) / scale.sqrt().max(0.5);
-            let tail_len = if n == 1 {
-                tail_frac.clamp(0.25, 0.92)
-            } else {
-                let min_tail = 3.0_f32.min(n as f32);
-                (n as f32 * tail_frac).clamp(min_tail, n as f32)
-            };
-            let ambient = cfg.tertiary.scale(bright * 0.12);
-
-            for (i, px) in out.iter_mut().enumerate() {
-                let mut dist = head - i as f32;
-                if cfg.reverse {
-                    dist = -dist;
-                }
-                dist = dist.rem_euclid(n as f32);
-                let tail = if dist < tail_len {
-                    let norm = 1.0 - (dist / tail_len);
-                    norm * norm * norm
+            if n == 1 {
+                // Single-LED GPU lightbar: lock to the exact comet orbit frequency (`t * 0.72`)
+                // with a continuous smooth rise + trailing decay (zero discontinuous flash snap).
+                let lap = (t * 0.72).rem_euclid(1.0);
+                let u = if cfg.reverse { 1.0 - lap } else { lap };
+                let rise_end = 0.18;
+                let surge = if u < rise_end {
+                    smoothstep(0.0, rise_end, u)
                 } else {
-                    0.0
+                    let decay = ((1.0 - (u - rise_end) / (1.0 - rise_end)).clamp(0.0, 1.0))
+                        .powf(1.4 + (1.0 - smoothness) * 1.6);
+                    decay
                 };
-                let head_mix = lerp_rgb(cfg.secondary, cfg.primary, tail);
-                let comet = head_mix.scale(bright * tail);
-                *px = [
+                let ambient = cfg.tertiary.scale(bright * 0.22);
+                let head_mix = lerp_rgb(cfg.secondary, cfg.primary, surge);
+                let comet = head_mix.scale(bright * surge);
+                out[0] = [
                     ambient.r.saturating_add(comet.r),
                     ambient.g.saturating_add(comet.g),
                     ambient.b.saturating_add(comet.b),
                 ];
+            } else {
+                let head = (t * 0.72).rem_euclid(1.0) * n as f32;
+                let tail_frac = (0.30 + smoothness * 0.35) / scale.sqrt().max(0.5);
+                let min_tail = 3.0_f32.min(n as f32);
+                let tail_len = (n as f32 * tail_frac).clamp(min_tail, n as f32);
+                let ambient = cfg.tertiary.scale(bright * 0.12);
+
+                for (i, px) in out.iter_mut().enumerate() {
+                    let mut dist = head - i as f32;
+                    if cfg.reverse {
+                        dist = -dist;
+                    }
+                    dist = dist.rem_euclid(n as f32);
+                    let tail = if dist < tail_len {
+                        let norm = 1.0 - (dist / tail_len);
+                        norm * norm * norm
+                    } else {
+                        0.0
+                    };
+                    let head_mix = lerp_rgb(cfg.secondary, cfg.primary, tail);
+                    let comet = head_mix.scale(bright * tail);
+                    *px = [
+                        ambient.r.saturating_add(comet.r),
+                        ambient.g.saturating_add(comet.g),
+                        ambient.b.saturating_add(comet.b),
+                    ];
+                }
             }
         }
 
         EffectMode::CyberFire => {
-            // Lightweight deterministic 1D thermal heat-field (Fire2012-inspired cooling,
-            // spark injection, and neighbor diffusion) mapped through:
-            // Black -> Tertiary (ember) -> Secondary (flame) -> Primary (hot core).
-            let fire_ticks = ctx.time_s * (6.0 + speed_hz as f64 * 16.0);
-            let tick0 = fire_ticks.floor() as u32;
-            let tick1 = tick0.wrapping_add(1);
-            let frac_tick = ease_blend((fire_ticks - fire_ticks.floor()) as f32, smoothness);
-            let zone_seed = (ctx.zone_index as u32).wrapping_mul(7919);
+            if n == 1 {
+                // Single-LED GPU lightbar: smooth rolling hearth ember bed matched to fan flame
+                // cadence without high-frequency un-diffused spark jitter.
+                let zp = zone_phase * TAU;
+                let ember_ticks = ctx.time_s * (3.5 + speed_hz as f64 * 5.5);
+                let tick0 = ember_ticks.floor() as u32;
+                let tick1 = tick0.wrapping_add(1);
+                let frac_tick = ease_blend((ember_ticks - ember_ticks.floor()) as f32, smoothness);
+                let zone_seed = (ctx.zone_index as u32).wrapping_mul(7919);
+                let s0 = hash_f32(zone_seed.wrapping_add(tick0.wrapping_mul(97)));
+                let s1 = hash_f32(zone_seed.wrapping_add(tick1.wrapping_mul(97)));
+                let spark = s0 + (s1 - s0) * frac_tick;
 
-            let mut heat = vec![0.0f32; n];
-            for (i, slot) in heat.iter_mut().enumerate() {
-                let norm = i as f32 / (n.max(2) - 1) as f32;
-                let pos = if cfg.reverse { 1.0 - norm } else { norm };
-                // Natural cooling away from the heat source, modulated by spatial scale
-                let cooling = (pos * 0.85 * scale.sqrt()).clamp(0.0, 0.92);
                 let wave = 0.5
                     + 0.5
-                        * ((pos * TAU * 1.4 * scale - phase * 2.8 + zone_phase * TAU).sin() * 0.65
-                            + (pos * TAU * 3.1 * scale - phase * 4.9).sin() * 0.35);
-
-                let idx_seed = (i as u32).wrapping_mul(31).wrapping_add(zone_seed);
-                let s0 = hash_f32(idx_seed.wrapping_add(tick0.wrapping_mul(97)));
-                let s1 = hash_f32(idx_seed.wrapping_add(tick1.wrapping_mul(97)));
-                let spark_noise = s0 + (s1 - s0) * frac_tick;
-
-                // Strongest embers near the base + leaping flame tongues upward
-                let base_boost = (1.0 - pos).powf(1.6) * 0.45;
-                let h = (base_boost + wave * 0.52 + spark_noise * 0.42 - cooling * 0.58)
-                    .clamp(0.0, 1.0);
-                *slot = h;
-            }
-
-            // 2-pass neighbor diffusion controlled by `smoothness`
-            let diff = 0.14 + smoothness * 0.16;
-            let mut diffused = heat.clone();
-            for _ in 0..2 {
-                for i in 0..n {
-                    let prev = heat[if i == 0 { 0 } else { i - 1 }];
-                    let curr = heat[i];
-                    let next = heat[(i + 1).min(n - 1)];
-                    diffused[i] =
-                        (curr * (1.0 - 2.0 * diff) + (prev + next) * diff).clamp(0.0, 1.0);
-                }
-                heat.copy_from_slice(&diffused);
-            }
-
-            for (i, px) in out.iter_mut().enumerate() {
-                let h = heat[i];
-                let c = if h < 0.25 {
-                    lerp_rgb(Rgb::BLACK, cfg.tertiary, h / 0.25)
-                } else if h < 0.65 {
-                    lerp_rgb(cfg.tertiary, cfg.secondary, (h - 0.25) / 0.40)
+                        * ((-phase * 1.8 * dir + zp).sin() * 0.65
+                            + (-phase * 3.1 * dir + 1.2).sin() * 0.35);
+                let h = (0.28 + wave * 0.46 + spark * 0.24).clamp(0.24, 0.98);
+                let c = if h < 0.60 {
+                    lerp_rgb(cfg.tertiary, cfg.secondary, (h - 0.24) / 0.36)
                 } else {
-                    lerp_rgb(cfg.secondary, cfg.primary, (h - 0.65) / 0.35)
+                    lerp_rgb(cfg.secondary, cfg.primary, (h - 0.60) / 0.38)
                 };
-                *px = c.scale(bright).to_array();
+                out[0] = c.scale(bright).to_array();
+            } else {
+                // Lightweight deterministic 1D thermal heat-field (Fire2012-inspired cooling,
+                // spark injection, and neighbor diffusion) mapped through:
+                // Black -> Tertiary (ember) -> Secondary (flame) -> Primary (hot core).
+                let fire_ticks = ctx.time_s * (6.0 + speed_hz as f64 * 16.0);
+                let tick0 = fire_ticks.floor() as u32;
+                let tick1 = tick0.wrapping_add(1);
+                let frac_tick = ease_blend((fire_ticks - fire_ticks.floor()) as f32, smoothness);
+                let zone_seed = (ctx.zone_index as u32).wrapping_mul(7919);
+
+                let mut heat = vec![0.0f32; n];
+                for (i, slot) in heat.iter_mut().enumerate() {
+                    let norm = i as f32 / (n.max(2) - 1) as f32;
+                    let pos = if cfg.reverse { 1.0 - norm } else { norm };
+                    // Natural cooling away from the heat source, modulated by spatial scale
+                    let cooling = (pos * 0.85 * scale.sqrt()).clamp(0.0, 0.92);
+                    let wave = 0.5
+                        + 0.5
+                            * ((pos * TAU * 1.4 * scale - phase * 2.8 + zone_phase * TAU).sin()
+                                * 0.65
+                                + (pos * TAU * 3.1 * scale - phase * 4.9).sin() * 0.35);
+
+                    let idx_seed = (i as u32).wrapping_mul(31).wrapping_add(zone_seed);
+                    let s0 = hash_f32(idx_seed.wrapping_add(tick0.wrapping_mul(97)));
+                    let s1 = hash_f32(idx_seed.wrapping_add(tick1.wrapping_mul(97)));
+                    let spark_noise = s0 + (s1 - s0) * frac_tick;
+
+                    // Strongest embers near the base + leaping flame tongues upward
+                    let base_boost = (1.0 - pos).powf(1.6) * 0.45;
+                    let h = (base_boost + wave * 0.52 + spark_noise * 0.42 - cooling * 0.58)
+                        .clamp(0.0, 1.0);
+                    *slot = h;
+                }
+
+                // 2-pass neighbor diffusion controlled by `smoothness`
+                let diff = 0.14 + smoothness * 0.16;
+                let mut diffused = heat.clone();
+                for _ in 0..2 {
+                    for i in 0..n {
+                        let prev = heat[if i == 0 { 0 } else { i - 1 }];
+                        let curr = heat[i];
+                        let next = heat[(i + 1).min(n - 1)];
+                        diffused[i] =
+                            (curr * (1.0 - 2.0 * diff) + (prev + next) * diff).clamp(0.0, 1.0);
+                    }
+                    heat.copy_from_slice(&diffused);
+                }
+
+                for (i, px) in out.iter_mut().enumerate() {
+                    let h = heat[i];
+                    let c = if h < 0.25 {
+                        lerp_rgb(Rgb::BLACK, cfg.tertiary, h / 0.25)
+                    } else if h < 0.65 {
+                        lerp_rgb(cfg.tertiary, cfg.secondary, (h - 0.25) / 0.40)
+                    } else {
+                        lerp_rgb(cfg.secondary, cfg.primary, (h - 0.65) / 0.35)
+                    };
+                    *px = c.scale(bright).to_array();
+                }
             }
         }
 
@@ -409,7 +527,11 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
 
             for (i, px) in out.iter_mut().enumerate() {
                 let frac = (i as f32 / n as f32) * TAU * scale;
-                let shimmer = 0.93 + 0.07 * (frac - phase * 1.2 + zone_phase * TAU).sin();
+                let shimmer = if n == 1 {
+                    0.95 + 0.05 * (-phase * 1.2 + zone_phase * TAU).sin()
+                } else {
+                    0.93 + 0.07 * (frac - phase * 1.2 + zone_phase * TAU).sin()
+                };
                 *px = base_color.scale(bright * warn_pulse * shimmer).to_array();
             }
         }
@@ -421,17 +543,11 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
             let idle_shimmer =
                 0.10 + 0.04 * (0.5 + 0.5 * (phase * 0.7 + zone_phase * TAU).sin());
 
-            for (i, px) in out.iter_mut().enumerate() {
-                let center_dist = ((i as f32 + 0.5) / n as f32 - 0.5).abs() * 2.0;
-                let d = if cfg.reverse {
-                    1.0 - center_dist
-                } else {
-                    center_dist
-                };
-                let fill = smoothstep(level + edge, level - edge, d);
-                let energy = (idle_shimmer + (1.0 - idle_shimmer) * fill * (0.25 + 0.75 * level))
-                    .clamp(0.0, 1.0);
-                let palette_u = (d * scale.min(1.5)).clamp(0.0, 1.0);
+            if n == 1 {
+                // Single-LED GPU lightbar: proportional energy response across the 3-stop palette
+                // regardless of `reverse` (reverse flips the palette progression direction).
+                let energy = (idle_shimmer + (1.0 - idle_shimmer) * level.powf(0.85)).clamp(0.0, 1.0);
+                let palette_u = if cfg.reverse { 1.0 - level } else { level };
                 let c = sample_palette3(
                     cfg.primary,
                     cfg.secondary,
@@ -439,7 +555,29 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
                     palette_u,
                     smoothness,
                 );
-                *px = c.scale(bright * energy).to_array();
+                out[0] = c.scale(bright * energy).to_array();
+            } else {
+                for (i, px) in out.iter_mut().enumerate() {
+                    let center_dist = ((i as f32 + 0.5) / n as f32 - 0.5).abs() * 2.0;
+                    let d = if cfg.reverse {
+                        1.0 - center_dist
+                    } else {
+                        center_dist
+                    };
+                    let fill = smoothstep(level + edge, level - edge, d);
+                    let energy = (idle_shimmer
+                        + (1.0 - idle_shimmer) * fill * (0.25 + 0.75 * level))
+                        .clamp(0.0, 1.0);
+                    let palette_u = (d * scale.min(1.5)).clamp(0.0, 1.0);
+                    let c = sample_palette3(
+                        cfg.primary,
+                        cfg.secondary,
+                        cfg.tertiary,
+                        palette_u,
+                        smoothness,
+                    );
+                    *px = c.scale(bright * energy).to_array();
+                }
             }
         }
     }
@@ -682,6 +820,93 @@ mod tests {
     }
 
     #[test]
+    fn single_led_gpu_effects_are_continuous_and_match_fan_cadence() {
+        let base_cfg = EffectConfig {
+            mode: EffectMode::Comet,
+            primary: Rgb::new(0, 240, 255),
+            secondary: Rgb::new(255, 42, 133),
+            tertiary: Rgb::new(27, 11, 46),
+            brightness: 92,
+            speed: 55,
+            scale: 110,
+            zone_phase: 0,
+            smoothness: 55,
+            ..EffectConfig::default()
+        };
+
+        // 1. Comet on 1-LED GPU must never hard-snap > 75 RGB units across a 33ms step
+        let mut prev = render_effect(
+            &base_cfg,
+            1,
+            &RenderContext {
+                time_s: 0.0,
+                ..Default::default()
+            },
+        )[0];
+        let mut max_step = 0i16;
+        for frame_i in 1..=90 {
+            let cur = render_effect(
+                &base_cfg,
+                1,
+                &RenderContext {
+                    time_s: frame_i as f64 / 30.0,
+                    ..Default::default()
+                },
+            )[0];
+            for ch in 0..3 {
+                max_step = max_step.max((cur[ch] as i16 - prev[ch] as i16).abs());
+            }
+            prev = cur;
+        }
+        assert!(
+            max_step < 85,
+            "1-LED Comet had an abrupt flash discontinuity: max_step={max_step}"
+        );
+
+        // 2. NeonPulse on 1-LED GPU must stay visibly lit across the whole cycle (never blacked out)
+        let neon_cfg = EffectConfig {
+            mode: EffectMode::NeonPulse,
+            ..base_cfg.clone()
+        };
+        let mut min_sum = u32::MAX;
+        for frame_i in 0..60 {
+            let px = render_effect(
+                &neon_cfg,
+                1,
+                &RenderContext {
+                    time_s: frame_i as f64 / 30.0,
+                    ..Default::default()
+                },
+            )[0];
+            min_sum = min_sum.min(px[0] as u32 + px[1] as u32 + px[2] as u32);
+        }
+        assert!(
+            min_sum >= 20,
+            "1-LED NeonPulse dropped too dark during cycle: min_sum={min_sum}"
+        );
+
+        // 3. AudioReactive on 1-LED GPU must still light up brightly even when `reverse = true`
+        let audio_rev = EffectConfig {
+            mode: EffectMode::AudioReactive,
+            reverse: true,
+            ..base_cfg
+        };
+        let rev_loud = render_effect(
+            &audio_rev,
+            1,
+            &RenderContext {
+                time_s: 1.0,
+                audio_peak: 0.9,
+                ..Default::default()
+            },
+        )[0];
+        assert!(
+            (rev_loud[0] as u32 + rev_loud[1] as u32 + rev_loud[2] as u32) > 180,
+            "1-LED reversed AudioReactive unexpectedly stayed dark: {rev_loud:?}"
+        );
+    }
+
+    #[test]
     fn v1_config_migrates_losslessly_to_v2() {
         let v1_json = r#"{
             "master_power": true,
@@ -799,9 +1024,9 @@ mod tests {
         assert!(!cfg.demo_mode);
         assert_eq!(cfg.global_effect.tertiary, Rgb::new(0x1E, 0x1B, 0x4B));
         assert_eq!(cfg.global_effect.scale, 100);
-        // 20 curated v2 built-ins + 1 preserved custom preset
-        assert_eq!(builtin_presets().len(), 20);
-        assert_eq!(cfg.presets.len(), 21);
+        // 50 curated v2 built-ins + 1 preserved custom preset
+        assert_eq!(builtin_presets().len(), 50);
+        assert_eq!(cfg.presets.len(), 51);
         assert_eq!(cfg.active_preset_id.as_deref(), Some("custom-999"));
         let custom = cfg.presets.iter().find(|p| p.id == "custom-999").unwrap();
         assert_eq!(custom.zone_effects.len(), 3);

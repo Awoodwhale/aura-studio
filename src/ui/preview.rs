@@ -1722,8 +1722,8 @@ fn draw_gpu_zone(
             .fill()
             .stroke();
 
-        // Single batched 5-spoke rotating impeller stroke
-        let a0 = blade_angle * 1.15 + (i as f32) * 0.55;
+        // Single batched 5-spoke rotating impeller stroke (matched to case-fan rotation speed)
+        let a0 = blade_angle + (i as f32) * 0.55;
         let mut sp = p
             .stroke_color(spoke_col)
             .line_width(spoke_lw)
