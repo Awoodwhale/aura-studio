@@ -4,12 +4,16 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use nsh_base::{button, title_bar};
 use nsh_core::canvas::CanvasGradient;
+use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
+use crate::engine::config::{AppConfig, EffectMode};
 use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, AppPage};
 use crate::ui::icons::{
-    self, ICON_EYE, ICON_EYE_OFF, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_POWER,
+    ICON_ACTIVITY, ICON_ARROW_RIGHT, ICON_CIRCLE_DOT, ICON_FLAME, ICON_PALETTE, ICON_POWER,
+    ICON_PRESETS, ICON_STAR, ICON_STUDIO, ICON_SUN, ICON_THERMOMETER, ICON_VOLUME, ICON_WAVES,
+    ICON_ZAP,
 };
 use crate::ui::sidebar::{SIDEBAR_COLLAPSED_W, SIDEBAR_EXPANDED_W};
 use crate::ui::theme;
@@ -24,7 +28,7 @@ pub fn unified_titlebar() -> impl IntoElement {
         .border_color(theme::border_subtle())
         .justify_between()
         .child(brand_section())
-        .child(page_and_preset_section())
+        .child(page_title_section())
         .child(right_actions_section())
 }
 
@@ -42,58 +46,40 @@ fn brand_section() -> impl IntoElement {
         })
         .h_full()
         .flex_shrink(0.0)
-        .px(move || px(if collapsed() { 0.0 } else { 14.0 }))
+        .overflow_hidden()
+        .pl(px(9.0))
         .flex_row()
         .items_center()
-        .justify_between()
         .border_r_1()
         .border_color(theme::border_subtle())
-        .child(when(collapsed, || {
+        .child(
+            // Fixed 46px emblem slot matches sidebar nav icon column (centered at x = 32px)
             view()
-                .w_full()
+                .w(px(46.0))
                 .h_full()
+                .flex_shrink(0.0)
                 .items_center()
                 .justify_center()
-                .child(brand_logo_mark())
-        })
-        .otherwise(|| {
+                .child(brand_logo_mark()),
+        )
+        .child(
             view()
-                .w_full()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_2()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .pr_3()
+                .opacity(move || if collapsed() { 0.0_f32 } else { 1.0_f32 })
+                .transition_opacity()
+                .duration(180.0)
+                .ease_out()
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2p5()
-                        .child(brand_logo_mark())
-                        .child(
-                            text(move || tr(store::lang(), TextKey::BrandName))
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::text_primary()),
-                        ),
-                )
-                .child(
-                    view().window_drag(false).child(
-                        button()
-                            .on_press(|| store::toggle_sidebar_collapsed())
-                            .cursor_pointer()
-                            .size(px(24.0))
-                            .rounded(px(6.0))
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(theme::bg_hover()))
-                            .child(icons::svg_icon_adaptive(
-                                ICON_PANEL_LEFT_CLOSE,
-                                14.0,
-                                theme::text_muted(),
-                            )),
-                    ),
-                )
-        }))
+                    text(move || tr(store::lang(), TextKey::BrandName))
+                        .truncate()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text_primary()),
+                ),
+        )
 }
 
 /// Crisp 22x22 Direct2D vector Aura Studio brand emblem (luminous conic ring + aurora prism core).
@@ -157,32 +143,14 @@ fn brand_logo_mark() -> impl IntoElement {
     .flex_shrink(0.0)
 }
 
-/// Center-left active page heading and live preset/effect indicator pill.
-fn page_and_preset_section() -> impl IntoElement {
+/// Center-left active page heading.
+fn page_title_section() -> impl IntoElement {
     view()
         .flex_1()
         .min_w(px(0.0))
-        .pl_3()
+        .pl_3p5()
         .flex_row()
         .items_center()
-        .gap_2p5()
-        .child(when(store::sidebar_collapsed, || {
-            view().window_drag(false).child(
-                button()
-                    .on_press(|| store::toggle_sidebar_collapsed())
-                    .cursor_pointer()
-                    .size(px(26.0))
-                    .rounded(px(6.0))
-                    .items_center()
-                    .justify_center()
-                    .hover(|s| s.bg(theme::bg_hover()))
-                    .child(icons::svg_icon_adaptive(
-                        ICON_PANEL_LEFT_OPEN,
-                        15.0,
-                        theme::text_secondary(),
-                    )),
-            )
-        }))
         .child(
             text(move || {
                 let lang = store::lang();
@@ -194,58 +162,42 @@ fn page_and_preset_section() -> impl IntoElement {
                 };
                 tr(lang, key)
             })
-            .text_xs()
+            .truncate()
+            .text_sm()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme::text_primary()),
         )
-        .child(view().w(px(1.0)).h(px(14.0)).bg(theme::border_default()))
-        .child(
-            view().window_drag(false).child(
-                button()
-                    .cursor_pointer()
-                    .on_press(|| store::set_page(AppPage::Presets))
-                    .px_2p5()
-                    .py_1()
-                    .rounded_full()
-                    .bg(theme::bg_surface())
-                    .border_1()
-                    .border_color(theme::border_subtle())
-                    .hover(|s| {
-                        s.bg(theme::bg_hover())
-                            .border_color(theme::border_default())
-                    })
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(view().size(px(7.0)).rounded_full().bg(move || {
-                        let cfg = store::effective_studio_config();
-                        if !cfg.master_power {
-                            return theme::text_muted();
-                        }
-                        let c = store::current_effect().primary;
-                        theme::solid(theme::rgb_u8(c.r, c.g, c.b))
-                    }))
-                    .child(
-                        text(move || {
-                            let lang = store::lang();
-                            let cfg = store::effective_studio_config();
-                            if !cfg.master_power {
-                                return tr(lang, TextKey::PreviewLightsOff).to_string();
-                            }
-                            if let Some(ref pid) = cfg.active_preset_id {
-                                if let Some(preset) = cfg.presets.iter().find(|p| &p.id == pid) {
-                                    return i18n::preset_name(lang, &preset.id, &preset.name)
-                                        .to_string();
-                                }
-                            }
-                            i18n::effect_mode_label(lang, store::current_effect().mode).to_string()
-                        })
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::text_secondary()),
-                    ),
-            ),
-        )
+}
+
+fn effect_mode_icon(mode: EffectMode) -> &'static str {
+    match mode {
+        EffectMode::Static => ICON_CIRCLE_DOT,
+        EffectMode::Breathing => ICON_SUN,
+        EffectMode::ColorCycle => ICON_PALETTE,
+        EffectMode::Off => ICON_POWER,
+        EffectMode::AuroraSilk => ICON_WAVES,
+        EffectMode::GradientFlow => ICON_STUDIO,
+        EffectMode::PlasmaFlow => ICON_ZAP,
+        EffectMode::Starlight => ICON_STAR,
+        EffectMode::RainbowWave => ICON_WAVES,
+        EffectMode::NeonPulse => ICON_ACTIVITY,
+        EffectMode::Comet => ICON_ARROW_RIGHT,
+        EffectMode::CyberFire => ICON_FLAME,
+        EffectMode::TemperatureSync => ICON_THERMOMETER,
+        EffectMode::AudioReactive => ICON_VOLUME,
+    }
+}
+
+fn active_mode_icon(cfg: &AppConfig, mode: EffectMode) -> &'static str {
+    if !cfg.master_power {
+        return ICON_POWER;
+    }
+    if let Some(ref pid) = cfg.active_preset_id {
+        if cfg.presets.iter().any(|p| &p.id == pid) {
+            return ICON_PRESETS;
+        }
+    }
+    effect_mode_icon(mode)
 }
 
 /// Right-hand quick controls placed directly left of the native Win11 caption buttons.
@@ -256,51 +208,102 @@ fn right_actions_section() -> impl IntoElement {
         .items_center()
         .gap_2()
         .pr_2()
-        .child(when(
-            || store::page() == AppPage::Studio,
-            || {
-                let collapsed = store::preview_collapsed;
-                button()
-                    .cursor_pointer()
-                    .on_press(|| store::toggle_preview_collapsed())
-                    .h(px(26.0))
-                    .px_2p5()
-                    .rounded(px(7.0))
-                    .bg(theme::bg_surface())
-                    .border_1()
-                    .border_color(theme::border_subtle())
-                    .hover(|s| {
-                        s.bg(theme::bg_hover())
-                            .border_color(theme::border_default())
-                    })
-                    .active(|s| s.opacity(0.8))
-                    .flex_row()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        when(collapsed, || {
-                            icons::svg_icon_adaptive(ICON_EYE, 13.0, theme::text_secondary())
-                        })
-                        .otherwise(|| {
-                            icons::svg_icon_adaptive(ICON_EYE_OFF, 13.0, theme::text_secondary())
-                        }),
-                    )
-                    .child(
-                        text(move || {
-                            let lang = store::lang();
-                            if collapsed() {
-                                tr(lang, TextKey::PreviewExpand)
-                            } else {
-                                tr(lang, TextKey::PreviewCollapse)
-                            }
-                        })
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::text_secondary()),
-                    )
-            },
-        ))
+        .child(active_mode_pill())
         .child(master_power_pill())
+}
+
+/// Interactive active preset / effect mode indicator pill (clicks navigate to Presets).
+fn active_mode_pill() -> impl IntoElement {
+    let mode_icon = computed(|| {
+        let cfg = store::effective_studio_config();
+        let mode = store::current_effect().mode;
+        active_mode_icon(&cfg, mode)
+    });
+
+    button()
+        .cursor_pointer()
+        .on_press(|| store::set_page(AppPage::Presets))
+        .h(px(26.0))
+        .max_w(px(220.0))
+        .px_2p5()
+        .rounded_full()
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .hover(|s| {
+            s.bg(theme::bg_hover())
+                .border_color(theme::border_default())
+        })
+        .active(|s| s.opacity(0.8))
+        .transition_colors()
+        .duration(180.0)
+        .ease_out()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .child(
+            svg(move || ImageSrc::svg_markup(mode_icon.get()))
+                .size(px(13.0))
+                .flex_shrink(0.0)
+                .text_color(move || {
+                    let cfg = store::effective_studio_config();
+                    if !cfg.master_power || store::current_effect().mode == EffectMode::Off {
+                        theme::text_muted()
+                    } else {
+                        theme::accent_cyan()
+                    }
+                })
+                .transition_colors()
+                .duration(180.0)
+                .ease_out(),
+        )
+        .child(
+            view()
+                .size(px(7.0))
+                .flex_shrink(0.0)
+                .rounded_full()
+                .bg(move || {
+                    let cfg = store::effective_studio_config();
+                    let eff = store::current_effect();
+                    if !cfg.master_power || eff.mode == EffectMode::Off {
+                        return theme::text_muted();
+                    }
+                    let c = eff.primary;
+                    theme::solid(theme::rgb_u8(c.r, c.g, c.b))
+                })
+                .transition_colors()
+                .duration(180.0)
+                .ease_out(),
+        )
+        .child(
+            text(move || {
+                let lang = store::lang();
+                let cfg = store::effective_studio_config();
+                if !cfg.master_power {
+                    return tr(lang, TextKey::PreviewLightsOff).to_string();
+                }
+                if let Some(ref pid) = cfg.active_preset_id {
+                    if let Some(preset) = cfg.presets.iter().find(|p| &p.id == pid) {
+                        return i18n::preset_name(lang, &preset.id, &preset.name).to_string();
+                    }
+                }
+                i18n::effect_mode_label(lang, store::current_effect().mode).to_string()
+            })
+            .truncate()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(move || {
+                let cfg = store::effective_studio_config();
+                if !cfg.master_power {
+                    theme::text_muted()
+                } else {
+                    theme::text_primary()
+                }
+            })
+            .transition_colors()
+            .duration(180.0)
+            .ease_out(),
+        )
 }
 
 fn master_power_pill() -> impl IntoElement {
@@ -329,16 +332,27 @@ fn master_power_pill() -> impl IntoElement {
         })
         .hover(|s| s.bg(theme::bg_hover()))
         .active(|s| s.opacity(0.78))
+        .transition_colors()
+        .duration(180.0)
+        .ease_out()
         .flex_row()
         .items_center()
         .gap_1p5()
-        .child(icons::svg_icon_adaptive_reactive(ICON_POWER, 13.0, move || {
-            if is_on() {
-                theme::accent_cyan()
-            } else {
-                theme::text_muted()
-            }
-        }))
+        .child(
+            svg(ImageSrc::svg_markup(ICON_POWER))
+                .size(px(13.0))
+                .flex_shrink(0.0)
+                .text_color(move || {
+                    if is_on() {
+                        theme::accent_cyan()
+                    } else {
+                        theme::text_muted()
+                    }
+                })
+                .transition_colors()
+                .duration(180.0)
+                .ease_out(),
+        )
         .child(
             text(move || tr(store::lang(), TextKey::BtnMasterPower))
                 .text_xs()
@@ -349,13 +363,58 @@ fn master_power_pill() -> impl IntoElement {
                     } else {
                         theme::text_secondary()
                     }
-                }),
+                })
+                .transition_colors()
+                .duration(180.0)
+                .ease_out(),
         )
-        .child(view().size(px(6.0)).rounded_full().bg(move || {
-            if is_on() {
-                theme::accent_emerald()
-            } else {
-                theme::text_muted()
-            }
-        }))
+        .child(
+            view()
+                .size(px(6.0))
+                .rounded_full()
+                .bg(move || {
+                    if is_on() {
+                        theme::accent_emerald()
+                    } else {
+                        theme::text_muted()
+                    }
+                })
+                .transition_colors()
+                .duration(180.0)
+                .ease_out(),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effect_mode_icons_cover_all_modes_with_valid_svgs() {
+        for &mode in EffectMode::ALL {
+            let markup = effect_mode_icon(mode);
+            let parsed = nsh_core::svg::drawing(markup);
+            assert!(
+                parsed.is_ok(),
+                "EffectMode::{mode:?} icon failed SVG parse: {:?}",
+                parsed.err()
+            );
+        }
+    }
+
+    #[test]
+    fn active_mode_icon_prioritizes_power_off_then_named_preset_then_effect() {
+        let mut cfg = AppConfig::default();
+        cfg.master_power = false;
+        assert_eq!(active_mode_icon(&cfg, EffectMode::CyberFire), ICON_POWER);
+
+        cfg.master_power = true;
+        let preset_id = cfg.presets.first().expect("builtin presets").id.clone();
+        cfg.active_preset_id = Some(preset_id);
+        assert_eq!(active_mode_icon(&cfg, EffectMode::CyberFire), ICON_PRESETS);
+
+        cfg.active_preset_id = None;
+        assert_eq!(active_mode_icon(&cfg, EffectMode::CyberFire), ICON_FLAME);
+        assert_eq!(active_mode_icon(&cfg, EffectMode::Starlight), ICON_STAR);
+    }
 }

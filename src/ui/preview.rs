@@ -1306,7 +1306,9 @@ struct ResolvedZonePlacement {
 }
 
 const MATRIX_IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-const MATRIX_HORIZ_DECK: [f32; 6] = [0.95, 0.0, -0.34, 0.45, 0.0, 0.0];
+/// Horizontal top/bottom deck perspective: unforeshortened X scale `0.96` matches
+/// vertical side-wall Y scale `0.96` 1:1 so every 120mm fan shares identical physical size.
+const MATRIX_HORIZ_DECK: [f32; 6] = [0.96, 0.0, -0.44, 0.48, 0.0, 0.0];
 
 /// Exact 3D side-wall affine matrix parallel to the chassis oblique projection `(depth_x, -depth_y)`.
 #[inline]
@@ -1314,6 +1316,15 @@ fn matrix_wall_side_angled(m: &ChassisMetrics) -> [f32; 6] {
     let sx = 0.56_f32;
     let slope = (m.depth_y / m.depth_x.max(1.0)).clamp(0.24, 0.42);
     [sx, -sx * slope, 0.0, 0.96, 0.0, 0.0]
+}
+
+/// Unified physical 120mm fan radius shared across rear, side-wall, top-radiator, and bottom-deck fans
+/// so all fans in the 3D chassis look identically sized regardless of orientation.
+#[inline]
+fn standard_fan_radius(m: &ChassisMetrics) -> f32 {
+    let by_h = (m.case_h * 0.112).clamp(21.0, 30.5);
+    let by_depth = ((m.depth_x * 0.44) / 0.56).clamp(21.0, 30.5);
+    by_h.min(by_depth)
 }
 
 fn visible_zone_indices(cfg: &AppConfig) -> Vec<usize> {
@@ -1370,17 +1381,17 @@ fn default_slot_for_zone(
                 let slot = *small_fan_seen;
                 *small_fan_seen += 1;
                 match slot {
-                    0 => ((0.09, 0.39), RenderPlacementMode::FanRear),
-                    1 => ((0.48, 0.85), RenderPlacementMode::FanBottom),
+                    0 => ((0.09, 0.42), RenderPlacementMode::FanRear),
+                    1 => ((0.48, 0.88), RenderPlacementMode::FanBottom),
                     _ => ((0.91, 0.48), RenderPlacementMode::FanFront),
                 }
             } else {
                 let slot = *large_fan_seen;
                 *large_fan_seen += 1;
                 match slot {
-                    0 if count >= 4 => ((0.49, 0.15), RenderPlacementMode::FanAutoSplitTopSide),
-                    0 => ((0.48, 0.14), RenderPlacementMode::FanTop),
-                    1 => ((0.48, 0.85), RenderPlacementMode::FanBottom),
+                    0 if count >= 4 => ((0.46, 0.88), RenderPlacementMode::FanAutoSplitTopSide),
+                    0 => ((0.48, 0.88), RenderPlacementMode::FanBottom),
+                    1 => ((0.48, 0.14), RenderPlacementMode::FanTop),
                     _ => ((0.81, 0.49), RenderPlacementMode::FanSide),
                 }
             }
@@ -1388,8 +1399,8 @@ fn default_slot_for_zone(
         ZoneKind::Gpu => {
             let slot = *gpu_seen;
             *gpu_seen += 1;
-            let ny = if slot == 0 { 0.65 } else { 0.77 };
-            ((0.42, ny), RenderPlacementMode::GpuHorizontal)
+            let ny = if slot == 0 { 0.56 } else { 0.74 };
+            ((0.41, ny), RenderPlacementMode::GpuHorizontal)
         }
         ZoneKind::AioPump => ((0.38, 0.34), RenderPlacementMode::AioPump),
         ZoneKind::Ram => ((0.55, 0.33), RenderPlacementMode::Ram),
@@ -1623,18 +1634,33 @@ fn compute_fan_group_geometry(
 
     match mode {
         RenderPlacementMode::FanAutoSplitTopSide => {
-            // Coordinated dual-rail showcase: 3 top radiator fans + remaining side intake fans!
+            // Coordinated dual-rail showcase: 3 horizontal deck fans + remaining right side-wall fans!
             let top_n = if count <= 4 { 2 } else { 3 };
             let side_n = count.saturating_sub(top_n).max(1);
+            let std_r = standard_fan_radius(m);
 
-            // Top horizontal radiator rail
-            let top_r = (m.body_l * 0.068).clamp(22.0, 31.0);
+            // Horizontal deck rail (top radiator or dragged onto bottom PSU shroud deck)
+            let max_r_by_deck_w =
+                ((m.body_l * 0.88) / (top_n as f32 * 2.06 + 0.90)).clamp(16.0, 30.5);
+            let top_r = std_r.min(max_r_by_deck_w);
             let (top_hx, top_hy) = transformed_fan_half_extents(MATRIX_HORIZ_DECK, top_r);
-            let top_pitch = (top_r * 2.15).min((m.body_l * 0.72) / (top_n as f32));
+            let top_pitch = (top_r * 2.06).min(
+                ((m.body_l * 0.86) - 2.0 * top_hx).max(top_r * 1.6)
+                    / top_n.saturating_sub(1).max(1) as f32,
+            );
             let top_span = top_pitch * (top_n.saturating_sub(1) as f32);
-            let top_mid_x = (m.ox + m.depth_x * 0.72 + m.body_l * 0.44 + drag_dx)
-                .clamp(min_x + top_span * 0.5 + top_hx + 4.0, max_x - top_span * 0.5 - top_hx - 4.0);
-            let top_y = (m.oy + 17.0 + drag_dy).clamp(min_y + top_hy + 4.0, max_y - top_hy - 40.0);
+            let deck_center_x = m.ox + m.depth_x * 0.50 + m.body_l * 0.50;
+            let top_mid_x = (deck_center_x + drag_dx).clamp(
+                min_x + top_span * 0.5 + top_hx + 4.0,
+                (max_x - top_span * 0.5 - top_hx - 4.0)
+                    .max(min_x + top_span * 0.5 + top_hx + 4.0),
+            );
+            let deck_bot_limit = (m.oy + m.case_h - m.shroud_h - top_hy - 1.0)
+                .min(max_y - top_hy - 4.0);
+            let top_y = (deck_bot_limit + drag_dy).clamp(
+                min_y + top_hy + 4.0,
+                deck_bot_limit.max(min_y + top_hy + 4.0),
+            );
 
             for i in 0..top_n {
                 let fx = top_mid_x - top_span * 0.5 + (i as f32) * top_pitch;
@@ -1650,10 +1676,10 @@ fn compute_fan_group_geometry(
 
             // Right-side vertical intake rail mounted FLUSH on the 3D angled right side panel!
             let wall_mat = matrix_wall_side_angled(m);
-            let max_r_by_wall_w = ((m.depth_x * 0.42) / wall_mat[0]).clamp(16.0, 30.0);
+            let max_r_by_wall_w = ((m.depth_x * 0.44) / wall_mat[0]).clamp(16.0, 30.5);
             let usable_wall_h = (m.case_h - m.shroud_h - 20.0).max(80.0);
-            let max_r_by_wall_h = (usable_wall_h / (side_n as f32 * 2.25)).clamp(15.0, 29.0);
-            let side_r = max_r_by_wall_w.min(max_r_by_wall_h);
+            let max_r_by_wall_h = (usable_wall_h / (side_n as f32 * 2.22)).clamp(15.0, 30.5);
+            let side_r = std_r.min(max_r_by_wall_w).min(max_r_by_wall_h);
             let (side_hx, side_hy) = transformed_fan_half_extents(wall_mat, side_r);
             let side_pitch = (side_r * 2.12).min((usable_wall_h - 2.0 * side_hy).max(side_r * 1.6) / side_n.saturating_sub(1).max(1) as f32);
             let side_span = side_pitch * (side_n.saturating_sub(1) as f32);
@@ -1685,16 +1711,21 @@ fn compute_fan_group_geometry(
             }
         }
         RenderPlacementMode::FanTop | RenderPlacementMode::FanBottom => {
-            let max_span = m.body_l * 0.78;
-            let r = ((max_span / (count as f32 * 2.18)).min(31.0)).clamp(15.0, 31.0);
+            let std_r = standard_fan_radius(m);
+            let max_span = m.body_l * 0.86;
+            let max_r_by_span = (max_span / (count as f32 * 2.06 + 0.90)).clamp(15.0, 30.5);
+            let r = std_r.min(max_r_by_span);
             let (hx, hy) = transformed_fan_half_extents(MATRIX_HORIZ_DECK, r);
-            let pitch = (r * 2.12).min((max_span - 2.0 * hx).max(r * 1.4) / count.saturating_sub(1).max(1) as f32);
+            let pitch = (r * 2.06).min(
+                (max_span - 2.0 * hx).max(r * 1.4) / count.saturating_sub(1).max(1) as f32,
+            );
             let span = pitch * (count.saturating_sub(1) as f32);
             let cx = anchor_cx.clamp(
                 min_x + span * 0.5 + hx + 4.0,
                 (max_x - span * 0.5 - hx - 4.0).max(min_x + span * 0.5 + hx + 4.0),
             );
-            let cy = anchor_cy.clamp(min_y + hy + 4.0, max_y - hy - 4.0);
+            let deck_bot_limit = (m.oy + m.case_h - m.shroud_h - hy - 1.0).min(max_y - hy - 4.0);
+            let cy = anchor_cy.clamp(min_y + hy + 4.0, deck_bot_limit.max(min_y + hy + 4.0));
             for i in 0..count {
                 let fx = cx - span * 0.5 + (i as f32) * pitch;
                 units.push(FanUnitSpec {
@@ -1708,12 +1739,16 @@ fn compute_fan_group_geometry(
             }
         }
         RenderPlacementMode::FanRear | RenderPlacementMode::FanFront => {
+            let std_r = standard_fan_radius(m);
             let wall_mat = matrix_wall_side_angled(m);
             let max_h = (m.case_h - m.shroud_h - 14.0).max(80.0);
             let rows = count.min(4);
             let cols = (count + rows - 1) / rows;
-            let max_r_by_wall = ((m.depth_x * 0.42) / wall_mat[0]).clamp(15.0, 30.0);
-            let r = ((max_h / (rows as f32 * 2.18)).min(max_r_by_wall)).clamp(15.0, 30.0);
+            let max_r_by_wall = ((m.depth_x * 0.44) / wall_mat[0]).clamp(15.0, 30.5);
+            let r = std_r
+                .min(max_h / (rows as f32 * 2.18))
+                .min(max_r_by_wall)
+                .clamp(15.0, 30.5);
             let (hx, hy) = transformed_fan_half_extents(wall_mat, r);
             let pitch_y = r * 2.08;
             let pitch_x = hx * 2.05;
@@ -1750,7 +1785,9 @@ fn compute_fan_group_geometry(
                 _ => (2, 4),
             };
             let max_h = m.case_h * 0.74;
-            let r = ((max_h / (rows as f32 * 2.20)).min(29.0)).clamp(14.5, 29.0);
+            let r = standard_fan_radius(m)
+                .min(max_h / (rows as f32 * 2.20))
+                .clamp(14.5, 30.5);
             let pitch = r * 2.16;
             let span_x = pitch * (cols.saturating_sub(1) as f32);
             let span_y = pitch * (rows.saturating_sub(1) as f32);
@@ -2083,7 +2120,7 @@ fn draw_3d_chassis_stage(
             | RenderPlacementMode::FanRear
             | RenderPlacementMode::FanFront
             | RenderPlacementMode::FanSide => {
-                draw_chassis_fan_assembly(p, pl, zone, leds, blade_angle, active)
+                draw_chassis_fan_assembly(p, &m, pl, zone, leds, blade_angle, active)
             }
             RenderPlacementMode::GpuHorizontal => {
                 draw_3d_gpu_horizontal(p, &m, pl, leds, active)
@@ -2862,6 +2899,7 @@ fn draw_edit_mode_grid(mut p: Painter, m: &ChassisMetrics, pal: &StagePalette) -
 
 fn draw_chassis_fan_assembly(
     mut p: Painter,
+    m: &ChassisMetrics,
     pl: &ResolvedZonePlacement,
     zone: &ZoneConfig,
     leds: &[[u8; 3]],
@@ -2869,28 +2907,32 @@ fn draw_chassis_fan_assembly(
     active: bool,
 ) -> Painter {
     let total_units = pl.fan_units.len().max(1);
+    let mid_chassis_y = m.oy + m.case_h * 0.44;
 
-    // Draw subtle anodized radiator bar behind Top radiator fans for authentic AIO/radiator framing
+    // Draw subtle anodized radiator bar ONLY when horizontal fans are mounted near the top roof
+    // (never floating in mid-air above bottom intake fans on the PSU shroud).
     if matches!(
         pl.render_mode,
         RenderPlacementMode::FanTop | RenderPlacementMode::FanAutoSplitTopSide
     ) {
         let top_fans: Vec<&FanUnitSpec> = pl.fan_units.iter().filter(|u| u.group == 0).collect();
         if let (Some(first), Some(last)) = (top_fans.first(), top_fans.last()) {
-            let r = first.radius;
-            let (hx, hy) = transformed_fan_half_extents(MATRIX_HORIZ_DECK, r);
-            let bar_x = first.cx - hx - 3.0;
-            let bar_w = (last.cx + hx + 3.0) - bar_x;
-            let bar_y = first.cy - hy - 6.0;
-            let bar_h = 8.0;
-            p = p
-                .fill_color(rgb(0x141B29))
-                .stroke_color(rgba_u8(148, 163, 184, 38))
-                .line_width(0.8)
-                .begin_path()
-                .round_rect(bounds(point(px(bar_x), px(bar_y)), size(px(bar_w), px(bar_h))), px(2.5))
-                .fill()
-                .stroke();
+            if first.cy < mid_chassis_y {
+                let r = first.radius;
+                let (hx, hy) = transformed_fan_half_extents(MATRIX_HORIZ_DECK, r);
+                let bar_x = first.cx - hx - 3.0;
+                let bar_w = (last.cx + hx + 3.0) - bar_x;
+                let bar_y = first.cy - hy - 6.0;
+                let bar_h = 8.0;
+                p = p
+                    .fill_color(rgb(0x141B29))
+                    .stroke_color(rgba_u8(148, 163, 184, 38))
+                    .line_width(0.8)
+                    .begin_path()
+                    .round_rect(bounds(point(px(bar_x), px(bar_y)), size(px(bar_w), px(bar_h))), px(2.5))
+                    .fill()
+                    .stroke();
+            }
         }
     }
 
@@ -2916,7 +2958,9 @@ fn draw_chassis_fan_assembly(
                 Some((3.2, -0.8))
             }
         } else if u.matrix == MATRIX_HORIZ_DECK {
-            let dy_s = if matches!(pl.render_mode, RenderPlacementMode::FanBottom) {
+            let dy_s = if matches!(pl.render_mode, RenderPlacementMode::FanBottom)
+                || u.cy > m.oy + m.case_h * 0.50
+            {
                 3.2
             } else {
                 -3.2
@@ -4495,6 +4539,16 @@ mod tests {
                 assert_eq!(big_fan.render_mode, RenderPlacementMode::FanAutoSplitTopSide);
                 assert_eq!(big_fan.fan_units.len(), 5);
                 assert_eq!(big_fan.hit_boxes.len(), 2);
+
+                // Verify rear, horizontal deck, and right side-wall 120mm fans share unified physical scale
+                let rear_fan = placements.iter().find(|p| p.zone_id == "argb-1").unwrap();
+                let rear_r = rear_fan.fan_units[0].radius;
+                let deck_r = big_fan.fan_units.iter().find(|u| u.group == 0).unwrap().radius;
+                let side_r = big_fan.fan_units.iter().find(|u| u.group == 1).unwrap().radius;
+                assert!(
+                    (deck_r - side_r).abs() < 0.5 && (rear_r - side_r).abs() < 0.5,
+                    "120mm fan radii diverged at w={w} props={props:?}: rear={rear_r} deck={deck_r} side={side_r}"
+                );
 
                 for pl in &placements {
                     for b in &pl.hit_boxes {

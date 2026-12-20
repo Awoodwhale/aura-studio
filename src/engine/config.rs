@@ -361,20 +361,20 @@ impl ChassisMount {
 /// User-adjustable 3D chassis visual width & height proportions (persisted in `config.json`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ChassisProportions {
-    /// Width scale factor (`0.58..=1.35`, default `0.82` ≈ classic ATX mid-tower ratio).
+    /// Width scale factor (`0.58..=1.35`, default `0.64` ≈ compact MATX panoramic ratio).
     #[serde(default = "default_chassis_width")]
     pub width: f32,
-    /// Height scale factor (`0.78..=1.32`, default `1.05`).
+    /// Height scale factor (`0.78..=1.32`, default `0.88`).
     #[serde(default = "default_chassis_height")]
     pub height: f32,
 }
 
 fn default_chassis_width() -> f32 {
-    0.82
+    0.64
 }
 
 fn default_chassis_height() -> f32 {
-    1.05
+    0.88
 }
 
 impl Default for ChassisProportions {
@@ -540,6 +540,10 @@ pub struct AppConfig {
     pub active_preset_id: Option<String>,
     #[serde(default)]
     pub active_gpu_preset_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_preset_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_gpu_preset_id: Option<String>,
     #[serde(default = "builtin_presets")]
     pub presets: Vec<Preset>,
     #[serde(default = "default_true")]
@@ -580,6 +584,8 @@ impl Default for AppConfig {
             zones: Vec::new(),
             active_preset_id: Some("aurora-borealis".to_string()),
             active_gpu_preset_id: None,
+            last_preset_id: Some("aurora-borealis".to_string()),
+            last_gpu_preset_id: None,
             presets,
             launch_minimized: true,
             close_behavior: CloseBehavior::MinimizeToTray,
@@ -711,6 +717,22 @@ impl AppConfig {
             if !cfg.presets.iter().any(|p| p.id == *active_gpu_id) {
                 cfg.active_gpu_preset_id = None;
             }
+        }
+        if let Some(ref last_id) = cfg.last_preset_id {
+            if !cfg.presets.iter().any(|p| p.id == *last_id) {
+                cfg.last_preset_id = None;
+            }
+        }
+        if let Some(ref last_gpu_id) = cfg.last_gpu_preset_id {
+            if !cfg.presets.iter().any(|p| p.id == *last_gpu_id) {
+                cfg.last_gpu_preset_id = None;
+            }
+        }
+        if cfg.last_preset_id.is_none() && cfg.active_preset_id.is_some() {
+            cfg.last_preset_id = cfg.active_preset_id.clone();
+        }
+        if cfg.last_gpu_preset_id.is_none() && cfg.active_gpu_preset_id.is_some() {
+            cfg.last_gpu_preset_id = cfg.active_gpu_preset_id.clone();
         }
 
         // Heal any corrupted mojibake names & enforce GPU kind on physical/demo GPU zones
@@ -1069,10 +1091,12 @@ mod tests {
         let mut cfg = AppConfig::default();
         assert_eq!(cfg.theme, AppTheme::Dark);
         assert!(!cfg.sidebar_collapsed);
-        assert_eq!(cfg.chassis_proportions, ChassisProportions::MID_TOWER);
+        assert_eq!(cfg.chassis_proportions, ChassisProportions::COMPACT);
+        assert_eq!(cfg.last_preset_id.as_deref(), Some("aurora-borealis"));
+        assert_eq!(cfg.last_gpu_preset_id, None);
         cfg.theme = AppTheme::Light;
         cfg.sidebar_collapsed = true;
-        cfg.chassis_proportions = ChassisProportions::clamped(0.64, 0.90);
+        cfg.chassis_proportions = ChassisProportions::clamped(0.82, 1.05);
         let demo = VirtualDemoController::new();
         cfg.reconcile_with_topology(demo.topology());
         cfg.zones[0].layout = Some(ChassisSlotLayout::clamped(0.24, 0.72, ChassisMount::Side));
@@ -1084,8 +1108,8 @@ mod tests {
         assert_eq!(
             loaded.chassis_proportions,
             ChassisProportions {
-                width: 0.64,
-                height: 0.90
+                width: 0.82,
+                height: 1.05
             }
         );
         assert_eq!(

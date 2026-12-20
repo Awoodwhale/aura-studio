@@ -9,7 +9,7 @@ use crate::engine::asus_guard::{self, AsusConflictStatus};
 use crate::engine::autostart;
 use crate::engine::config::{
     AppConfig, AppTheme, ChassisProportions, ChassisSlotLayout, CloseBehavior, EffectCategory,
-    EffectConfig, EffectMode, ZoneConfig,
+    EffectConfig, EffectMode, Preset, ZoneConfig,
 };
 use crate::engine::effects::{RenderContext, render_effect};
 use crate::engine::{AuraEngine, DeviceStatusSnapshot, LiveFrameSnapshot};
@@ -362,6 +362,8 @@ pub fn apply_draft_to_hardware() {
         c.global_effect = draft.global_effect.clone();
         c.active_preset_id = draft.active_preset_id.clone();
         c.active_gpu_preset_id = draft.active_gpu_preset_id.clone();
+        c.last_preset_id = draft.last_preset_id.clone();
+        c.last_gpu_preset_id = draft.last_gpu_preset_id.clone();
         for dz in &draft.zones {
             if let Some(z) = c.zones.iter_mut().find(|z| z.id == dz.id) {
                 z.effect = dz.effect.clone();
@@ -702,6 +704,300 @@ fn format_preset_toast(lang: ResolvedLang, prefix_key: TextKey, preset_id: &str,
             format!("{}：{label}", tr(lang, prefix_key))
         }
     }
+}
+
+fn target_is_gpu_zone(cfg: &AppConfig, target: &EditTarget) -> bool {
+    match target {
+        EditTarget::Zone(id) => cfg
+            .zones
+            .iter()
+            .find(|z| &z.id == id)
+            .is_some_and(|z| z.kind == crate::hal::ZoneKind::Gpu),
+        EditTarget::Global => false,
+    }
+}
+
+fn resolve_canonical_preset(cfg: &AppConfig, preset_id: &str) -> Option<Preset> {
+    crate::engine::presets_catalog::find_preset_meta(preset_id)
+        .map(|meta| meta.preset())
+        .or_else(|| cfg.presets.iter().find(|p| p.id == preset_id).cloned())
+}
+
+fn resolve_reset_target_preset_id(cfg: &AppConfig, target: &EditTarget) -> Option<String> {
+    let has_preset = |pid: &String| resolve_canonical_preset(cfg, pid).is_some();
+    if target_is_gpu_zone(cfg, target) {
+        cfg.active_gpu_preset_id
+            .as_ref()
+            .filter(|pid| has_preset(pid))
+            .or_else(|| cfg.last_gpu_preset_id.as_ref().filter(|pid| has_preset(pid)))
+            .or_else(|| cfg.active_preset_id.as_ref().filter(|pid| has_preset(pid)))
+            .or_else(|| cfg.last_preset_id.as_ref().filter(|pid| has_preset(pid)))
+            .cloned()
+    } else {
+        cfg.active_preset_id
+            .as_ref()
+            .filter(|pid| has_preset(pid))
+            .or_else(|| cfg.last_preset_id.as_ref().filter(|pid| has_preset(pid)))
+            .cloned()
+    }
+}
+
+fn canonical_effect_for_target(
+    cfg: &AppConfig,
+    target: &EditTarget,
+    preset: Option<&Preset>,
+) -> EffectConfig {
+    let Some(p) = preset else {
+        return EffectConfig::default();
+    };
+    match target {
+        EditTarget::Global => p.global_effect.clone(),
+        EditTarget::Zone(zone_id) => {
+            if let Some((_, eff)) = p.zone_effects.iter().find(|(id, _)| id == zone_id) {
+                eff.clone()
+            } else if target_is_gpu_zone(cfg, target) {
+                p.gpu_effect
+                    .clone()
+                    .unwrap_or_else(|| p.global_effect.clone())
+            } else {
+                p.global_effect.clone()
+            }
+        }
+    }
+}
+
+fn check_modified_from_preset_default(cfg: &AppConfig, target: &EditTarget) -> bool {
+    let cur = match target {
+        EditTarget::Global => &cfg.global_effect,
+        EditTarget::Zone(id) => cfg
+            .zones
+            .iter()
+            .find(|z| &z.id == id)
+            .map(|z| &z.effect)
+            .unwrap_or(&cfg.global_effect),
+    };
+    let target_pid = resolve_reset_target_preset_id(cfg, target);
+    let preset = target_pid
+        .as_deref()
+        .and_then(|pid| resolve_canonical_preset(cfg, pid));
+    let canonical = canonical_effect_for_target(cfg, target, preset.as_ref());
+    if cur != &canonical {
+        return true;
+    }
+    if matches!(target, EditTarget::Global) {
+        if let Some(ref p) = preset {
+            if let Some(ref gpu_eff) = p.gpu_effect {
+                if cfg
+                    .zones
+                    .iter()
+                    .any(|z| z.kind == crate::hal::ZoneKind::Gpu && &z.effect != gpu_eff)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Restores `target` in `cfg` back to its resolved preset's canonical default `EffectConfig`
+/// (or `EffectConfig::default()` if no preset is associated).
+///
+/// Returns `Some((preset_id, fallback_name))` when a specific preset was restored.
+fn apply_reset_to_preset_default(
+    cfg: &mut AppConfig,
+    target: &EditTarget,
+) -> Option<(String, String)> {
+    let target_pid = resolve_reset_target_preset_id(cfg, target);
+    let preset = target_pid
+        .as_deref()
+        .and_then(|pid| resolve_canonical_preset(cfg, pid));
+
+    match (target, preset) {
+        (EditTarget::Global, Some(p)) => {
+            let has_gpu = cfg
+                .zones
+                .iter()
+                .any(|z| z.kind == crate::hal::ZoneKind::Gpu);
+            let is_dual_zone = (p.gpu_effect.is_some() && has_gpu)
+                || (!p.sync_all && !p.zone_effects.is_empty());
+
+            cfg.master_power = p.global_effect.mode != EffectMode::Off
+                || p.gpu_effect
+                    .as_ref()
+                    .is_some_and(|g| g.mode != EffectMode::Off);
+            cfg.global_effect = p.global_effect.clone();
+
+            if is_dual_zone {
+                cfg.sync_all = false;
+                for z in &mut cfg.zones {
+                    if let Some((_, eff)) = p.zone_effects.iter().find(|(id, _)| id == &z.id) {
+                        z.effect = eff.clone();
+                    } else if z.kind == crate::hal::ZoneKind::Gpu {
+                        if let Some(ref gpu_eff) = p.gpu_effect {
+                            z.effect = gpu_eff.clone();
+                        } else {
+                            z.effect = p.global_effect.clone();
+                        }
+                    } else {
+                        z.effect = p.global_effect.clone();
+                    }
+                }
+            } else {
+                cfg.sync_all = true;
+                for z in &mut cfg.zones {
+                    z.effect = p.global_effect.clone();
+                }
+            }
+
+            cfg.active_preset_id = Some(p.id.clone());
+            cfg.last_preset_id = Some(p.id.clone());
+            cfg.active_gpu_preset_id = None;
+            cfg.last_gpu_preset_id = None;
+            Some((p.id, p.name))
+        }
+        (EditTarget::Global, None) => {
+            let fallback = EffectConfig::default();
+            cfg.master_power = fallback.mode != EffectMode::Off;
+            cfg.sync_all = true;
+            cfg.global_effect = fallback.clone();
+            for z in &mut cfg.zones {
+                z.effect = fallback.clone();
+            }
+            cfg.active_preset_id = None;
+            cfg.active_gpu_preset_id = None;
+            None
+        }
+        (EditTarget::Zone(zone_id), Some(p)) => {
+            enter_per_zone_mode(cfg);
+            let is_gpu = target_is_gpu_zone(cfg, target);
+            let canonical = canonical_effect_for_target(cfg, target, Some(&p));
+            if let Some(zone) = cfg.zones.iter_mut().find(|z| &z.id == zone_id) {
+                zone.effect = canonical;
+                if zone.effect.mode != EffectMode::Off {
+                    cfg.master_power = true;
+                    zone.enabled = true;
+                }
+            } else {
+                cfg.global_effect = canonical;
+                if cfg.global_effect.mode != EffectMode::Off {
+                    cfg.master_power = true;
+                }
+            }
+
+            if is_gpu {
+                let came_from_gpu_slot =
+                    cfg.active_gpu_preset_id.as_deref() == Some(p.id.as_str())
+                        || cfg.last_gpu_preset_id.as_deref() == Some(p.id.as_str())
+                        || p.gpu_only;
+                if came_from_gpu_slot {
+                    cfg.active_gpu_preset_id = Some(p.id.clone());
+                    cfg.last_gpu_preset_id = Some(p.id.clone());
+                } else {
+                    cfg.active_preset_id = Some(p.id.clone());
+                    cfg.last_preset_id = Some(p.id.clone());
+                }
+            } else {
+                cfg.global_effect = p.global_effect.clone();
+                cfg.active_preset_id = Some(p.id.clone());
+                cfg.last_preset_id = Some(p.id.clone());
+            }
+            Some((p.id, p.name))
+        }
+        (EditTarget::Zone(zone_id), None) => {
+            enter_per_zone_mode(cfg);
+            let fallback = EffectConfig::default();
+            let is_gpu = target_is_gpu_zone(cfg, target);
+            if let Some(zone) = cfg.zones.iter_mut().find(|z| &z.id == zone_id) {
+                zone.effect = fallback;
+                if zone.effect.mode != EffectMode::Off {
+                    cfg.master_power = true;
+                    zone.enabled = true;
+                }
+            } else {
+                cfg.global_effect = fallback;
+            }
+            if is_gpu {
+                cfg.active_gpu_preset_id = None;
+            } else {
+                cfg.active_preset_id = None;
+            }
+            None
+        }
+    }
+}
+
+fn format_reset_toast(lang: ResolvedLang, restored: Option<&(String, String)>) -> String {
+    match restored {
+        Some((pid, fallback)) => format_preset_toast(lang, TextKey::ToastPresetReset, pid, fallback),
+        None => tr(lang, TextKey::ToastDefaultEffectReset).to_string(),
+    }
+}
+
+/// Reactive preset ID that one-click "Reset Default" will restore for the active `EditTarget`.
+pub fn reset_target_preset_id() -> Option<String> {
+    let cfg = effective_studio_config();
+    let tgt = state().with(|s| s.target.get());
+    resolve_reset_target_preset_id(&cfg, &tgt)
+}
+
+/// Reactive indicator of whether the currently edited effect differs from its preset's canonical default.
+pub fn is_modified_from_preset_default() -> bool {
+    let cfg = effective_studio_config();
+    let tgt = state().with(|s| s.target.get());
+    check_modified_from_preset_default(&cfg, &tgt)
+}
+
+/// One-click restore of the active Studio scope back to its preset's canonical factory default
+/// colors and parameters (supporting both Preview-Only Sandbox and Live Sync modes).
+pub fn reset_to_preset_default() {
+    let (tgt, is_sandbox, cur_lang) = state().with(|s| {
+        (
+            s.target.get_untracked(),
+            s.preview_only.get_untracked(),
+            s.config.get_untracked().language.resolve(),
+        )
+    });
+
+    if is_sandbox {
+        state().with(|s| {
+            let live_cfg = s.config.get_untracked();
+            let mut draft = s
+                .draft_config
+                .get_untracked()
+                .unwrap_or_else(|| live_cfg.clone());
+            let restored = apply_reset_to_preset_default(&mut draft, &tgt);
+            if matches!(tgt, EditTarget::Global) && !draft.sync_all {
+                s.target.set(default_target_for_config(&draft));
+            }
+            let toast = format_reset_toast(cur_lang, restored.as_ref());
+            if draft == live_cfg {
+                s.draft_config.set(None);
+            } else {
+                s.draft_config.set(Some(draft));
+            }
+            s.toast_msg.set(Some(toast));
+        });
+        force_refresh_frame();
+        return;
+    }
+
+    let mut restored: Option<(String, String)> = None;
+    let cfg = AuraEngine::global().update_config(|c| {
+        restored = apply_reset_to_preset_default(c, &tgt);
+    });
+    let toast = format_reset_toast(cur_lang, restored.as_ref());
+    state().with(|s| {
+        if s.draft_config.get_untracked().is_some() {
+            s.draft_config.set(None);
+        }
+        if matches!(tgt, EditTarget::Global) && !cfg.sync_all {
+            s.target.set(default_target_for_config(&cfg));
+        }
+        s.config.set(cfg);
+        s.toast_msg.set(Some(toast));
+    });
+    force_refresh_frame();
 }
 
 pub fn apply_preset(id: &str) {
@@ -1069,7 +1365,7 @@ pub fn open_gpu_presets() {
 mod tests {
     use super::*;
     use crate::engine::config::Rgb;
-    use crate::hal::{RgbController, VirtualDemoController};
+    use crate::hal::{RgbController, VirtualDemoController, VirtualDemoGpuController};
 
     #[test]
     fn enter_per_zone_mode_snapshots_global_effect_before_zone_override() {
@@ -1113,5 +1409,163 @@ mod tests {
         enter_per_zone_mode(&mut cfg);
         assert_eq!(cfg.zones[gpu_idx].effect.brightness, 30);
         assert_eq!(cfg.zones[0].effect, synced);
+    }
+
+    #[test]
+    fn reset_preset_default_restores_exact_factory_colors_and_parameters() {
+        let demo_mb = VirtualDemoController::new();
+        let demo_gpu = VirtualDemoGpuController::new();
+        let mut cfg = AppConfig::default();
+        cfg.reconcile_with_topologies(&[demo_mb.topology(), demo_gpu.topology()]);
+
+        // 1. Apply a whole-rig curated preset ("neon-tokyo")
+        let neon_meta = crate::engine::presets_catalog::find_preset_meta("neon-tokyo")
+            .expect("neon-tokyo preset exists");
+        let factory_neon = neon_meta.effect_config();
+        cfg.sync_all = true;
+        cfg.global_effect = factory_neon.clone();
+        for z in &mut cfg.zones {
+            z.effect = factory_neon.clone();
+        }
+        cfg.active_preset_id = Some("neon-tokyo".to_string());
+        cfg.last_preset_id = Some("neon-tokyo".to_string());
+        cfg.active_gpu_preset_id = None;
+        cfg.last_gpu_preset_id = None;
+
+        assert_eq!(
+            resolve_reset_target_preset_id(&cfg, &EditTarget::Global).as_deref(),
+            Some("neon-tokyo")
+        );
+        assert!(!check_modified_from_preset_default(
+            &cfg,
+            &EditTarget::Global
+        ));
+
+        // 2. Simulate user mutating primary color & speed (clears active_preset_id, keeps last_preset_id)
+        cfg.active_preset_id = None;
+        cfg.global_effect.primary = Rgb::new(0x12, 0x34, 0x56);
+        cfg.global_effect.speed = 99;
+        cfg.global_effect.reverse = !factory_neon.reverse;
+
+        assert_eq!(
+            resolve_reset_target_preset_id(&cfg, &EditTarget::Global).as_deref(),
+            Some("neon-tokyo")
+        );
+        assert!(check_modified_from_preset_default(
+            &cfg,
+            &EditTarget::Global
+        ));
+
+        // 3. Reset restores exact factory default preset colors & parameters and re-activates preset ID
+        let restored = apply_reset_to_preset_default(&mut cfg, &EditTarget::Global);
+        assert_eq!(
+            restored.as_ref().map(|(id, _)| id.as_str()),
+            Some("neon-tokyo")
+        );
+        assert_eq!(cfg.global_effect, factory_neon);
+        assert!(cfg.zones.iter().all(|z| z.effect == factory_neon));
+        assert_eq!(cfg.active_preset_id.as_deref(), Some("neon-tokyo"));
+        assert_eq!(cfg.last_preset_id.as_deref(), Some("neon-tokyo"));
+        assert!(!check_modified_from_preset_default(
+            &cfg,
+            &EditTarget::Global
+        ));
+
+        // 4. GPU-exclusive preset flow: mutate GPU zone, reset ONLY GPU while preserving fans
+        let gpu_id = cfg
+            .zones
+            .iter()
+            .find(|z| z.kind == crate::hal::ZoneKind::Gpu)
+            .expect("demo GPU zone")
+            .id
+            .clone();
+        let gpu_target = EditTarget::Zone(gpu_id.clone());
+        let gpu_meta = crate::engine::presets_catalog::find_preset_meta("gpu-geforce-emerald")
+            .expect("gpu-geforce-emerald exists");
+        let factory_gpu = gpu_meta.effect_config();
+
+        enter_per_zone_mode(&mut cfg);
+        cfg.zones
+            .iter_mut()
+            .find(|z| z.id == gpu_id)
+            .unwrap()
+            .effect = factory_gpu.clone();
+        cfg.active_gpu_preset_id = Some("gpu-geforce-emerald".to_string());
+        cfg.last_gpu_preset_id = Some("gpu-geforce-emerald".to_string());
+        assert!(!check_modified_from_preset_default(&cfg, &gpu_target));
+
+        // Mutate GPU color & speed -> clears active_gpu_preset_id while keeping last_gpu_preset_id
+        cfg.active_gpu_preset_id = None;
+        {
+            let gz = cfg.zones.iter_mut().find(|z| z.id == gpu_id).unwrap();
+            gz.effect.primary = Rgb::new(0xFF, 0x00, 0x00);
+            gz.effect.speed = 77;
+        }
+        assert!(check_modified_from_preset_default(&cfg, &gpu_target));
+        assert_eq!(
+            resolve_reset_target_preset_id(&cfg, &gpu_target).as_deref(),
+            Some("gpu-geforce-emerald")
+        );
+
+        let gpu_restored = apply_reset_to_preset_default(&mut cfg, &gpu_target);
+        assert_eq!(
+            gpu_restored.as_ref().map(|(id, _)| id.as_str()),
+            Some("gpu-geforce-emerald")
+        );
+        assert_eq!(
+            cfg.zones.iter().find(|z| z.id == gpu_id).unwrap().effect,
+            factory_gpu
+        );
+        assert_eq!(cfg.zones[0].effect, factory_neon);
+        assert_eq!(
+            cfg.active_gpu_preset_id.as_deref(),
+            Some("gpu-geforce-emerald")
+        );
+        assert!(!check_modified_from_preset_default(&cfg, &gpu_target));
+
+        // 5. Dual-zone preset ("cyber-ice-fire"): resetting Global restores both fans and GPU override
+        let dual_meta = crate::engine::presets_catalog::find_preset_meta("cyber-ice-fire")
+            .expect("cyber-ice-fire exists");
+        let dual_fans = dual_meta.effect_config();
+        let dual_gpu = dual_meta.gpu_effect_config().expect("dual-zone gpu effect");
+        cfg.active_preset_id = None;
+        cfg.last_preset_id = Some("cyber-ice-fire".to_string());
+        cfg.active_gpu_preset_id = None;
+        cfg.last_gpu_preset_id = None;
+        cfg.global_effect.primary = Rgb::new(0xAA, 0xBB, 0xCC);
+        assert!(check_modified_from_preset_default(
+            &cfg,
+            &EditTarget::Global
+        ));
+
+        let dual_restored = apply_reset_to_preset_default(&mut cfg, &EditTarget::Global);
+        assert_eq!(
+            dual_restored.as_ref().map(|(id, _)| id.as_str()),
+            Some("cyber-ice-fire")
+        );
+        assert!(!cfg.sync_all);
+        assert_eq!(cfg.global_effect, dual_fans);
+        assert_eq!(cfg.zones[0].effect, dual_fans);
+        assert_eq!(
+            cfg.zones.iter().find(|z| z.id == gpu_id).unwrap().effect,
+            dual_gpu
+        );
+        assert!(!check_modified_from_preset_default(&cfg, &gpu_target));
+
+        // 6. Legacy JSON seeding: config without `last_preset_id` seeds from `active_preset_id`
+        let raw_json = serde_json::json!({
+            "master_power": true,
+            "sync_all": true,
+            "global_effect": factory_neon,
+            "active_preset_id": "neon-tokyo",
+            "active_gpu_preset_id": "gpu-geforce-emerald"
+        })
+        .to_string();
+        let seeded = AppConfig::from_json_str(&raw_json).expect("legacy json loads");
+        assert_eq!(seeded.last_preset_id.as_deref(), Some("neon-tokyo"));
+        assert_eq!(
+            seeded.last_gpu_preset_id.as_deref(),
+            Some("gpu-geforce-emerald")
+        );
     }
 }

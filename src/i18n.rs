@@ -518,6 +518,10 @@ pub enum TextKey {
     ToastPreviewLiveOn,
     ToastDraftApplied,
     ToastDraftDiscarded,
+    BtnResetPresetDefault,
+    ToastPresetReset,
+    ToastDefaultEffectReset,
+    TooltipResetPreset,
 
     // Common Feedback & Toasts
     BtnDismiss,
@@ -747,6 +751,10 @@ impl TextKey {
         TextKey::ToastPreviewLiveOn,
         TextKey::ToastDraftApplied,
         TextKey::ToastDraftDiscarded,
+        TextKey::BtnResetPresetDefault,
+        TextKey::ToastPresetReset,
+        TextKey::ToastDefaultEffectReset,
+        TextKey::TooltipResetPreset,
         TextKey::BtnDismiss,
         TextKey::ToastAutostartEnabled,
         TextKey::ToastAutostartDisabled,
@@ -1999,6 +2007,26 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, ToastDraftDiscarded) => "Discarded unapplied preview changes",
         (ZhTw, ToastDraftDiscarded) => "已撤銷未套用的試看變更",
         (JaJp, ToastDraftDiscarded) => "未適用の試作変更を破棄しました",
+
+        (ZhCn, BtnResetPresetDefault) => "还原默认",
+        (EnUs, BtnResetPresetDefault) => "Reset Default",
+        (ZhTw, BtnResetPresetDefault) => "還原預設",
+        (JaJp, BtnResetPresetDefault) => "デフォルトに戻す",
+
+        (ZhCn, ToastPresetReset) => "已还原预设默认配置",
+        (EnUs, ToastPresetReset) => "Restored preset defaults",
+        (ZhTw, ToastPresetReset) => "已還原預設配置",
+        (JaJp, ToastPresetReset) => "プリセット初期設定を復元しました",
+
+        (ZhCn, ToastDefaultEffectReset) => "已还原为默认光效配置",
+        (EnUs, ToastDefaultEffectReset) => "Restored factory default lighting",
+        (ZhTw, ToastDefaultEffectReset) => "已還原為預設光效配置",
+        (JaJp, ToastDefaultEffectReset) => "初期ライティング設定を復元しました",
+
+        (ZhCn, TooltipResetPreset) => "一键还原当前预设的默认配色与参数",
+        (EnUs, TooltipResetPreset) => "Restore this preset's default colors and parameters",
+        (ZhTw, TooltipResetPreset) => "一鍵還原目前預設的配色與參數",
+        (JaJp, TooltipResetPreset) => "このプリセットの初期配色とパラメータを復元",
 
         (ZhCn, ToastLightingServiceStopped) => "已停止 LightingService，正在重新连接控制器...",
         (EnUs, ToastLightingServiceStopped) => "Stopped LightingService, reconnecting controller...",

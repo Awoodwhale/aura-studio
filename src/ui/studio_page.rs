@@ -1302,6 +1302,113 @@ fn set_active_slot_rgb(color: Rgb) {
     });
 }
 
+fn reset_target_preset_label(lang: ResolvedLang) -> Option<String> {
+    let preset_id = store::reset_target_preset_id()?;
+    let cfg = store::effective_studio_config();
+    let fallback = cfg
+        .presets
+        .iter()
+        .find(|p| p.id == preset_id)
+        .map(|p| p.name.as_str())
+        .unwrap_or(preset_id.as_str());
+    Some(i18n::preset_name(lang, &preset_id, fallback).to_string())
+}
+
+fn reset_preset_default_pill() -> impl IntoElement {
+    let modified = store::is_modified_from_preset_default;
+
+    button()
+        .on_press(|| store::reset_to_preset_default())
+        .cursor_pointer()
+        .h(px(24.0))
+        .px_2p5()
+        .rounded_full()
+        .border_1()
+        .border_color(move || {
+            if modified() {
+                theme::accent_cyan()
+            } else {
+                theme::border_subtle()
+            }
+        })
+        .bg(move || {
+            if modified() {
+                theme::accent_cyan_dim()
+            } else {
+                theme::bg_surface()
+            }
+        })
+        .hover(move |s| {
+            if modified() {
+                s.bg(theme::accent_cyan_hover())
+                    .border_color(theme::accent_cyan_bright())
+            } else {
+                s.bg(theme::bg_hover()).border_color(theme::border_default())
+            }
+        })
+        .active(|s| s.opacity(0.82))
+        .transition_colors()
+        .duration(180.0_f32)
+        .ease_out()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(icons::svg_icon_adaptive_reactive(
+            ICON_UNDO,
+            12.0,
+            move || {
+                if modified() {
+                    theme::accent_cyan()
+                } else {
+                    theme::text_muted()
+                }
+            },
+        ))
+        .child(
+            text(move || tr(store::lang(), TextKey::BtnResetPresetDefault))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || {
+                    if modified() {
+                        theme::accent_cyan()
+                    } else {
+                        theme::text_secondary()
+                    }
+                })
+                .transition_colors()
+                .duration(180.0_f32)
+                .ease_out(),
+        )
+        .tooltip(
+            tooltip()
+                .placement(Placement::Top)
+                .delay(220.0)
+                .px_2p5()
+                .py_1()
+                .rounded(px(6.0))
+                .bg(theme::bg_elevated())
+                .border_1()
+                .border_color(theme::border_default())
+                .child(
+                    text(move || {
+                        let lang = store::lang();
+                        let base = tr(lang, TextKey::TooltipResetPreset);
+                        match reset_target_preset_label(lang) {
+                            Some(name) => match lang {
+                                ResolvedLang::EnUs => format!("{base}: {name}"),
+                                ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => {
+                                    format!("{base}：{name}")
+                                }
+                            },
+                            None => base.to_string(),
+                        }
+                    })
+                    .text_xs()
+                    .text_color(theme::text_primary()),
+                ),
+        )
+}
+
 fn color_studio_card() -> impl IntoElement {
     let bar_w = signal(380.0_f32);
 
@@ -1314,6 +1421,7 @@ fn color_studio_card() -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .justify_between()
+                .gap_2()
                 .child(
                     view()
                         .flex_row()
@@ -1329,34 +1437,42 @@ fn color_studio_card() -> impl IntoElement {
                         })),
                 )
                 .child(
-                    // Crisp adaptive active Hex readout pill with live swatch dot
                     view()
-                        .px_2p5()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(theme::bg_surface())
-                        .border_1()
-                        .border_color(theme::border_default())
                         .flex_row()
                         .items_center()
                         .gap_1p5()
+                        .flex_shrink(0.0)
+                        .child(reset_preset_default_pill())
                         .child(
+                            // Crisp adaptive active Hex readout pill with live swatch dot
                             view()
-                                .size(px(8.0))
+                                .h(px(24.0))
+                                .px_2p5()
                                 .rounded_full()
+                                .bg(theme::bg_surface())
                                 .border_1()
-                                .border_color(theme::border_strong())
-                                .bg(move || {
-                                    let c = active_slot_rgb();
-                                    theme::solid(rgb_u8(c.r, c.g, c.b))
-                                }),
-                        )
-                        .child(
-                            text(move || active_slot_rgb().to_hex())
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .tabular_nums()
-                                .text_color(theme::text_primary()),
+                                .border_color(theme::border_default())
+                                .flex_row()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    view()
+                                        .size(px(8.0))
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_color(theme::border_strong())
+                                        .bg(move || {
+                                            let c = active_slot_rgb();
+                                            theme::solid(rgb_u8(c.r, c.g, c.b))
+                                        }),
+                                )
+                                .child(
+                                    text(move || active_slot_rgb().to_hex())
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .tabular_nums()
+                                        .text_color(theme::text_primary()),
+                                ),
                         ),
                 ),
         )

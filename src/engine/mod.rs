@@ -487,7 +487,8 @@ impl AuraEngine {
                             }
                         }
                     }
-                    cfg.active_gpu_preset_id = Some(p.id);
+                    cfg.active_gpu_preset_id = Some(p.id.clone());
+                    cfg.last_gpu_preset_id = Some(p.id);
                     return;
                 }
 
@@ -516,8 +517,10 @@ impl AuraEngine {
                         }
                     }
                 }
-                cfg.active_preset_id = Some(p.id);
+                cfg.active_preset_id = Some(p.id.clone());
+                cfg.last_preset_id = Some(p.id);
                 cfg.active_gpu_preset_id = None;
+                cfg.last_gpu_preset_id = None;
             }
         })
     }
@@ -545,7 +548,8 @@ impl AuraEngine {
                             }
                         }
                     }
-                    cfg.active_gpu_preset_id = Some(p.id);
+                    cfg.active_gpu_preset_id = Some(p.id.clone());
+                    cfg.last_gpu_preset_id = Some(p.id);
                 } else {
                     cfg.master_power = gpu_eff.mode != EffectMode::Off;
                     cfg.sync_all = true;
@@ -553,8 +557,10 @@ impl AuraEngine {
                     for z in &mut cfg.zones {
                         z.effect = gpu_eff.clone();
                     }
-                    cfg.active_preset_id = Some(p.id);
+                    cfg.active_preset_id = Some(p.id.clone());
+                    cfg.last_preset_id = Some(p.id);
                     cfg.active_gpu_preset_id = None;
+                    cfg.last_gpu_preset_id = None;
                 }
             }
         })
@@ -571,8 +577,10 @@ impl AuraEngine {
                 for z in &mut cfg.zones {
                     z.effect = eff.clone();
                 }
-                cfg.active_preset_id = Some(p.id);
+                cfg.active_preset_id = Some(p.id.clone());
+                cfg.last_preset_id = Some(p.id);
                 cfg.active_gpu_preset_id = None;
+                cfg.last_gpu_preset_id = None;
             }
         })
     }
@@ -616,10 +624,15 @@ impl AuraEngine {
                     z.effect = eff.clone();
                 }
             }
-            cfg.active_preset_id = linked
+            let resolved_preset_id = linked
                 .filter(|id| !id.is_empty() && cfg.presets.iter().any(|p| p.id == *id))
                 .map(|id| id.to_string());
+            cfg.active_preset_id = resolved_preset_id.clone();
+            if let Some(id) = resolved_preset_id {
+                cfg.last_preset_id = Some(id);
+            }
             cfg.active_gpu_preset_id = None;
+            cfg.last_gpu_preset_id = None;
             if let Some(gamma) = enable_gamma {
                 cfg.gamma_correction = gamma;
             }
@@ -667,8 +680,10 @@ impl AuraEngine {
                 channel_effects: Vec::new(),
             };
             cfg.presets.push(preset);
-            cfg.active_preset_id = Some(id);
+            cfg.active_preset_id = Some(id.clone());
+            cfg.last_preset_id = Some(id);
             cfg.active_gpu_preset_id = None;
+            cfg.last_gpu_preset_id = None;
         })
     }
 
@@ -680,6 +695,12 @@ impl AuraEngine {
             }
             if cfg.active_gpu_preset_id.as_deref() == Some(preset_id) {
                 cfg.active_gpu_preset_id = None;
+            }
+            if cfg.last_preset_id.as_deref() == Some(preset_id) {
+                cfg.last_preset_id = None;
+            }
+            if cfg.last_gpu_preset_id.as_deref() == Some(preset_id) {
+                cfg.last_gpu_preset_id = None;
             }
         })
     }
@@ -1272,6 +1293,11 @@ mod tests {
         // 5. Apply `gpu-stealth-off` — turns OFF only GPU while keeping fans powered ON!
         let blackout = engine.apply_preset("gpu-stealth-off");
         assert!(blackout.master_power);
+        assert_eq!(blackout.last_preset_id.as_deref(), Some("cyber-ice-fire"));
+        assert_eq!(
+            blackout.last_gpu_preset_id.as_deref(),
+            Some("gpu-stealth-off")
+        );
         assert_eq!(blackout.zones[0].effect.mode, EffectMode::AuroraSilk);
         let off_gpu = blackout
             .zones
@@ -1279,5 +1305,13 @@ mod tests {
             .find(|z| z.kind == crate::hal::ZoneKind::Gpu)
             .unwrap();
         assert_eq!(off_gpu.effect.mode, EffectMode::Off);
+
+        // 6. Save & delete custom preset updates and clears `last_preset_id` cleanly
+        let saved = engine.save_custom_preset("My Test Rig".to_string(), vec![]);
+        let custom_id = saved.active_preset_id.clone().expect("custom id saved");
+        assert_eq!(saved.last_preset_id.as_deref(), Some(custom_id.as_str()));
+        let after_del = engine.delete_preset(&custom_id);
+        assert_eq!(after_del.active_preset_id, None);
+        assert_eq!(after_del.last_preset_id, None);
     }
 }
