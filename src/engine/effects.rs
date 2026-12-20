@@ -289,7 +289,12 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
         EffectMode::Comet => {
             let head = (t * 0.72).rem_euclid(1.0) * n as f32;
             let tail_frac = (0.30 + smoothness * 0.35) / scale.sqrt().max(0.5);
-            let tail_len = (n as f32 * tail_frac).clamp(3.0, n as f32);
+            let tail_len = if n == 1 {
+                tail_frac.clamp(0.25, 0.92)
+            } else {
+                let min_tail = 3.0_f32.min(n as f32);
+                (n as f32 * tail_frac).clamp(min_tail, n as f32)
+            };
             let ambient = cfg.tertiary.scale(bright * 0.12);
 
             for (i, px) in out.iter_mut().enumerate() {
@@ -515,6 +520,42 @@ mod tests {
     use super::*;
     use crate::engine::config::{AppConfig, builtin_presets};
     use crate::hal::{RgbController, VirtualDemoController};
+
+    #[test]
+    fn all_14_effects_never_panic_on_edge_led_counts() {
+        for &mode in EffectMode::ALL {
+            for &led_count in &[0usize, 1, 2, 3, 20, 120] {
+                for &reverse in &[false, true] {
+                    let cfg = EffectConfig {
+                        mode,
+                        primary: Rgb::new(0, 229, 255),
+                        secondary: Rgb::new(255, 42, 133),
+                        tertiary: Rgb::new(30, 27, 75),
+                        brightness: 90,
+                        speed: 65,
+                        reverse,
+                        scale: 120,
+                        zone_phase: 25,
+                        smoothness: 75,
+                        ..EffectConfig::default()
+                    };
+                    let ctx = RenderContext {
+                        time_s: 1.75,
+                        zone_index: 3,
+                        temp_c: Some(54.0),
+                        cpu_load_pct: 32.0,
+                        audio_peak: 0.6,
+                    };
+                    let frame = render_effect(&cfg, led_count, &ctx);
+                    assert_eq!(
+                        frame.len(),
+                        led_count.clamp(1, 500),
+                        "mode={mode:?} led_count={led_count}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn gamma_22_lut_monotonic_and_bounded() {

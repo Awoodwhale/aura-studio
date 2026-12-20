@@ -78,8 +78,8 @@ const PALIT_V2_CTRL_OFF: u8 = 0x00;
 const PALIT_V2_CTRL_DIRECT: u8 = 0x01;
 const PALIT_V2_MODE_STATIC: u8 = 0x00;
 
-/// Rate-limit GPU I2C updates to <= 20 Hz to prevent bus contention with telemetry/driver.
-const MIN_I2C_WRITE_INTERVAL: Duration = Duration::from_millis(50);
+/// Rate-limit GPU I2C updates to ~12.5 Hz to prevent driver RM-lock micro-stutter on DWM/games.
+const MIN_I2C_WRITE_INTERVAL: Duration = Duration::from_millis(80);
 
 /// Exact x64 `NV_I2C_INFO_V3` structure passed to `NvAPI_I2CReadEx` / `NvAPI_I2CWriteEx`.
 ///
@@ -808,10 +808,17 @@ impl RgbController for NvApiGpuController {
             return res;
         }
 
-        // Deduplicate identical live RGB color.
-        if self.initialized && !self.is_hw_off && self.last_rgb == Some(rgb) {
-            self.pending_rgb = None;
-            return Ok(());
+        // Deduplicate identical (or imperceptible <=2 sum-delta) live RGB colors to minimize I2C bus traffic.
+        if self.initialized && !self.is_hw_off {
+            if let Some(prev) = self.last_rgb {
+                let delta = (rgb[0] as i16 - prev[0] as i16).abs()
+                    + (rgb[1] as i16 - prev[1] as i16).abs()
+                    + (rgb[2] as i16 - prev[2] as i16).abs();
+                if delta <= 2 {
+                    self.pending_rgb = None;
+                    return Ok(());
+                }
+            }
         }
 
         // Rate-limit live I2C updates to <= 20 Hz without blocking the 30 FPS fan loop.
