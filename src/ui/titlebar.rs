@@ -1,9 +1,8 @@
 //! Unified 40pt frameless Windows 11 integrated titlebar (adaptive Light & Dark).
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::sync::OnceLock;
 
 use nsh_base::{button, title_bar};
-use nsh_core::canvas::CanvasGradient;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
@@ -82,65 +81,56 @@ fn brand_section() -> impl IntoElement {
         )
 }
 
-/// Crisp 22x22 Direct2D vector Aura Studio brand emblem (luminous conic ring + aurora prism core).
+/// Exact Windows app icon PNG bytes (`assets/logo.png`, 256×256) embedded at compile time.
+const APP_LOGO_PNG: &[u8] = include_bytes!("../../assets/logo.png");
+
+const BASE64_TABLE: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Pure-Rust RFC 4648 standard Base64 encoder for inline image `data:` URIs.
+fn encode_base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = chunk.get(1).copied().map(u32::from).unwrap_or(0);
+        let b2 = chunk.get(2).copied().map(u32::from).unwrap_or(0);
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(BASE64_TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(BASE64_TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            BASE64_TABLE[((n >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            BASE64_TABLE[(n & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Cached `data:image/png;base64,...` URI for the embedded Windows app icon.
+fn app_logo_data_uri() -> &'static str {
+    static DATA_URI: OnceLock<String> = OnceLock::new();
+    DATA_URI
+        .get_or_init(|| format!("data:image/png;base64,{}", encode_base64(APP_LOGO_PNG)))
+        .as_str()
+}
+
+/// Renders the pixel-exact Aura Studio Windows app icon (`assets/logo.png`) at `size_pt` × `size_pt`.
+pub fn app_logo_image(size_pt: f32) -> impl IntoElement {
+    image(ImageSrc::from(app_logo_data_uri()).size(size(px(size_pt), px(size_pt))))
+        .size(px(size_pt))
+        .object_fit(ResizeMode::Contain)
+        .rounded(px((size_pt * 0.24).round()))
+        .flex_shrink(0.0)
+}
+
+/// Pixel-exact 24×24 Aura Studio brand emblem matching the Windows app icon (`assets/logo.png`).
 fn brand_logo_mark() -> impl IntoElement {
-    canvas(|| {
-        let is_dark = nsh_core::prelude::dark();
-        let s = 22.0_f32;
-        let c = s * 0.5;
-        let ring_r = 7.4_f32;
-
-        let conic = CanvasGradient::conic(radians(-FRAC_PI_2), point(px(c), px(c)))
-            .add_color_stop(percentage(0.0), rgb(theme::ACCENT_CYAN_BRIGHT))
-            .add_color_stop(percentage(0.36), rgb(theme::ACCENT_VIOLET))
-            .add_color_stop(percentage(0.68), rgb(theme::ACCENT_PINK))
-            .add_color_stop(percentage(1.0), rgb(theme::ACCENT_CYAN_BRIGHT));
-
-        let core_glow = CanvasGradient::radial(
-            point(px(c), px(c)),
-            px(0.5),
-            point(px(c), px(c)),
-            px(5.2),
-        )
-        .add_color_stop(percentage(0.0), theme::rgba_u8(56, 189, 248, 220))
-        .add_color_stop(percentage(0.55), theme::rgba_u8(139, 92, 246, 100))
-        .add_color_stop(percentage(1.0), theme::rgba_u8(139, 92, 246, 0));
-
-        Painter::new()
-            .fill_color(if is_dark { rgb(0x111725) } else { rgb(0x0F172A) })
-            .stroke_color(if is_dark {
-                theme::rgba_u8(148, 163, 184, 48)
-            } else {
-                theme::rgba_u8(15, 23, 42, 60)
-            })
-            .line_width(1.0)
-            .begin_path()
-            .round_rect(
-                bounds(point(px(0.5), px(0.5)), size(px(s - 1.0), px(s - 1.0))),
-                px(6.0),
-            )
-            .fill()
-            .stroke()
-            .fill_style(core_glow)
-            .begin_path()
-            .arc(c, c, 5.2, 0.0, TAU)
-            .fill()
-            .stroke_style(conic)
-            .line_width(2.0)
-            .begin_path()
-            .arc(c, c, ring_r, 0.0, TAU)
-            .stroke()
-            .fill_color(rgb(0xF8FAFC))
-            .begin_path()
-            .move_to(c, c - 3.2)
-            .line_to(c + 2.6, c)
-            .line_to(c, c + 3.2)
-            .line_to(c - 2.6, c)
-            .close_path()
-            .fill()
-    })
-    .size(px(22.0))
-    .flex_shrink(0.0)
+    app_logo_image(24.0)
 }
 
 /// Center-left active page heading.
@@ -416,5 +406,22 @@ mod tests {
         cfg.active_preset_id = None;
         assert_eq!(active_mode_icon(&cfg, EffectMode::CyberFire), ICON_FLAME);
         assert_eq!(active_mode_icon(&cfg, EffectMode::Starlight), ICON_STAR);
+    }
+
+    #[test]
+    fn app_logo_data_uri_round_trips_exact_embedded_png() {
+        let uri = app_logo_data_uri();
+        assert!(
+            uri.starts_with("data:image/png;base64,"),
+            "expected PNG base64 data URI prefix"
+        );
+        let (mime, decoded) =
+            nsh_core::image::decode_data_uri(uri).expect("nsh_core should decode logo data URI");
+        assert_eq!(mime, "image/png");
+        assert_eq!(decoded, APP_LOGO_PNG);
+        assert!(
+            decoded.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "decoded bytes must start with PNG magic signature"
+        );
     }
 }

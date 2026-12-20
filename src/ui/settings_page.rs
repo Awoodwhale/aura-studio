@@ -10,7 +10,7 @@ use crate::store;
 use crate::ui::controls::{action_button, card, section_title, status_badge, styled_switch};
 use crate::ui::icons::{
     ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_REFRESH, ICON_SHIELD_ALERT,
-    ICON_SHIELD_CHECK, ICON_STUDIO, ICON_SUN, svg_icon_adaptive, svg_icon_adaptive_reactive,
+    ICON_SHIELD_CHECK, ICON_SUN, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -784,20 +784,7 @@ fn about_card() -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap_3()
-                        .child(
-                            view()
-                                .size(px(36.0))
-                                .flex_shrink_0()
-                                .rounded(px(9.0))
-                                .bg_linear_to_br()
-                                .gradient_from(theme::accent_cyan_dim())
-                                .gradient_to(theme::accent_violet_dim())
-                                .border_1()
-                                .border_color(theme::border_default())
-                                .items_center()
-                                .justify_center()
-                                .child(svg_icon_adaptive(ICON_STUDIO, 18.0, theme::accent_cyan())),
-                        )
+                        .child(crate::ui::titlebar::app_logo_image(36.0))
                         .child(
                             view()
                                 .gap_0p5()
