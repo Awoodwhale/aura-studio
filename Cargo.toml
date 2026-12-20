@@ -1,6 +1,6 @@
 [package]
 name = "aura-studio"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 description = "Zero-bloat native Rust + NSH RGB lighting console for ASUS Aura USB motherboards (TUF B850M-PLUS 0B05:1BED)"
 

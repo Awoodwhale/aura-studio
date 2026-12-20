@@ -10,6 +10,7 @@
 </p>
 
 <p>
+  <a href="https://github.com/Awoodwhale/aura-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Awoodwhale/aura-studio?style=flat-square&color=06B6D4&label=Release" alt="Release" /></a>
   <img src="https://img.shields.io/badge/Rust-2024_Edition-EA580C?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-0078D4?style=flat-square" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/UI-Direct2D_Native-06B6D4?style=flat-square" alt="Direct2D Native" />
@@ -158,14 +159,29 @@
 ---
 
 <a id="quickstart"></a>
-## 快速开始 & 编译安装
+## 快速开始 & 安装
 
-### 环境要求
+### 方式 A：直接下载 `v1.0.0` 预编译包（推荐，开箱即用）
+
+无需安装 Rust 工具链或任何额外运行库，直接前往 [**GitHub Releases 最新版本**](https://github.com/Awoodwhale/aura-studio/releases/latest) 下载：
+
+- **单文件便携版（`aura-studio-v1.0.0-windows-x64.exe`）**：下载后双击即可运行，无须安装。
+- **完整便携包（`aura-studio-v1.0.0-windows-x64.zip`）**：内含主程序、`README.md`、本机安装脚本与华硕服务切换脚本。解压后可直接运行 `aura-studio.exe`，或执行安装脚本一键部署到 `%LOCALAPPDATA%\Programs\AuraStudio` 并创建「开始菜单」快捷方式：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
+```
+
+> 发布页随附 `SHA256SUMS.txt`，可在 PowerShell 中运行 `Get-FileHash .\aura-studio-v1.0.0-windows-x64.exe -Algorithm SHA256` 核对文件完整性。
+
+### 方式 B：从源码编译安装
+
+#### 环境要求
 
 - **操作系统**：Windows 10 / 11（64 位）
 - **编译工具**：Rust 工具链（`rustup`，支持 Rust 2024 edition）+ Visual Studio C++ Build Tools（MSVC）
 
-### 常用命令（Windows PowerShell）
+#### 常用命令（Windows PowerShell）
 
 ```powershell
 # 1. 运行单元测试（无需连接真实灯控硬件）

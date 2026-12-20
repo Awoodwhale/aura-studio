@@ -728,7 +728,7 @@ fn about_card() -> impl IntoElement {
                                                 .text_color(theme::text_primary()),
                                         )
                                         .child(status_badge(
-                                            || "v2.0".to_string(),
+                                            || format!("v{}", env!("CARGO_PKG_VERSION")),
                                             theme::ACCENT_CYAN,
                                             theme::ACCENT_CYAN_DIM,
                                         )),
@@ -736,8 +736,9 @@ fn about_card() -> impl IntoElement {
                                 .child(
                                     text(move || {
                                         format!(
-                                            "{} 2.0 · Open-Source Rust + Direct2D",
-                                            tr(store::lang(), TextKey::AboutVersion)
+                                            "{} {} · Open-Source Rust + Direct2D",
+                                            tr(store::lang(), TextKey::AboutVersion),
+                                            env!("CARGO_PKG_VERSION")
                                         )
                                     })
                                     .text_xs()

@@ -254,6 +254,11 @@ Start-Sleep -Milliseconds 1200
 Get-Process -Name "aura-studio" | Select-Object Id, MainWindowHandle, Path
 ```
 
+### Versioning & Release
+
+- **Single Source of Truth**: `Cargo.toml` (`version = "1.0.0"`) is the canonical application version. Both the About card UI (`src/ui/settings_page.rs`) and the Windows PE `FileVersion` / `ProductVersion` metadata (`build.rs`) read `env!("CARGO_PKG_VERSION")` at compile time — never hardcode version numbers elsewhere.
+- **Release Cadence**: Future releases increment Semantic Versioning (SemVer) from `v1.0.0` (e.g., `1.0.1` for patches, `1.1.0` for features), tagging `v<major>.<minor>.<patch>` and verifying `(Get-Item target\release\aura-studio.exe).VersionInfo` before publishing GitHub Release artifacts.
+
 ---
 
 ## 6. How to Extend Cleanly

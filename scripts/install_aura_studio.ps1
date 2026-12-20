@@ -8,7 +8,12 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $srcExe = Join-Path $repoRoot "target\release\aura-studio.exe"
 if (-not (Test-Path $srcExe)) {
-    throw "Release binary not found: $srcExe. Please run 'cargo build --release' first."
+    $bundledExe = Join-Path $repoRoot "aura-studio.exe"
+    if (Test-Path $bundledExe) {
+        $srcExe = $bundledExe
+    } else {
+        throw "Release binary not found: $srcExe (or $bundledExe). Please run 'cargo build --release' first."
+    }
 }
 
 $installDir = Join-Path $env:LOCALAPPDATA "Programs\AuraStudio"
