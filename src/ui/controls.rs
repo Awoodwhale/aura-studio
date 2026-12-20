@@ -3,6 +3,9 @@
 use nsh_base::{SliderValue, button, slider, switch};
 use nsh_core::prelude::*;
 
+use crate::i18n::{TextKey, tr};
+use crate::store;
+use crate::ui::icons::{ICON_REFRESH, svg_icon_adaptive};
 use crate::ui::theme;
 
 /// Standard adaptive SaaS content card (`12px` radius, hairline border).
@@ -226,5 +229,65 @@ pub fn status_badge(
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(adaptive_fg),
+        )
+}
+
+/// Shared asynchronous hardware & telemetry refresh button with animated spin feedback.
+pub fn refresh_devices_button() -> impl IntoElement {
+    button()
+        .on_press(|| store::refresh_devices())
+        .cursor_pointer()
+        .px_3()
+        .py_1p5()
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(move || {
+            if store::is_refreshing() {
+                theme::accent_cyan()
+            } else {
+                theme::border_default()
+            }
+        })
+        .bg(theme::bg_elevated())
+        .hover(|s| {
+            s.bg(theme::bg_hover()).border_color(move || {
+                if store::is_refreshing() {
+                    theme::accent_cyan()
+                } else {
+                    theme::border_strong()
+                }
+            })
+        })
+        .active(|s| s.opacity(0.78))
+        .transition_colors()
+        .duration(180.0_f32)
+        .ease_out()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .child(
+            when(store::is_refreshing, || {
+                view()
+                    .size(px(14.0))
+                    .items_center()
+                    .justify_center()
+                    .animate_spin()
+                    .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+            })
+            .otherwise(|| {
+                view()
+                    .size(px(14.0))
+                    .items_center()
+                    .justify_center()
+                    .animate_none()
+                    .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
+            }),
+        )
+        .child(
+            text(move || tr(store::lang(), TextKey::BtnReconnect))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::text_primary()),
         )
 }

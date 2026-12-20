@@ -8,24 +8,11 @@
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
+use crate::engine::config::EffectMode;
+
 // ---------------------------------------------------------------------------
 // Helper renderers
 // ---------------------------------------------------------------------------
-
-/// Render a static-colored inline SVG icon (`size_pt` × `size_pt`) tinted via
-/// `currentColor` to `0xRRGGBB`.
-pub fn svg_icon(markup: &'static str, size_pt: f32, color: u32) -> impl IntoElement {
-    svg(ImageSrc::svg_markup(markup))
-        .size(px(size_pt))
-        .text_color(rgb(color))
-}
-
-/// Render an inline SVG icon tinted with an explicit `Rgba` color.
-pub fn svg_icon_rgba(markup: &'static str, size_pt: f32, color: Rgba) -> impl IntoElement {
-    svg(ImageSrc::svg_markup(markup))
-        .size(px(size_pt))
-        .text_color(color)
-}
 
 /// Render an inline SVG icon tinted with an `AdaptiveColor` (auto-updates with Light/Dark theme).
 pub fn svg_icon_adaptive(
@@ -49,15 +36,24 @@ pub fn svg_icon_adaptive_reactive(
         .text_color(color)
 }
 
-/// Render an inline SVG icon whose tint color updates reactively from a closure.
-pub fn svg_icon_reactive(
-    markup: &'static str,
-    size_pt: f32,
-    color: impl Fn() -> Rgba + 'static,
-) -> impl IntoElement {
-    svg(ImageSrc::svg_markup(markup))
-        .size(px(size_pt))
-        .text_color(color)
+/// Map any of the 14 `EffectMode` variants to its matching vector icon constant.
+pub fn effect_mode_icon(mode: EffectMode) -> &'static str {
+    match mode {
+        EffectMode::Static => ICON_CIRCLE_DOT,
+        EffectMode::Breathing => ICON_SUN,
+        EffectMode::ColorCycle => ICON_PALETTE,
+        EffectMode::Off => ICON_POWER,
+        EffectMode::AuroraSilk => ICON_WAVES,
+        EffectMode::GradientFlow => ICON_STUDIO,
+        EffectMode::PlasmaFlow => ICON_ZAP,
+        EffectMode::Starlight => ICON_STAR,
+        EffectMode::RainbowWave => ICON_WAVES,
+        EffectMode::NeonPulse => ICON_ACTIVITY,
+        EffectMode::Comet => ICON_ARROW_RIGHT,
+        EffectMode::CyberFire => ICON_FLAME,
+        EffectMode::TemperatureSync => ICON_THERMOMETER,
+        EffectMode::AudioReactive => ICON_VOLUME,
+    }
 }
 
 /// Map a zone kind identifier (`"case_fan"` / `"CaseFan"`, `"led_strip"`, `"aio_pump"`,
@@ -145,9 +141,6 @@ pub const ICON_SUN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 /// Eye / show preview icon.
 pub const ICON_EYE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>"#;
 
-/// Eye-off / hide preview icon.
-pub const ICON_EYE_OFF: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg>"#;
-
 /// Shield alert icon (LightingService conflict / overlay warning).
 pub const ICON_SHIELD_ALERT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>"#;
 
@@ -159,9 +152,6 @@ pub const ICON_INFO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 
 /// Dismiss / close icon.
 pub const ICON_X: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>"#;
-
-/// Save action icon.
-pub const ICON_SAVE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>"#;
 
 /// Link / sync all zones icon.
 pub const ICON_LINK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>"#;
@@ -216,11 +206,11 @@ pub const ICON_THERMOMETER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" vi
 /// Load / utilization dial icon (gauge).
 pub const ICON_GAUGE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>"#;
 
-/// CPU processor icon.
-pub const ICON_CPU: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>"#;
+/// CPU processor icon (shares the hardware chip glyph with `ICON_DEVICES`).
+pub const ICON_CPU: &str = ICON_DEVICES;
 
-/// System memory / VRAM icon.
-pub const ICON_MEMORY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="10" rx="2"/><path d="M6 16v3"/><path d="M10 16v3"/><path d="M14 16v3"/><path d="M18 16v3"/><path d="M7 10v2"/><path d="M12 10v2"/><path d="M17 10v2"/></svg>"#;
+/// System memory / VRAM icon (shares the DIMM glyph with `ICON_RAM`).
+pub const ICON_MEMORY: &str = ICON_RAM;
 
 /// Audio peak / reactive sound icon.
 pub const ICON_VOLUME: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>"#;
@@ -279,12 +269,10 @@ pub const ALL_ICONS: &[(&str, &str)] = &[
     ("ICON_CHECK", ICON_CHECK),
     ("ICON_SUN", ICON_SUN),
     ("ICON_EYE", ICON_EYE),
-    ("ICON_EYE_OFF", ICON_EYE_OFF),
     ("ICON_SHIELD_ALERT", ICON_SHIELD_ALERT),
     ("ICON_SHIELD_CHECK", ICON_SHIELD_CHECK),
     ("ICON_INFO", ICON_INFO),
     ("ICON_X", ICON_X),
-    ("ICON_SAVE", ICON_SAVE),
     ("ICON_LINK", ICON_LINK),
     ("ICON_GLOBE", ICON_GLOBE),
     ("ICON_PALETTE", ICON_PALETTE),

@@ -244,13 +244,11 @@ pub fn preview_edit_layout() -> bool {
     state().with(|s| s.preview_edit_layout.get())
 }
 
-pub fn set_preview_edit_layout(editing: bool) {
-    state().with(|s| s.preview_edit_layout.set(editing));
-}
-
 pub fn toggle_preview_edit_layout() {
-    let cur = state().with(|s| s.preview_edit_layout.get_untracked());
-    set_preview_edit_layout(!cur);
+    state().with(|s| {
+        let cur = s.preview_edit_layout.get_untracked();
+        s.preview_edit_layout.set(!cur);
+    });
 }
 
 pub fn set_zone_layout(zone_id: &str, layout: ChassisSlotLayout) {
@@ -534,27 +532,6 @@ fn enter_per_zone_mode(c: &mut AppConfig) {
         }
         c.sync_all = false;
     }
-}
-
-pub fn toggle_sync() {
-    let cfg = AuraEngine::global().update_config(|c| {
-        if c.sync_all {
-            enter_per_zone_mode(c);
-        } else {
-            c.sync_all = true;
-            c.active_gpu_preset_id = None;
-        }
-        c.active_preset_id = None;
-    });
-    state().with(|s| {
-        if cfg.sync_all {
-            s.target.set(EditTarget::Global);
-        } else if matches!(s.target.get_untracked(), EditTarget::Global) {
-            s.target.set(default_target_for_config(&cfg));
-        }
-        s.config.set(cfg);
-    });
-    force_refresh_frame();
 }
 
 pub fn set_target(target: EditTarget) {
@@ -1485,16 +1462,6 @@ pub fn show_main_window() {
     force_refresh_frame();
 }
 
-pub fn hide_main_window() {
-    AuraEngine::global().set_ui_visible(false);
-    state().with(|s| s.main_open.set(false));
-}
-
-pub fn set_toast(msg: impl Into<String>) {
-    let text = msg.into();
-    state().with(|s| s.toast_msg.set(Some(text)));
-}
-
 pub fn clear_toast() {
     state().with(|s| s.toast_msg.set(None));
 }
@@ -1537,12 +1504,6 @@ pub fn set_presets_tab(tab: PresetsSubView) {
 
 pub fn open_presets_guide() {
     set_presets_tab(PresetsSubView::Guide);
-    set_page(AppPage::Presets);
-}
-
-pub fn open_gpu_presets() {
-    set_vibe_filter("gpu");
-    set_presets_tab(PresetsSubView::Gallery);
     set_page(AppPage::Presets);
 }
 

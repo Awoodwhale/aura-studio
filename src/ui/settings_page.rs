@@ -4,13 +4,15 @@ use nsh_base::button;
 use nsh_core::prelude::*;
 
 use crate::engine::config::{AppTheme, CloseBehavior};
-use crate::engine::{ControllerStatus, DeviceStatusSnapshot};
+use crate::engine::ControllerStatus;
 use crate::i18n::{Language, TextKey, tr};
 use crate::store;
-use crate::ui::controls::{action_button, card, section_title, status_badge, styled_switch};
+use crate::ui::controls::{
+    action_button, card, refresh_devices_button, section_title, status_badge, styled_switch,
+};
 use crate::ui::icons::{
-    ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_REFRESH, ICON_SHIELD_ALERT,
-    ICON_SHIELD_CHECK, ICON_SUN, svg_icon_adaptive, svg_icon_adaptive_reactive,
+    ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_SHIELD_ALERT, ICON_SHIELD_CHECK,
+    ICON_SUN, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -433,86 +435,12 @@ fn rendering_switch_row(
 // Card 3 — Hardware Diagnostics & Service Guard
 // ---------------------------------------------------------------------------
 
-fn effective_controllers(st: &DeviceStatusSnapshot) -> Vec<ControllerStatus> {
-    if !st.controllers.is_empty() {
-        st.controllers.clone()
-    } else {
-        vec![ControllerStatus {
-            controller_id: String::new(),
-            display_name: st.display_name.clone(),
-            vendor: st.vendor.clone(),
-            connected: st.connected,
-            is_virtual: st.is_virtual,
-            diagnostics: st.diagnostics.clone(),
-            last_error: st.last_error.clone(),
-            zones_count: st.zones_count,
-        }]
-    }
-}
-
-fn refresh_devices_button() -> impl IntoElement {
-    button()
-        .on_press(|| store::refresh_devices())
-        .cursor_pointer()
-        .px_3()
-        .py_1p5()
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(move || {
-            if store::is_refreshing() {
-                theme::accent_cyan()
-            } else {
-                theme::border_default()
-            }
-        })
-        .bg(theme::bg_elevated())
-        .hover(|s| {
-            s.bg(theme::bg_hover()).border_color(move || {
-                if store::is_refreshing() {
-                    theme::accent_cyan()
-                } else {
-                    theme::border_strong()
-                }
-            })
-        })
-        .active(|s| s.opacity(0.78))
-        .transition_colors()
-        .duration(180.0_f32)
-        .ease_out()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap_1p5()
-        .child(
-            when(store::is_refreshing, || {
-                view()
-                    .size(px(14.0))
-                    .items_center()
-                    .justify_center()
-                    .animate_spin()
-                    .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
-            })
-            .otherwise(|| {
-                view()
-                    .size(px(14.0))
-                    .items_center()
-                    .justify_center()
-                    .animate_none()
-                    .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
-            }),
-        )
-        .child(
-            text(move || tr(store::lang(), TextKey::BtnReconnect))
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme::text_primary()),
-        )
-}
-
 fn diagnostics_and_guard_card() -> impl IntoElement {
     let status_sig = computed(|| store::state().with(|s| s.status.get()));
     let controllers_sig = computed(move || {
-        effective_controllers(&status_sig.get())
+        status_sig
+            .get()
+            .effective_controllers()
             .into_iter()
             .enumerate()
             .collect::<Vec<(usize, ControllerStatus)>>()

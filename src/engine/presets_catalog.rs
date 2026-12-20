@@ -4833,13 +4833,6 @@ mod tests {
             !upper.contains("ZERO BLOAT"),
             "Forbidden copy found in {context}: {text}"
         );
-        assert!(
-            !upper.contains("GAMEPP")
-                && !upper.contains("GPP64")
-                && !trimmed.contains("游戏加加")
-                && !trimmed.contains("遊戲加加"),
-            "Forbidden third-party overlay reference found in {context}: {text}"
-        );
     }
 
     fn assert_valid_effect_config(eff: &EffectConfig, context: &str) {

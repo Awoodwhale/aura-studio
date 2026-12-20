@@ -16,15 +16,15 @@ use nsh_base::{button, input, switch};
 use nsh_core::prelude::*;
 
 use crate::engine::config::{EffectMode, ZoneConfig, ZoneKind};
-use crate::engine::{ControllerStatus, DeviceStatusSnapshot};
+use crate::engine::ControllerStatus;
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store;
 use crate::telemetry::{GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry};
-use crate::ui::controls::{card, labeled_slider, section_title};
+use crate::ui::controls::{card, labeled_slider, refresh_devices_button, section_title};
 use crate::ui::icons::{
     self, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU, ICON_DEVICES, ICON_FAN,
-    ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY, ICON_REFRESH, ICON_SETTINGS, ICON_THERMOMETER,
-    ICON_ZAP, svg_icon_adaptive, svg_icon_adaptive_reactive,
+    ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY, ICON_SETTINGS, ICON_THERMOMETER, ICON_ZAP,
+    svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -59,65 +59,7 @@ fn page_header() -> impl IntoElement {
                         .text_color(theme::text_secondary()),
                 ),
         )
-        .child(
-            button()
-                .on_press(|| {
-                    store::refresh_devices();
-                })
-                .cursor_pointer()
-                .px_3()
-                .py_1p5()
-                .rounded(px(8.0))
-                .bg(theme::bg_elevated())
-                .border_1()
-                .border_color(move || {
-                    if store::is_refreshing() {
-                        theme::accent_cyan()
-                    } else {
-                        theme::border_default()
-                    }
-                })
-                .hover(|s| {
-                    s.bg(theme::bg_hover()).border_color(move || {
-                        if store::is_refreshing() {
-                            theme::accent_cyan()
-                        } else {
-                            theme::border_strong()
-                        }
-                    })
-                })
-                .active(|s| s.opacity(0.78))
-                .transition_colors()
-                .duration(180.0_f32)
-                .ease_out()
-                .flex_row()
-                .items_center()
-                .gap_1p5()
-                .child(
-                    when(store::is_refreshing, || {
-                        view()
-                            .size(px(14.0))
-                            .items_center()
-                            .justify_center()
-                            .animate_spin()
-                            .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
-                    })
-                    .otherwise(|| {
-                        view()
-                            .size(px(14.0))
-                            .items_center()
-                            .justify_center()
-                            .animate_none()
-                            .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
-                    }),
-                )
-                .child(
-                    text(move || tr(store::lang(), TextKey::BtnReconnect))
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::text_primary()),
-                ),
-        )
+        .child(refresh_devices_button())
 }
 
 // ---------------------------------------------------------------------------
@@ -1156,23 +1098,6 @@ fn cpu_memory_card() -> impl IntoElement {
 // Section 2 — Connected Lighting Controllers & Clean Zone Cards
 // ---------------------------------------------------------------------------
 
-fn effective_controllers(st: &DeviceStatusSnapshot) -> Vec<ControllerStatus> {
-    if !st.controllers.is_empty() {
-        st.controllers.clone()
-    } else {
-        vec![ControllerStatus {
-            controller_id: String::new(),
-            display_name: st.display_name.clone(),
-            vendor: st.vendor.clone(),
-            connected: st.connected,
-            is_virtual: st.is_virtual,
-            diagnostics: st.diagnostics.clone(),
-            last_error: st.last_error.clone(),
-            zones_count: st.zones_count,
-        }]
-    }
-}
-
 fn zone_belongs_to_controller(
     zone: &ZoneConfig,
     ctrl_id: &str,
@@ -1199,7 +1124,9 @@ fn zone_belongs_to_controller(
 fn controller_and_zones_section() -> impl IntoElement {
     let status_sig = computed(|| store::state().with(|s| s.status.get()));
     let controllers_sig = computed(move || {
-        effective_controllers(&status_sig.get())
+        status_sig
+            .get()
+            .effective_controllers()
             .into_iter()
             .enumerate()
             .collect::<Vec<(usize, ControllerStatus)>>()
@@ -1221,11 +1148,11 @@ fn controller_and_zones_section() -> impl IntoElement {
 
 fn controller_group_view(
     entry_sig: ReadSignal<(usize, ControllerStatus)>,
-    status_sig: Memo<DeviceStatusSnapshot>,
+    status_sig: Memo<crate::engine::DeviceStatusSnapshot>,
 ) -> impl IntoElement {
     let matching_zones_sig = computed(move || {
         let (idx, ctrl) = entry_sig.get();
-        let all_ctrls = effective_controllers(&status_sig.get());
+        let all_ctrls = status_sig.get().effective_controllers();
         store::state()
             .with(|s| s.config.get().zones)
             .into_iter()
@@ -1486,7 +1413,7 @@ fn zone_card(zone_sig: ReadSignal<ZoneConfig>) -> impl IntoElement {
                                 .child(dynamic(move || {
                                     let kind = zone_sig.get().kind;
                                     let active = zone_status_sig.get().0;
-                                    let icon = icons::icon_for_zone_kind(zone_kind_id(kind));
+                                    let icon = icons::icon_for_zone_kind(kind.id());
                                     let color = if active {
                                         theme::accent_cyan()
                                     } else {
@@ -1723,7 +1650,7 @@ fn zone_calibration_accordion(
                                 let z = zone_sig.get();
                                 format!(
                                     "{} · {}",
-                                    i18n::zone_kind_label(lang, zone_kind_id(z.kind)),
+                                    i18n::zone_kind_label(lang, z.kind.id()),
                                     i18n::led_count_fmt(lang, z.led_count)
                                 )
                             })
@@ -1840,7 +1767,7 @@ fn zone_calibration_accordion(
                                     .gap_1p5()
                                     .children(ZoneKind::ALL.iter().copied().map(move |kind| {
                                         let id = zid_kind.clone();
-                                        let kind_str = zone_kind_id(kind);
+                                        let kind_str = kind.id();
                                         let icon_svg = icons::icon_for_zone_kind(kind_str);
                                         let is_active = move || zone_sig.get().kind == kind;
 
@@ -2038,18 +1965,6 @@ fn gradient_progress_bar(
                 .gradient_to(to)
                 .style_with(move |s| s.w(relative(frac_fn().clamp(0.0, 1.0)))),
         )
-}
-
-fn zone_kind_id(kind: ZoneKind) -> &'static str {
-    match kind {
-        ZoneKind::CaseFan => "case_fan",
-        ZoneKind::LedStrip => "led_strip",
-        ZoneKind::AioPump => "aio_pump",
-        ZoneKind::Motherboard => "motherboard",
-        ZoneKind::Ram => "ram",
-        ZoneKind::Gpu => "gpu",
-        ZoneKind::Custom => "custom",
-    }
 }
 
 fn thermal_color_adaptive(temp_c: Option<f32>) -> AdaptiveColor {

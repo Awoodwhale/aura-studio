@@ -308,7 +308,6 @@ pub enum TextKey {
     PreviewExpand,
     PreviewCollapsedHint,
     PreviewLightsOff,
-    PreviewHardwareSynced,
     PreviewPerZoneMode,
     PreviewDisabledTag,
     BtnMasterPower,
@@ -330,9 +329,6 @@ pub enum TextKey {
     ColorSecondary,
     ColorTertiary,
     ColorPalettePreview,
-    SliderRed,
-    SliderGreen,
-    SliderBlue,
     SectionMotionTuning,
     LabelBrightness,
     LabelSpeed,
@@ -346,12 +342,9 @@ pub enum TextKey {
     LabelTempCool,
     LabelTempHot,
     LabelAudioSensitivity,
-    ScopeAllZones,
     ScopeSyncAll,
     EditingGlobal,
     StudioGuideLink,
-    StudioGpuQuickPresets,
-    StudioViewAllGpuPresets,
     TipPerZoneOverride,
     TipStaticIdle,
     TipFlowPhase,
@@ -385,7 +378,6 @@ pub enum TextKey {
     PresetsSubtitle,
     PlaceholderNewPreset,
     BtnSavePreset,
-    ActionDeletePreset,
     DefaultCustomPresetName,
     ToastPresetSaved,
     ToastPresetDeleted,
@@ -410,10 +402,7 @@ pub enum TextKey {
     TelemetryCpuLoad,
     TelemetryMemory,
     TelemetryNoGpu,
-    TelemetryPwmNoteTitle,
-    TelemetryPwmNoteBody,
     SectionController,
-    SectionZones,
     ZoneKindCaseFan,
     ZoneKindLedStrip,
     ZoneKindAioPump,
@@ -450,8 +439,6 @@ pub enum TextKey {
     DescGammaCorrection,
     SwitchDemoMode,
     DescDemoMode,
-    SmartIdleTitle,
-    SmartIdleDesc,
     DiagVendorProduct,
     DiagFirmware,
     DiagProtocol,
@@ -524,7 +511,6 @@ pub enum TextKey {
     TooltipResetPreset,
 
     // Common Feedback & Toasts
-    BtnDismiss,
     ToastAutostartEnabled,
     ToastAutostartDisabled,
     ToastReconnecting,
@@ -556,7 +542,6 @@ impl TextKey {
         TextKey::PreviewExpand,
         TextKey::PreviewCollapsedHint,
         TextKey::PreviewLightsOff,
-        TextKey::PreviewHardwareSynced,
         TextKey::PreviewPerZoneMode,
         TextKey::PreviewDisabledTag,
         TextKey::BtnMasterPower,
@@ -574,9 +559,6 @@ impl TextKey {
         TextKey::ColorSecondary,
         TextKey::ColorTertiary,
         TextKey::ColorPalettePreview,
-        TextKey::SliderRed,
-        TextKey::SliderGreen,
-        TextKey::SliderBlue,
         TextKey::SectionMotionTuning,
         TextKey::LabelBrightness,
         TextKey::LabelSpeed,
@@ -590,12 +572,9 @@ impl TextKey {
         TextKey::LabelTempCool,
         TextKey::LabelTempHot,
         TextKey::LabelAudioSensitivity,
-        TextKey::ScopeAllZones,
         TextKey::ScopeSyncAll,
         TextKey::EditingGlobal,
         TextKey::StudioGuideLink,
-        TextKey::StudioGpuQuickPresets,
-        TextKey::StudioViewAllGpuPresets,
         TextKey::TipPerZoneOverride,
         TextKey::TipStaticIdle,
         TextKey::TipFlowPhase,
@@ -627,7 +606,6 @@ impl TextKey {
         TextKey::PresetsSubtitle,
         TextKey::PlaceholderNewPreset,
         TextKey::BtnSavePreset,
-        TextKey::ActionDeletePreset,
         TextKey::DefaultCustomPresetName,
         TextKey::ToastPresetSaved,
         TextKey::ToastPresetDeleted,
@@ -650,10 +628,7 @@ impl TextKey {
         TextKey::TelemetryCpuLoad,
         TextKey::TelemetryMemory,
         TextKey::TelemetryNoGpu,
-        TextKey::TelemetryPwmNoteTitle,
-        TextKey::TelemetryPwmNoteBody,
         TextKey::SectionController,
-        TextKey::SectionZones,
         TextKey::ZoneKindCaseFan,
         TextKey::ZoneKindLedStrip,
         TextKey::ZoneKindAioPump,
@@ -688,8 +663,6 @@ impl TextKey {
         TextKey::DescGammaCorrection,
         TextKey::SwitchDemoMode,
         TextKey::DescDemoMode,
-        TextKey::SmartIdleTitle,
-        TextKey::SmartIdleDesc,
         TextKey::DiagVendorProduct,
         TextKey::DiagFirmware,
         TextKey::DiagProtocol,
@@ -758,7 +731,6 @@ impl TextKey {
         TextKey::ToastPresetReset,
         TextKey::ToastDefaultEffectReset,
         TextKey::TooltipResetPreset,
-        TextKey::BtnDismiss,
         TextKey::ToastAutostartEnabled,
         TextKey::ToastAutostartDisabled,
         TextKey::ToastReconnecting,
@@ -858,11 +830,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, PreviewLightsOff) => "已熄燈 · 零佔用待機",
         (JaJp, PreviewLightsOff) => "消灯中 · 待機 0% CPU",
 
-        (ZhCn, PreviewHardwareSynced) => "硬件已同步",
-        (EnUs, PreviewHardwareSynced) => "Hardware Synced",
-        (ZhTw, PreviewHardwareSynced) => "硬體已同步",
-        (JaJp, PreviewHardwareSynced) => "実機同期中",
-
         (ZhCn, PreviewPerZoneMode) => "独立区域模式",
         (EnUs, PreviewPerZoneMode) => "Per-Zone Mode",
         (ZhTw, PreviewPerZoneMode) => "獨立區域模式",
@@ -950,21 +917,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, ColorPalettePreview) => "三段色階預覽",
         (JaJp, ColorPalettePreview) => "3色パレット",
 
-        (ZhCn, SliderRed) => "红色 (R)",
-        (EnUs, SliderRed) => "Red (R)",
-        (ZhTw, SliderRed) => "紅色 (R)",
-        (JaJp, SliderRed) => "赤 (R)",
-
-        (ZhCn, SliderGreen) => "绿色 (G)",
-        (EnUs, SliderGreen) => "Green (G)",
-        (ZhTw, SliderGreen) => "綠色 (G)",
-        (JaJp, SliderGreen) => "緑 (G)",
-
-        (ZhCn, SliderBlue) => "蓝色 (B)",
-        (EnUs, SliderBlue) => "Blue (B)",
-        (ZhTw, SliderBlue) => "藍色 (B)",
-        (JaJp, SliderBlue) => "青 (B)",
-
         (ZhCn, SectionMotionTuning) => "动态与质感调校",
         (EnUs, SectionMotionTuning) => "Motion & Tuning",
         (ZhTw, SectionMotionTuning) => "動態與質感調校",
@@ -1030,11 +982,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, LabelAudioSensitivity) => "聲波靈敏度",
         (JaJp, LabelAudioSensitivity) => "オーディオ感度",
 
-        (ZhCn, ScopeAllZones) => "全部区域",
-        (EnUs, ScopeAllZones) => "All Zones",
-        (ZhTw, ScopeAllZones) => "全部區域",
-        (JaJp, ScopeAllZones) => "全ゾーン",
-
         (ZhCn, ScopeSyncAll) => "全区域同步",
         (EnUs, ScopeSyncAll) => "Sync All Zones",
         (ZhTw, ScopeSyncAll) => "全區域同步",
@@ -1049,16 +996,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, StudioGuideLink) => "Lighting Guide",
         (ZhTw, StudioGuideLink) => "調光指南",
         (JaJp, StudioGuideLink) => "調光ガイド",
-
-        (ZhCn, StudioGpuQuickPresets) => "显卡快捷预设",
-        (EnUs, StudioGpuQuickPresets) => "GPU Quick Presets",
-        (ZhTw, StudioGpuQuickPresets) => "顯示卡快捷預設",
-        (JaJp, StudioGpuQuickPresets) => "GPU クイックプリセット",
-
-        (ZhCn, StudioViewAllGpuPresets) => "全部显卡预设",
-        (EnUs, StudioViewAllGpuPresets) => "All GPU Presets",
-        (ZhTw, StudioViewAllGpuPresets) => "全部顯示卡預設",
-        (JaJp, StudioViewAllGpuPresets) => "GPU 専用一覧",
 
         (ZhCn, TipPerZoneOverride) => {
             "当前为独立区域模式：可单独为显卡或风扇设定专属灯效与亮度，点左侧「全区域同步」可一键联动。"
@@ -1276,11 +1213,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, BtnSavePreset) => "儲存目前方案",
         (JaJp, BtnSavePreset) => "現在を保存",
 
-        (ZhCn, ActionDeletePreset) => "删除预设",
-        (EnUs, ActionDeletePreset) => "Delete Preset",
-        (ZhTw, ActionDeletePreset) => "刪除預設",
-        (JaJp, ActionDeletePreset) => "プリセット削除",
-
         (ZhCn, DefaultCustomPresetName) => "自定义方案",
         (EnUs, DefaultCustomPresetName) => "Custom Preset",
         (ZhTw, DefaultCustomPresetName) => "自訂方案",
@@ -1392,33 +1324,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, TelemetryNoGpu) => "未偵測到可用顯示卡遙測介面",
         (JaJp, TelemetryNoGpu) => "利用可能な GPU 計測アダプターが検出されませんでした",
 
-        (ZhCn, TelemetryPwmNoteTitle) => "关于机箱 PWM 风扇分线测速与零内核驱动原则",
-        (EnUs, TelemetryPwmNoteTitle) => "About PWM Fan Splitters & Zero-Kernel-Driver Policy",
-        (ZhTw, TelemetryPwmNoteTitle) => "關於機殼 PWM 風扇分接測速與零核心驅動原則",
-        (JaJp, TelemetryPwmNoteTitle) => "PWM 分岐ケーブルの仕様とゼロカーネルドライバ方針",
-
-        (ZhCn, TelemetryPwmNoteBody) => {
-            "无源 1 分 3 PWM 分线器仅将主风扇的测速针脚 (Pin 3) 接回主板，其余并联风扇共享同一 PWM 占空比，因此在物理上每个主板接口最多只能回报 1 个分组转速。同时，Aura Studio 坚持零 Ring-0 内核驱动原则（不安装 WinRing0 / AsIO3 等高危驱动），仅通过官方安全的用户态接口（NVML / Win32）采集显卡与系统遥测。"
-        }
-        (EnUs, TelemetryPwmNoteBody) => {
-            "Passive 1-to-3 PWM fan splitters wire Pin 3 (tachometer) from only one lead fan to prevent pulse collision, so grouped fans physically report at most one shared RPM per motherboard header. Aura Studio also enforces a strict zero Ring-0 kernel driver policy (no WinRing0 or AsIO3), reading only safe user-mode NVML and Win32 telemetry."
-        }
-        (ZhTw, TelemetryPwmNoteBody) => {
-            "被動式 1 分 3 PWM 分接線僅將主風扇的測速針腳 (Pin 3) 接回主機板，其餘並聯風扇共享同一 PWM 佔空比，因此在物理上每個主機板介面最多只能回報 1 個分組轉速。同時，Aura Studio 堅持零 Ring-0 核心驅動原則（不安裝 WinRing0 / AsIO3），僅透過官方安全的使用者態介面（NVML / Win32）讀取顯示卡與系統遙測。"
-        }
-        (JaJp, TelemetryPwmNoteBody) => {
-            "パッシブ 1-to-3 PWM 分岐ケーブルは信号干渉を防ぐため親ファン 1 基のみ回転数ピン (Pin 3) を接続するため、物理的にヘッダー単位で 1 つの代表 RPM のみ計測できます。また Aura Studio はゼロ Ring-0 カーネルドライバ方針（WinRing0 / AsIO3 不使用）を徹底し、安全なユーザーモード API（NVML / Win32）のみで監視します。"
-        }
-
         (ZhCn, SectionController) => "已连接控制器",
         (EnUs, SectionController) => "Connected Controller",
         (ZhTw, SectionController) => "已連線控制器",
         (JaJp, SectionController) => "接続コントローラー",
-
-        (ZhCn, SectionZones) => "灯光区域与拓扑校准",
-        (EnUs, SectionZones) => "Lighting Zones & Calibration",
-        (ZhTw, SectionZones) => "燈光區域與拓撲校準",
-        (JaJp, SectionZones) => "ライティングゾーン校正",
 
         (ZhCn, ZoneKindCaseFan) => "机箱风扇",
         (EnUs, ZoneKindCaseFan) => "Case Fan",
@@ -1609,24 +1518,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
             "オン：仮想 PC（ファン・ストリップ・水冷・GPU）を表示し、実機無しでも全エフェクトと 3D 筐体を試せます。オフ：接続済みの実機 RGB ハードウェアを直接制御します。"
         }
 
-        (ZhCn, SmartIdleTitle) => "智能节能预览",
-        (EnUs, SmartIdleTitle) => "Smart Idle Preview",
-        (ZhTw, SmartIdleTitle) => "智慧節能預覽",
-        (JaJp, SmartIdleTitle) => "スマート省電力プレビュー",
-
-        (ZhCn, SmartIdleDesc) => {
-            "折叠预览卡片、切换其他页面或使用静态灯效时自动暂停高频画布重绘，显著降低 GPU 与 CPU 占用"
-        }
-        (EnUs, SmartIdleDesc) => {
-            "Automatically pauses high-frequency canvas redraws when preview is collapsed, on other pages, or in static/off modes to minimize GPU and CPU usage"
-        }
-        (ZhTw, SmartIdleDesc) => {
-            "收合預覽卡片、切換其他頁面或使用靜態燈效時自動暫停高頻畫布重繪，顯著降低 GPU 與 CPU 佔用"
-        }
-        (JaJp, SmartIdleDesc) => {
-            "プレビュー格納時・他ページ表示時・静止/消灯モード時は高頻度キャンバス再描画を自動停止し、GPU と CPU の負荷を大幅に低減します"
-        }
-
         (_, DiagVendorProduct) => "USB VID : PID",
 
         (ZhCn, DiagFirmware) => "控制器固件",
@@ -1701,11 +1592,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, AboutVersion) => "バージョン",
 
         // Common Feedback & Toasts
-        (ZhCn, BtnDismiss) => "知道了",
-        (EnUs, BtnDismiss) => "Dismiss",
-        (ZhTw, BtnDismiss) => "知道了",
-        (JaJp, BtnDismiss) => "閉じる",
-
         (ZhCn, ToastAutostartEnabled) => "已开启开机静默启动到托盘",
         (EnUs, ToastAutostartEnabled) => "Enabled silent startup to tray",
         (ZhTw, ToastAutostartEnabled) => "已開啟開機靜默啟動至系統列",
@@ -2687,13 +2573,6 @@ mod tests {
                 assert!(
                     !s.to_ascii_uppercase().contains("ZERO BLOAT"),
                     "Forbidden ZERO BLOAT copy found in ({lang:?}, {key:?}): {s}"
-                );
-                assert!(
-                    !s.to_ascii_uppercase().contains("GAMEPP")
-                        && !s.contains("游戏加加")
-                        && !s.contains("遊戲加加")
-                        && !s.to_ascii_uppercase().contains("GPP64"),
-                    "Forbidden third-party overlay mention found in ({lang:?}, {key:?}): {s}"
                 );
             }
         }

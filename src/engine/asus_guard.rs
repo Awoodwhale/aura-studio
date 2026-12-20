@@ -39,11 +39,6 @@ impl AsusConflictStatus {
     pub fn has_lighting_conflict(&self) -> bool {
         self.lighting_service_running
     }
-
-    /// Returns `true` if either `LightingService` or Armoury Crate services are running.
-    pub fn any_running(&self) -> bool {
-        self.lighting_service_running || self.armoury_running
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,11 +216,6 @@ pub fn stop_lighting_service_now() -> Result<(), String> {
     }
 
     Err("已发送停止指令，但 LightingService 仍在退出中，请稍后重试或重新连接控制器。".to_string())
-}
-
-/// Alias for [`stop_lighting_service_now`].
-pub fn stop_lighting_service() -> Result<(), String> {
-    stop_lighting_service_now()
 }
 
 #[cfg(test)]

@@ -610,20 +610,6 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
     out
 }
 
-/// Legacy single-channel convenience wrapper delegating to [`render_effect`].
-pub fn render_channel(
-    cfg: &EffectConfig,
-    led_count: usize,
-    t_secs: f32,
-    phase_offset: f32,
-) -> Vec<[u8; 3]> {
-    let ctx = RenderContext {
-        time_s: (t_secs + phase_offset) as f64,
-        ..Default::default()
-    };
-    render_effect(cfg, led_count, &ctx)
-}
-
 /// Convert HSV (`h` in 0..1, `s` in 0..1, `v` in 0..1) to `[r, g, b]`.
 pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
     let h = h.rem_euclid(1.0) * 6.0;
@@ -645,28 +631,6 @@ pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
         (g * 255.0).round().clamp(0.0, 255.0) as u8,
         (b * 255.0).round().clamp(0.0, 255.0) as u8,
     ]
-}
-
-/// Convert RGB to HSV `(h 0..360, s 0..100, v 0..100)`.
-pub fn rgb_to_hsv(rgb: Rgb) -> (f32, f32, f32) {
-    let r = rgb.r as f32 / 255.0;
-    let g = rgb.g as f32 / 255.0;
-    let b = rgb.b as f32 / 255.0;
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let delta = max - min;
-
-    let h = if delta == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * (((g - b) / delta).rem_euclid(6.0))
-    } else if max == g {
-        60.0 * (((b - r) / delta) + 2.0)
-    } else {
-        60.0 * (((r - g) / delta) + 4.0)
-    };
-    let s = if max == 0.0 { 0.0 } else { delta / max };
-    (h, s * 100.0, max * 100.0)
 }
 
 pub fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {

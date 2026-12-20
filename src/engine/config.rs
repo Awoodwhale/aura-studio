@@ -29,10 +29,6 @@ impl Rgb {
         [self.r, self.g, self.b]
     }
 
-    pub fn to_u32(self) -> u32 {
-        ((self.r as u32) << 16) | ((self.g as u32) << 8) | (self.b as u32)
-    }
-
     pub fn to_hex(self) -> String {
         format!("#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
     }
@@ -157,31 +153,8 @@ impl EffectMode {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            EffectMode::Static => "纯色常亮",
-            EffectMode::Breathing => "呼吸渐变",
-            EffectMode::ColorCycle => "全彩循环",
-            EffectMode::Off => "关闭灯光",
-            EffectMode::AuroraSilk => "极光丝绸",
-            EffectMode::GradientFlow => "三色流光",
-            EffectMode::PlasmaFlow => "液态等离子",
-            EffectMode::Starlight => "星空闪烁",
-            EffectMode::RainbowWave => "彩虹流光",
-            EffectMode::NeonPulse => "霓虹脉冲",
-            EffectMode::Comet => "彗星追逐",
-            EffectMode::CyberFire => "赛博余烬",
-            EffectMode::TemperatureSync => "温控光谱",
-            EffectMode::AudioReactive => "声波律动",
-        }
-    }
-
     pub fn is_animated(self) -> bool {
         !matches!(self, EffectMode::Static | EffectMode::Off)
-    }
-
-    pub fn is_reactive(self) -> bool {
-        matches!(self, EffectMode::TemperatureSync | EffectMode::AudioReactive)
     }
 
     pub fn uses_primary_color(self) -> bool {
@@ -214,10 +187,6 @@ impl EffectMode {
                 | EffectMode::TemperatureSync
                 | EffectMode::AudioReactive
         )
-    }
-
-    pub fn uses_speed(self) -> bool {
-        !matches!(self, EffectMode::Static | EffectMode::Off)
     }
 }
 
@@ -343,19 +312,6 @@ impl ChassisMount {
         ChassisMount::GpuHorizontal,
         ChassisMount::GpuVertical,
     ];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            ChassisMount::Auto => "auto",
-            ChassisMount::Rear => "rear",
-            ChassisMount::Top => "top",
-            ChassisMount::Side => "side",
-            ChassisMount::Bottom => "bottom",
-            ChassisMount::Front => "front",
-            ChassisMount::GpuHorizontal => "gpu_horizontal",
-            ChassisMount::GpuVertical => "gpu_vertical",
-        }
-    }
 }
 
 /// User-adjustable 3D chassis visual width & height proportions (persisted in `config.json`).
@@ -527,8 +483,6 @@ const BUILTIN_V1_PRESET_IDS: &[&str] = &[
     "starlight",
     "night-off",
 ];
-
-pub const BUILTIN_V2_PRESET_IDS: &[&str] = crate::engine::presets_catalog::BUILTIN_PRESET_IDS;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -891,13 +845,6 @@ impl AppConfig {
             self.global_effect.clone()
         } else {
             zone.effect.clone()
-        }
-    }
-
-    pub fn effective_effect_by_id(&self, zone_id: &str) -> EffectConfig {
-        match self.zones.iter().position(|z| z.id == zone_id) {
-            Some(idx) => self.effective_effect(idx),
-            None => self.global_effect.clone(),
         }
     }
 

@@ -19,7 +19,7 @@ pub const SIDEBAR_EXPANDED_W: f32 = 220.0;
 pub const SIDEBAR_COLLAPSED_W: f32 = 64.0;
 
 /// Smoothly animate sidebar width changes and footer cross-fades via NSH `animate_layout`.
-pub fn toggle_sidebar_animated() {
+fn toggle_sidebar_animated() {
     animate_layout(LayoutAnimation {
         create: Some(LayoutTransition {
             curve: LayoutCurve::EaseOut,

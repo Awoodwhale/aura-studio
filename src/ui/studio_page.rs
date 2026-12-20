@@ -24,9 +24,8 @@ use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store::{self, AppPage, EditTarget, PresetsSubView};
 use crate::ui::controls::{card, labeled_slider, section_title, styled_switch};
 use crate::ui::icons::{
-    self, ICON_ACTIVITY, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_CIRCLE_DOT, ICON_EYE,
-    ICON_FLAME, ICON_INFO, ICON_LINK, ICON_PALETTE, ICON_POWER, ICON_PRESETS, ICON_STAR,
-    ICON_STUDIO, ICON_SUN, ICON_THERMOMETER, ICON_UNDO, ICON_VOLUME, ICON_WAVES, ICON_ZAP,
+    self, ICON_ACTIVITY, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_EYE, ICON_INFO, ICON_LINK,
+    ICON_PALETTE, ICON_PRESETS, ICON_THERMOMETER, ICON_UNDO, ICON_VOLUME, ICON_ZAP,
 };
 use crate::ui::preview::collapsible_preview_card;
 use crate::ui::theme::{self, COLOR_SWATCHES, rgb_u8, rgba_u8};
@@ -64,18 +63,6 @@ pub fn studio_page() -> impl IntoElement {
 // ===========================================================================
 // 1. Zone Scope Selector Bar + Active Preset Linkage + Quick Preview Toggle
 // ===========================================================================
-
-fn zone_kind_id(kind: ZoneKind) -> &'static str {
-    match kind {
-        ZoneKind::CaseFan => "case_fan",
-        ZoneKind::LedStrip => "led_strip",
-        ZoneKind::AioPump => "aio_pump",
-        ZoneKind::Motherboard => "motherboard",
-        ZoneKind::Ram => "ram",
-        ZoneKind::Gpu => "gpu",
-        ZoneKind::Custom => "custom",
-    }
-}
 
 fn active_preset_label(lang: ResolvedLang, cfg: &AppConfig, target: &EditTarget) -> Option<String> {
     let target_is_gpu = match target {
@@ -255,7 +242,7 @@ fn zone_scope_bar() -> impl IntoElement {
                             .items_center()
                             .gap_1p5()
                             .child(icons::svg_icon_adaptive_reactive(
-                                icons::icon_for_zone_kind(zone_kind_id(zone_kind)),
+                                icons::icon_for_zone_kind(zone_kind.id()),
                                 13.0,
                                 move || {
                                     if is_selected.get() {
@@ -759,25 +746,6 @@ fn category_accent_border_adaptive(cat: EffectCategory) -> AdaptiveColor {
     }
 }
 
-fn effect_mode_icon(mode: EffectMode) -> &'static str {
-    match mode {
-        EffectMode::Static => ICON_CIRCLE_DOT,
-        EffectMode::Breathing => ICON_SUN,
-        EffectMode::ColorCycle => ICON_PALETTE,
-        EffectMode::Off => ICON_POWER,
-        EffectMode::AuroraSilk => ICON_WAVES,
-        EffectMode::GradientFlow => ICON_STUDIO,
-        EffectMode::PlasmaFlow => ICON_ZAP,
-        EffectMode::Starlight => ICON_STAR,
-        EffectMode::RainbowWave => ICON_WAVES,
-        EffectMode::NeonPulse => ICON_ACTIVITY,
-        EffectMode::Comet => ICON_ARROW_RIGHT,
-        EffectMode::CyberFire => ICON_FLAME,
-        EffectMode::TemperatureSync => ICON_THERMOMETER,
-        EffectMode::AudioReactive => ICON_VOLUME,
-    }
-}
-
 fn filtered_modes(cat: EffectCategory) -> Vec<EffectMode> {
     EffectMode::ALL
         .iter()
@@ -877,7 +845,7 @@ fn effect_mode_tile(mode: EffectMode) -> impl IntoElement {
     let cat_accent = category_accent_adaptive(cat);
     let cat_dim = category_accent_dim_adaptive(cat);
     let cat_border = category_accent_border_adaptive(cat);
-    let glyph = effect_mode_icon(mode);
+    let glyph = icons::effect_mode_icon(mode);
 
     button()
         .on_press(move || {

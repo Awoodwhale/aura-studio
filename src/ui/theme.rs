@@ -236,45 +236,22 @@ pub fn accent_warn_dim() -> AdaptiveColor {
     adaptive(LIGHT_PALETTE.accent_warn_dim, DARK_PALETTE.accent_warn_dim)
 }
 
-pub fn status_ok() -> AdaptiveColor {
-    accent_emerald()
-}
-pub fn status_warn() -> AdaptiveColor {
-    accent_amber()
-}
-pub fn status_err() -> AdaptiveColor {
-    accent_danger()
-}
-
 /// Primary button text color (deep ink on cyan in dark mode; crisp white on rich sky-600 in light mode).
 pub fn text_on_primary() -> AdaptiveColor {
     adaptive(0xFFFFFF, 0x06121E)
 }
 
 // ---------------------------------------------------------------------------
-// Legacy Dark Constants (retained for dark-canvas primitives & tests)
+// Legacy Dark Constants (retained for status_badge & slider accent keys)
 // ---------------------------------------------------------------------------
 
-pub const BG_APP: u32 = DARK_PALETTE.bg_app;
-pub const BG_TITLEBAR: u32 = DARK_PALETTE.bg_titlebar;
-pub const BG_SIDEBAR: u32 = DARK_PALETTE.bg_sidebar;
-pub const BG_CARD: u32 = DARK_PALETTE.bg_card;
 pub const BG_SURFACE: u32 = DARK_PALETTE.bg_surface;
 pub const BG_ELEVATED: u32 = DARK_PALETTE.bg_elevated;
-pub const BG_HOVER: u32 = DARK_PALETTE.bg_hover;
-pub const BG_ACTIVE: u32 = DARK_PALETTE.bg_active;
-pub const BG_TRACK: u32 = DARK_PALETTE.bg_track;
 
-pub const BORDER_SUBTLE: u32 = DARK_PALETTE.border_subtle;
-pub const BORDER_DEFAULT: u32 = DARK_PALETTE.border_default;
-pub const BORDER_STRONG: u32 = DARK_PALETTE.border_strong;
-
-pub const TEXT_PRIMARY: u32 = DARK_PALETTE.text_primary;
 pub const TEXT_SECONDARY: u32 = DARK_PALETTE.text_secondary;
 pub const TEXT_MUTED: u32 = DARK_PALETTE.text_muted;
 
 pub const ACCENT_CYAN: u32 = DARK_PALETTE.accent_cyan;
-pub const ACCENT_CYAN_BRIGHT: u32 = DARK_PALETTE.accent_cyan_bright;
 pub const ACCENT_CYAN_DIM: u32 = DARK_PALETTE.accent_cyan_dim;
 pub const ACCENT_VIOLET: u32 = DARK_PALETTE.accent_violet;
 pub const ACCENT_VIOLET_DIM: u32 = DARK_PALETTE.accent_violet_dim;
@@ -285,10 +262,6 @@ pub const ACCENT_AMBER: u32 = DARK_PALETTE.accent_amber;
 pub const ACCENT_DANGER: u32 = DARK_PALETTE.accent_danger;
 pub const ACCENT_DANGER_DIM: u32 = DARK_PALETTE.accent_danger_dim;
 pub const ACCENT_WARN_DIM: u32 = DARK_PALETTE.accent_warn_dim;
-
-pub const STATUS_OK: u32 = ACCENT_EMERALD;
-pub const STATUS_WARN: u32 = ACCENT_AMBER;
-pub const STATUS_ERR: u32 = ACCENT_DANGER;
 
 // ---------------------------------------------------------------------------
 // Curated 12 Designer Color Swatches

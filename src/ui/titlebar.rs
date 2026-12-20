@@ -9,11 +9,7 @@ use nsh_core::prelude::*;
 use crate::engine::config::{AppConfig, EffectMode};
 use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, AppPage};
-use crate::ui::icons::{
-    ICON_ACTIVITY, ICON_ARROW_RIGHT, ICON_CIRCLE_DOT, ICON_FLAME, ICON_PALETTE, ICON_POWER,
-    ICON_PRESETS, ICON_STAR, ICON_STUDIO, ICON_SUN, ICON_THERMOMETER, ICON_VOLUME, ICON_WAVES,
-    ICON_ZAP,
-};
+use crate::ui::icons::{self, ICON_POWER, ICON_PRESETS};
 use crate::ui::sidebar::{SIDEBAR_COLLAPSED_W, SIDEBAR_EXPANDED_W};
 use crate::ui::theme;
 
@@ -159,25 +155,6 @@ fn page_title_section() -> impl IntoElement {
         )
 }
 
-fn effect_mode_icon(mode: EffectMode) -> &'static str {
-    match mode {
-        EffectMode::Static => ICON_CIRCLE_DOT,
-        EffectMode::Breathing => ICON_SUN,
-        EffectMode::ColorCycle => ICON_PALETTE,
-        EffectMode::Off => ICON_POWER,
-        EffectMode::AuroraSilk => ICON_WAVES,
-        EffectMode::GradientFlow => ICON_STUDIO,
-        EffectMode::PlasmaFlow => ICON_ZAP,
-        EffectMode::Starlight => ICON_STAR,
-        EffectMode::RainbowWave => ICON_WAVES,
-        EffectMode::NeonPulse => ICON_ACTIVITY,
-        EffectMode::Comet => ICON_ARROW_RIGHT,
-        EffectMode::CyberFire => ICON_FLAME,
-        EffectMode::TemperatureSync => ICON_THERMOMETER,
-        EffectMode::AudioReactive => ICON_VOLUME,
-    }
-}
-
 fn active_mode_icon(cfg: &AppConfig, mode: EffectMode) -> &'static str {
     if !cfg.master_power {
         return ICON_POWER;
@@ -187,7 +164,7 @@ fn active_mode_icon(cfg: &AppConfig, mode: EffectMode) -> &'static str {
             return ICON_PRESETS;
         }
     }
-    effect_mode_icon(mode)
+    icons::effect_mode_icon(mode)
 }
 
 /// Right-hand quick controls placed directly left of the native Win11 caption buttons.
@@ -378,11 +355,12 @@ fn master_power_pill() -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::icons::{ICON_FLAME, ICON_STAR};
 
     #[test]
     fn effect_mode_icons_cover_all_modes_with_valid_svgs() {
         for &mode in EffectMode::ALL {
-            let markup = effect_mode_icon(mode);
+            let markup = icons::effect_mode_icon(mode);
             let parsed = nsh_core::svg::drawing(markup);
             assert!(
                 parsed.is_ok(),

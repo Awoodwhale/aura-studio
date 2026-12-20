@@ -45,6 +45,18 @@ impl ZoneKind {
         ZoneKind::Gpu,
         ZoneKind::Custom,
     ];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            ZoneKind::CaseFan => "case_fan",
+            ZoneKind::LedStrip => "led_strip",
+            ZoneKind::AioPump => "aio_pump",
+            ZoneKind::Motherboard => "motherboard",
+            ZoneKind::Ram => "ram",
+            ZoneKind::Gpu => "gpu",
+            ZoneKind::Custom => "custom",
+        }
+    }
 }
 
 /// Hardware addressing capability reported by a lighting zone.
@@ -163,28 +175,6 @@ pub fn discover_all_controllers(prefer_demo: bool) -> DiscoveredControllers {
         controllers,
         notices,
     }
-}
-
-/// Discover the primary active lighting controller (backward-compatible wrapper).
-pub fn discover_controller(prefer_demo: bool) -> Box<dyn RgbController> {
-    discover_controller_with_notice(prefer_demo).0
-}
-
-/// Discover the primary active lighting controller along with any fallback probe notice
-/// (backward-compatible wrapper around [`discover_all_controllers`]).
-pub fn discover_controller_with_notice(prefer_demo: bool) -> (Box<dyn RgbController>, Option<String>) {
-    let mut discovered = discover_all_controllers(prefer_demo);
-    let primary = if discovered.controllers.is_empty() {
-        Box::new(VirtualDemoController::new()) as Box<dyn RgbController>
-    } else {
-        discovered.controllers.remove(0)
-    };
-    let notice = if primary.topology().is_virtual && !prefer_demo {
-        discovered.notices.into_iter().next()
-    } else {
-        None
-    };
-    (primary, notice)
 }
 
 fn to_wide(s: &str) -> Vec<u16> {

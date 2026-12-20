@@ -60,6 +60,27 @@ pub struct DeviceStatusSnapshot {
     pub controllers: Vec<ControllerStatus>,
 }
 
+impl DeviceStatusSnapshot {
+    /// Returns the explicit controller list, or synthesizes a single-controller entry from the
+    /// aggregate fields when `controllers` is empty.
+    pub fn effective_controllers(&self) -> Vec<ControllerStatus> {
+        if !self.controllers.is_empty() {
+            self.controllers.clone()
+        } else {
+            vec![ControllerStatus {
+                controller_id: String::new(),
+                display_name: self.display_name.clone(),
+                vendor: self.vendor.clone(),
+                connected: self.connected,
+                is_virtual: self.is_virtual,
+                diagnostics: self.diagnostics.clone(),
+                last_error: self.last_error.clone(),
+                zones_count: self.zones_count,
+            }]
+        }
+    }
+}
+
 impl Default for DeviceStatusSnapshot {
     fn default() -> Self {
         Self {
@@ -361,11 +382,6 @@ impl AuraEngine {
     /// Read the low-frequency hardware/controller status snapshot.
     pub fn status_snapshot(&self) -> DeviceStatusSnapshot {
         self.status_snapshot.lock().unwrap().clone()
-    }
-
-    /// Alias for [`status_snapshot`] kept for seamless compatibility with `tray_win32`.
-    pub fn snapshot(&self) -> DeviceStatusSnapshot {
-        self.status_snapshot()
     }
 
     /// Read the latest 30 FPS sRGB LED frame snapshot for the Live Preview canvas.

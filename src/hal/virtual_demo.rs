@@ -71,10 +71,6 @@ impl VirtualDemoController {
             zone_buffers,
         }
     }
-
-    pub fn last_zone_frame(&self, zone_idx: usize) -> Option<&[[u8; 3]]> {
-        self.zone_buffers.get(zone_idx).map(|v| v.as_slice())
-    }
 }
 
 impl Default for VirtualDemoController {
@@ -151,10 +147,6 @@ impl VirtualDemoGpuController {
             topology,
             zone_buffer: vec![[0u8; 3]; 1],
         }
-    }
-
-    pub fn last_zone_frame(&self, zone_idx: usize) -> Option<&[[u8; 3]]> {
-        (zone_idx == 0).then_some(self.zone_buffer.as_slice())
     }
 }
 
