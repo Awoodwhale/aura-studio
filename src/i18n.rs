@@ -812,10 +812,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, TrayGpuPresetsMenu) => "GPU 専用プリセット",
 
         // Primary 4-Section Navigation
-        (ZhCn, NavLightingStudio) => "灯光工作室",
-        (EnUs, NavLightingStudio) => "Lighting Studio",
-        (ZhTw, NavLightingStudio) => "燈光工作室",
-        (JaJp, NavLightingStudio) => "ライティング",
+        (ZhCn, NavLightingStudio) => "灯光编辑",
+        (EnUs, NavLightingStudio) => "Lighting Editor",
+        (ZhTw, NavLightingStudio) => "燈光編輯",
+        (JaJp, NavLightingStudio) => "ライティング編集",
 
         (ZhCn, NavPresets) => "精选预设",
         (EnUs, NavPresets) => "Presets",
@@ -1903,10 +1903,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
             "輝度 65–85% が最も自然 · 速度 25–45 が見やすく快適 · 波長が低いほど広い帯、高いほど細かな波に · ゾーン位相を上げるとファン間で光がリレー連動 · 滑らかさ高めでシルク調、低めでシャープなネオン表現になります。"
         }
 
-        (ZhCn, BtnTuneInStudio) => "去工作室微调",
+        (ZhCn, BtnTuneInStudio) => "去灯光编辑",
         (EnUs, BtnTuneInStudio) => "Fine-Tune",
-        (ZhTw, BtnTuneInStudio) => "去工作室微調",
-        (JaJp, BtnTuneInStudio) => "スタジオで微調整",
+        (ZhTw, BtnTuneInStudio) => "去燈光編輯",
+        (JaJp, BtnTuneInStudio) => "編集で微調整",
 
         (ZhCn, BtnBrowsePresets) => "浏览全部预设",
         (EnUs, BtnBrowsePresets) => "All Presets",
@@ -2861,6 +2861,33 @@ mod tests {
         assert_eq!(tr(ResolvedLang::ZhTw, TextKey::DevicesTitle), "裝置資訊");
         assert_eq!(tr(ResolvedLang::EnUs, TextKey::DevicesTitle), "Device Info");
         assert_eq!(tr(ResolvedLang::JaJp, TextKey::DevicesTitle), "デバイス情報");
+    }
+
+    #[test]
+    fn lighting_editor_nav_and_button_localized_across_all_languages() {
+        assert_eq!(tr(ResolvedLang::ZhCn, TextKey::NavLightingStudio), "灯光编辑");
+        assert_eq!(
+            tr(ResolvedLang::EnUs, TextKey::NavLightingStudio),
+            "Lighting Editor"
+        );
+        assert_eq!(tr(ResolvedLang::ZhTw, TextKey::NavLightingStudio), "燈光編輯");
+        assert_eq!(
+            tr(ResolvedLang::JaJp, TextKey::NavLightingStudio),
+            "ライティング編集"
+        );
+
+        assert_eq!(tr(ResolvedLang::ZhCn, TextKey::BtnTuneInStudio), "去灯光编辑");
+        assert_eq!(tr(ResolvedLang::EnUs, TextKey::BtnTuneInStudio), "Fine-Tune");
+        assert_eq!(tr(ResolvedLang::ZhTw, TextKey::BtnTuneInStudio), "去燈光編輯");
+        assert_eq!(
+            tr(ResolvedLang::JaJp, TextKey::BtnTuneInStudio),
+            "編集で微調整"
+        );
+
+        assert_eq!(
+            tr(ResolvedLang::ZhCn, TextKey::SectionColorStudio),
+            "色彩工作室"
+        );
     }
 
     #[test]
