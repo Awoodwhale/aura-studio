@@ -1,0 +1,104 @@
+//! Aura Studio — Pure Rust + NSH native Windows RGB console for ASUS Aura USB motherboards.
+
+pub mod engine;
+pub mod hid;
+pub mod i18n;
+pub mod store;
+pub mod tray_win32;
+pub mod ui;
+
+use std::time::Duration;
+
+use nsh_core::desktop::QuitMode;
+use nsh_core::element::desktop::{
+    OpenChange, quit, register_global_shortcut, set_quit_mode, window,
+};
+use nsh_core::prelude::*;
+
+use crate::engine::AuraEngine;
+use crate::engine::config::CloseBehavior;
+use crate::i18n::{TextKey, tr};
+use crate::tray_win32::TrayCommand;
+
+#[native_module("aura-studio")]
+fn native(registry: &mut Registry) {
+    registry.register::<App>();
+}
+
+fn perform_full_quit() {
+    AuraEngine::global().shutdown();
+    tray_win32::shutdown_tray();
+    quit();
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(350));
+        std::process::exit(0);
+    });
+}
+
+#[component]
+pub fn App() -> impl IntoElement {
+    // 1. Boot the background HID lighting engine and the immortal Win32 system tray host.
+    let _ = AuraEngine::global();
+    tray_win32::start();
+
+    // 2. Force dark window chrome (native Win11 dark titlebar) & let our CloseBehavior setting
+    //    decide whether closing the main window hides to tray or exits the app.
+    set_color_scheme(Appearance::Dark);
+    set_quit_mode(QuitMode::Explicit);
+
+    // 3. Synchronize NSH ambient locale and Win32 tray tooltip on language change.
+    effect(|| {
+        let selected = store::selected_language();
+        i18n::sync_nsh_locale(selected);
+        tray_win32::refresh_tooltip();
+    });
+
+    // 4. Process clicks & menu selections from our native Win32 system tray icon.
+    set_interval(Duration::from_millis(80), || {
+        for cmd in tray_win32::drain_commands() {
+            match cmd {
+                TrayCommand::OpenConsole => {
+                    store::show_main_window();
+                    tray_win32::focus_existing_main_window();
+                    std::thread::spawn(|| {
+                        std::thread::sleep(Duration::from_millis(120));
+                        tray_win32::focus_existing_main_window();
+                    });
+                }
+                TrayCommand::TogglePower => store::toggle_power(),
+                TrayCommand::ApplyPreset(id) => store::apply_preset(&id),
+                TrayCommand::Reconnect => store::reconnect_hardware(),
+                TrayCommand::Quit => perform_full_quit(),
+            }
+        }
+    });
+
+    // 5. Register global hotkey Ctrl+Alt+L to toggle all case lights from any app/game.
+    let _ = register_global_shortcut("ctrl+alt+l", || {
+        store::toggle_power();
+    });
+
+    // 6. Wake and show the existing console if the user launches the EXE a second time.
+    spawn(async {
+        loop {
+            let _ = next_second_instance().await;
+            store::show_main_window();
+            tray_win32::focus_existing_main_window();
+        }
+    });
+
+    let main_open = store::state().with(|s| s.main_open);
+
+    window()
+        .id("main")
+        .title(move || tr(store::lang(), TextKey::WindowTitle).to_string())
+        .default_size(size(px(1140.0), px(760.0)))
+        .open(main_open)
+        .on_open_change(move |ev: &OpenChange| {
+            main_open.set(ev.open);
+            if !ev.open && store::close_behavior_untracked() == CloseBehavior::QuitApp {
+                perform_full_quit();
+            }
+        })
+        .content(ui::dashboard::console_view)
+}
