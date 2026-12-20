@@ -19,7 +19,8 @@ use nsh_core::prelude::*;
 
 use crate::engine::LiveFrameSnapshot;
 use crate::engine::config::{
-    AppConfig, ChassisMount, ChassisSlotLayout, EffectMode, ZoneConfig, ZoneKind,
+    AppConfig, ChassisMount, ChassisProportions, ChassisSlotLayout, EffectMode, ZoneConfig,
+    ZoneKind,
 };
 use crate::engine::effects::sample_palette3;
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
@@ -29,8 +30,22 @@ use crate::ui::icons::{
 };
 use crate::ui::theme::{self, rgb_u8, rgba_u8};
 
-const STAGE_H: f32 = 310.0;
+const BASE_STAGE_H: f32 = 324.0;
+const BASE_BODY_L: f32 = 445.0;
 const RIBBON_H: f32 = 12.0;
+
+#[inline]
+fn stage_height_for_props(props: ChassisProportions) -> f32 {
+    (BASE_STAGE_H * props.height.clamp(0.78, 1.32)).clamp(256.0, 428.0)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResizeEdge {
+    Left,
+    Right,
+    Bottom,
+    BottomRight,
+}
 
 // ===========================================================================
 // Public Entrypoint: Collapsible Interactive 3D PC Chassis Preview Card
@@ -44,8 +59,11 @@ pub fn collapsible_preview_card() -> impl IntoElement {
     let dragging_zone: Signal<Option<String>> = signal(None);
     let drag_offset: Signal<(f32, f32)> = signal((0.0, 0.0));
     let live_drag_pos: Signal<Option<(String, f32, f32)>> = signal(None);
+    let hovered_edge: Signal<Option<ResizeEdge>> = signal(None);
+    let resizing_edge: Signal<Option<(ResizeEdge, f32, f32, ChassisProportions)>> = signal(None);
+    let live_props: Signal<Option<ChassisProportions>> = signal(None);
 
-    // Clear active drag state cleanly if layout-edit mode is exited externally
+    // Clear active component drag state cleanly if layout-edit mode is exited externally
     effect(move || {
         if !store::preview_edit_layout() {
             if dragging_zone.get_untracked().is_some() {
@@ -78,6 +96,9 @@ pub fn collapsible_preview_card() -> impl IntoElement {
                         dragging_zone,
                         drag_offset,
                         live_drag_pos,
+                        hovered_edge,
+                        resizing_edge,
+                        live_props,
                     ))
                     .child(preview_footer_strip())
             },
@@ -94,12 +115,14 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
 
     view()
         .w_full()
-        .h(px(44.0))
+        .min_h(px(44.0))
         .px_4()
+        .py_1p5()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap_3()
+        .gap_2p5()
         .child(
             // Left: Live color dot + Preview title + 3D Interactive badge + active mode + draft pill
             view()
@@ -223,9 +246,11 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
             // Right: Reset Layout (when editing) + Edit Layout toggle (when expanded) + Expand/Collapse
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .flex_shrink_0()
+                .child(when(move || !collapsed(), chassis_size_quick_pills))
                 .child(when(
                     move || !collapsed() && edit_layout(),
                     || {
@@ -478,14 +503,30 @@ fn draw_collapsed_ambient_ribbon(w: f32, h: f32, cfg: &AppConfig, is_dark: bool)
 // 2. Interactive 3D Canvas Element + Pointer Click / Hover / Drag Handlers
 // ===========================================================================
 
+#[allow(clippy::too_many_arguments)]
 fn interactive_chassis_canvas(
     stage_w: Signal<f32>,
     hovered_zone: Signal<Option<String>>,
     dragging_zone: Signal<Option<String>>,
     drag_offset: Signal<(f32, f32)>,
     live_drag_pos: Signal<Option<(String, f32, f32)>>,
+    hovered_edge: Signal<Option<ResizeEdge>>,
+    resizing_edge: Signal<Option<(ResizeEdge, f32, f32, ChassisProportions)>>,
+    live_props: Signal<Option<ChassisProportions>>,
 ) -> impl IntoElement {
+    let commit_active_resize = move || {
+        if resizing_edge.get_untracked().is_none() {
+            return;
+        }
+        if let Some(p) = live_props.get_untracked() {
+            store::set_chassis_proportions(p);
+        }
+        resizing_edge.set(None);
+        live_props.set(None);
+    };
+
     let commit_active_drag = move || {
+        commit_active_resize();
         let Some(drag_id) = dragging_zone.get_untracked() else {
             return;
         };
@@ -513,20 +554,31 @@ fn interactive_chassis_canvas(
         live_drag_pos.set(None);
     };
 
+    let active_props_reactive = move || {
+        live_props
+            .get()
+            .unwrap_or_else(store::chassis_proportions)
+    };
+
     canvas(move || {
-        let w = stage_w.get().max(460.0);
+        let w = stage_w.get().max(420.0);
         let lang = store::lang();
         let is_dark = nsh_core::prelude::dark();
         let edit_layout = store::preview_edit_layout();
         let cfg = store::effective_studio_config();
+        let props = live_props.get().unwrap_or(cfg.chassis_proportions);
+        let h = stage_height_for_props(props);
         let (frame, tgt) = store::state().with(|s| (s.frame.get(), s.target.get()));
         let hover_id = hovered_zone.get();
         let drag_id = dragging_zone.get();
         let drag_override = live_drag_pos.get();
+        let active_edge = resizing_edge.get().map(|(e, _, _, _)| e);
+        let hover_e = hovered_edge.get();
 
         draw_3d_chassis_stage(
             w,
-            STAGE_H,
+            h,
+            props,
             lang,
             is_dark,
             edit_layout,
@@ -536,11 +588,19 @@ fn interactive_chassis_canvas(
             hover_id.as_deref(),
             drag_id.as_deref(),
             drag_override.as_ref().map(|(id, x, y)| (id.as_str(), *x, *y)),
+            hover_e,
+            active_edge,
         )
     })
     .w_full()
-    .h(px(STAGE_H))
+    .h(move || px(stage_height_for_props(active_props_reactive())))
     .cursor(move || {
+        if let Some((edge, _, _, _)) = resizing_edge.get() {
+            return cursor_for_resize_edge(edge);
+        }
+        if let Some(edge) = hovered_edge.get() {
+            return cursor_for_resize_edge(edge);
+        }
         if dragging_zone.get().is_some() {
             Cursor::Grabbing
         } else if hovered_zone.get().is_some() {
@@ -562,14 +622,28 @@ fn interactive_chassis_canvas(
     .on_press_down(move |ev: &PressEvent| {
         let mx = ev.position.x.0;
         let my = ev.position.y.0;
-        let w = stage_w.get_untracked().max(460.0);
+        let w = stage_w.get_untracked().max(420.0);
         let cfg = store::state().with(|s| {
             s.draft_config
                 .get_untracked()
                 .unwrap_or_else(|| s.config.get_untracked())
         });
+        let props = live_props.get_untracked().unwrap_or(cfg.chassis_proportions);
+        let h = stage_height_for_props(props);
+        let m = ChassisMetrics::compute(w, h, props);
+
+        // Priority 1: Direct chassis edge / corner drag-to-resize (works anytime!)
+        if let Some(edge) = hit_test_resize_edge(&m, mx, my) {
+            resizing_edge.set(Some((edge, mx, my, props)));
+            live_props.set(Some(props));
+            dragging_zone.set(None);
+            live_drag_pos.set(None);
+            return;
+        }
+
+        // Priority 2: Click-to-select component (and start component drag in Edit Layout mode)
         let edit_mode = store::state().with(|s| s.preview_edit_layout.get_untracked());
-        let placements = compute_zone_placements(w, STAGE_H, &cfg, None);
+        let placements = compute_zone_placements(w, h, props, &cfg, None);
 
         if let Some(hit) = hit_test_placements(&placements, mx, my) {
             store::set_target(EditTarget::Zone(hit.zone_id.clone()));
@@ -587,19 +661,25 @@ fn interactive_chassis_canvas(
     .on_mouse_move(move |ev: &MouseEvent| {
         let mx = ev.position.x.0;
         let my = ev.position.y.0;
-        let w = stage_w.get_untracked().max(460.0);
-        let edit_mode = store::state().with(|s| s.preview_edit_layout.get_untracked());
+        let w = stage_w.get_untracked().max(420.0);
 
-        if let Some(drag_id) = dragging_zone.get_untracked() {
-            if ev.pressed_button.is_some() && edit_mode {
-                let metrics = ChassisMetrics::compute(w, STAGE_H);
-                let (off_x, off_y) = drag_offset.get_untracked();
-                let (nx, ny) = metrics.screen_to_norm(mx - off_x, my - off_y);
-                live_drag_pos.set(Some((drag_id, nx, ny)));
+        if let Some((edge, sx, sy, start_p)) = resizing_edge.get_untracked() {
+            if ev.pressed_button.is_some() {
+                let dx = mx - sx;
+                let dy = my - sy;
+                let (next_w, next_h) = match edge {
+                    ResizeEdge::Left => (start_p.width - (dx * 2.0) / BASE_BODY_L, start_p.height),
+                    ResizeEdge::Right => (start_p.width + (dx * 2.0) / BASE_BODY_L, start_p.height),
+                    ResizeEdge::Bottom => (start_p.width, start_p.height + dy / BASE_STAGE_H),
+                    ResizeEdge::BottomRight => (
+                        start_p.width + (dx * 2.0) / BASE_BODY_L,
+                        start_p.height + dy / BASE_STAGE_H,
+                    ),
+                };
+                live_props.set(Some(ChassisProportions::clamped(next_w, next_h)));
                 return;
             }
-            // Button released outside or edit mode exited
-            commit_active_drag();
+            commit_active_resize();
         }
 
         let cfg = store::state().with(|s| {
@@ -607,7 +687,34 @@ fn interactive_chassis_canvas(
                 .get_untracked()
                 .unwrap_or_else(|| s.config.get_untracked())
         });
-        let placements = compute_zone_placements(w, STAGE_H, &cfg, None);
+        let props = live_props.get_untracked().unwrap_or(cfg.chassis_proportions);
+        let h = stage_height_for_props(props);
+        let edit_mode = store::state().with(|s| s.preview_edit_layout.get_untracked());
+
+        if let Some(drag_id) = dragging_zone.get_untracked() {
+            if ev.pressed_button.is_some() && edit_mode {
+                let metrics = ChassisMetrics::compute(w, h, props);
+                let (off_x, off_y) = drag_offset.get_untracked();
+                let (nx, ny) = metrics.screen_to_norm(mx - off_x, my - off_y);
+                live_drag_pos.set(Some((drag_id, nx, ny)));
+                return;
+            }
+            commit_active_drag();
+        }
+
+        let metrics = ChassisMetrics::compute(w, h, props);
+        let next_edge = hit_test_resize_edge(&metrics, mx, my);
+        if hovered_edge.get_untracked() != next_edge {
+            hovered_edge.set(next_edge);
+        }
+        if next_edge.is_some() {
+            if hovered_zone.get_untracked().is_some() {
+                hovered_zone.set(None);
+            }
+            return;
+        }
+
+        let placements = compute_zone_placements(w, h, props, &cfg, None);
         let next_hover = hit_test_placements(&placements, mx, my).map(|p| p.zone_id.clone());
         if hovered_zone.get_untracked() != next_hover {
             hovered_zone.set(next_hover);
@@ -618,10 +725,110 @@ fn interactive_chassis_canvas(
     })
     .on_mouse_leave(move |_: &MouseEvent| {
         commit_active_drag();
+        if hovered_edge.get_untracked().is_some() {
+            hovered_edge.set(None);
+        }
         if hovered_zone.get_untracked().is_some() {
             hovered_zone.set(None);
         }
     })
+}
+
+fn cursor_for_resize_edge(edge: ResizeEdge) -> Cursor {
+    match edge {
+        ResizeEdge::Left | ResizeEdge::Right => Cursor::EwResize,
+        ResizeEdge::Bottom => Cursor::NsResize,
+        ResizeEdge::BottomRight => Cursor::NwseResize,
+    }
+}
+
+fn hit_test_resize_edge(m: &ChassisMetrics, mx: f32, my: f32) -> Option<ResizeEdge> {
+    let corner_x = m.ox + m.body_l + m.depth_x * 0.72;
+    let corner_y = m.oy + m.case_h - m.depth_y * 0.25;
+    if (mx - corner_x).abs() <= 16.0 && (my - corner_y).abs() <= 16.0 {
+        return Some(ResizeEdge::BottomRight);
+    }
+
+    let left_x = m.ox;
+    if (mx - left_x).abs() <= 13.0 && my >= m.oy + 8.0 && my <= m.oy + m.case_h - 8.0 {
+        return Some(ResizeEdge::Left);
+    }
+
+    let right_x = m.ox + m.body_l + m.depth_x;
+    if (mx - right_x).abs() <= 13.0
+        && my >= m.oy - m.depth_y + 8.0
+        && my <= m.oy + m.case_h - m.depth_y - 8.0
+    {
+        return Some(ResizeEdge::Right);
+    }
+
+    let bot_y = m.oy + m.case_h;
+    if (my - bot_y).abs() <= 12.0 && mx >= m.ox + 18.0 && mx <= m.ox + m.body_l - 18.0 {
+        return Some(ResizeEdge::Bottom);
+    }
+
+    None
+}
+
+/// Compact 3-segment PC form-factor switcher (`Compact` / `Mid-Tower` / `Wide Case`) in preview header.
+fn chassis_size_quick_pills() -> impl IntoElement {
+    let presets: &[(TextKey, ChassisProportions)] = &[
+        (TextKey::SizeCompact, ChassisProportions::COMPACT),
+        (TextKey::SizeMidTower, ChassisProportions::MID_TOWER),
+        (TextKey::SizeWide, ChassisProportions::WIDE_SHOWCASE),
+    ];
+
+    view()
+        .h(px(26.0))
+        .p(px(2.0))
+        .rounded(px(7.0))
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .flex_row()
+        .items_center()
+        .gap_0p5()
+        .children(presets.iter().copied().map(|(label_key, target_props)| {
+            let is_active = move || {
+                let cur = store::chassis_proportions();
+                (cur.width - target_props.width).abs() < 0.05
+                    && (cur.height - target_props.height).abs() < 0.06
+            };
+            button()
+                .on_press(move || store::set_chassis_proportions(target_props))
+                .cursor_pointer()
+                .h(px(20.0))
+                .px_2()
+                .rounded(px(5.0))
+                .bg(move || {
+                    if is_active() {
+                        theme::accent_cyan_dim()
+                    } else {
+                        theme::transparent()
+                    }
+                })
+                .hover(move |s| {
+                    if is_active() {
+                        s.bg(theme::accent_cyan_dim())
+                    } else {
+                        s.bg(theme::bg_hover())
+                    }
+                })
+                .items_center()
+                .justify_center()
+                .child(
+                    text(move || tr(store::lang(), label_key))
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(move || {
+                            if is_active() {
+                                theme::accent_cyan()
+                            } else {
+                                theme::text_muted()
+                            }
+                        }),
+                )
+        }))
 }
 
 // ===========================================================================
@@ -981,22 +1188,23 @@ struct ChassisMetrics {
 }
 
 impl ChassisMetrics {
-    fn compute(stage_w: f32, stage_h: f32) -> Self {
-        let w = stage_w.max(460.0);
+    fn compute(stage_w: f32, stage_h: f32, props: ChassisProportions) -> Self {
+        let w = stage_w.max(420.0);
         let h = stage_h.max(240.0);
-        let case_h = (h - 82.0).clamp(190.0, 230.0);
-        let depth_x = (w * 0.080).clamp(52.0, 74.0);
-        let depth_y = (depth_x * 0.34).clamp(18.0, 25.0);
-        let body_l = (w * 0.64).clamp(336.0, 560.0).min(w - depth_x - 36.0);
+        let case_h = (h - 76.0).clamp(176.0, 344.0);
+        let depth_x = (case_h * 0.25).clamp(42.0, 74.0);
+        let depth_y = (depth_x * 0.34).clamp(14.0, 25.0);
+        let max_body_l = (w - depth_x - 44.0).max(236.0);
+        let body_l = (BASE_BODY_L * props.width.clamp(0.58, 1.35)).clamp(232.0, max_body_l);
         let total_w = body_l + depth_x;
         let ox = (w - total_w) * 0.5;
-        let oy = 16.0 + depth_y;
-        let shroud_h = 34.0;
+        let oy = 18.0 + depth_y;
+        let shroud_h = (case_h * 0.135).clamp(26.0, 42.0);
 
         let left_x = ox + depth_x * 0.44;
         let right_x = ox + body_l + depth_x * 0.50;
         let top_y = oy + 12.0;
-        let bot_y = oy + case_h - 20.0;
+        let bot_y = oy + case_h - (shroud_h * 0.55);
 
         Self {
             stage_w: w,
@@ -1192,10 +1400,11 @@ fn default_slot_for_zone(
 fn compute_zone_placements(
     stage_w: f32,
     stage_h: f32,
+    props: ChassisProportions,
     cfg: &AppConfig,
     live_drag: Option<(&str, f32, f32)>,
 ) -> Vec<ResolvedZonePlacement> {
-    let m = ChassisMetrics::compute(stage_w, stage_h);
+    let m = ChassisMetrics::compute(stage_w, stage_h, props);
     let vis = visible_zone_indices(cfg);
     let mut small_fan_seen = 0usize;
     let mut large_fan_seen = 0usize;
@@ -1269,10 +1478,10 @@ fn compute_zone_placements(
                 (raw_cx, raw_cy, pbox, hboxes, units, 3u8)
             }
             RenderPlacementMode::GpuHorizontal => {
-                let card_w = (m.body_l * 0.47).clamp(148.0, 252.0);
-                let side_h = (m.case_h * 0.145).clamp(27.0, 34.0);
-                let extrude_dx = (m.depth_x * 0.48).clamp(24.0, 36.0);
-                let extrude_dy = (m.depth_y * 0.50).clamp(9.0, 13.0);
+                let card_w = (m.body_l * 0.47).clamp(112.0, 246.0);
+                let side_h = (m.case_h * 0.135).clamp(24.0, 34.0);
+                let extrude_dx = (m.depth_x * 0.48).clamp(20.0, 36.0);
+                let extrude_dy = (m.depth_y * 0.50).clamp(8.0, 13.0);
                 let (min_x, min_y, max_x, max_y) = m.chassis_clip_bounds();
                 let clamped_cx = raw_cx.clamp(
                     min_x + card_w * 0.5 + 8.0,
@@ -1292,8 +1501,8 @@ fn compute_zone_placements(
                 (clamped_cx, clamped_cy, b, vec![b], Vec::new(), 6u8)
             }
             RenderPlacementMode::GpuVertical => {
-                let card_w = (m.body_l * 0.45).clamp(144.0, 240.0);
-                let card_h = (m.case_h * 0.30).clamp(58.0, 72.0);
+                let card_w = (m.body_l * 0.45).clamp(110.0, 236.0);
+                let card_h = (m.case_h * 0.29).clamp(50.0, 74.0);
                 let extrude_dx = 12.0;
                 let extrude_dy = 4.5;
                 let (min_x, min_y, max_x, max_y) = m.chassis_clip_bounds();
@@ -1681,6 +1890,7 @@ fn stage_palette(is_dark: bool) -> StagePalette {
 fn draw_3d_chassis_stage(
     w: f32,
     h: f32,
+    props: ChassisProportions,
     lang: ResolvedLang,
     is_dark: bool,
     edit_layout: bool,
@@ -1690,10 +1900,12 @@ fn draw_3d_chassis_stage(
     hovered_id: Option<&str>,
     dragging_id: Option<&str>,
     live_drag: Option<(&str, f32, f32)>,
+    hovered_edge: Option<ResizeEdge>,
+    resizing_edge: Option<ResizeEdge>,
 ) -> Painter {
     let mut p = Painter::new();
     let pal = stage_palette(is_dark);
-    let m = ChassisMetrics::compute(w, h);
+    let m = ChassisMetrics::compute(w, h, props);
     let master_avg = if cfg.master_power {
         overall_average_rgb(cfg, frame)
     } else {
@@ -1827,7 +2039,7 @@ fn draw_3d_chassis_stage(
     // -----------------------------------------------------------------------
     // Layer 3: Hardware Components (Back-to-Front Painter's Order)
     // -----------------------------------------------------------------------
-    let placements = compute_zone_placements(w, h, cfg, live_drag);
+    let placements = compute_zone_placements(w, h, props, cfg, live_drag);
     let blade_angle = if cfg.master_power {
         frame.anim_time * 1.25
     } else {
@@ -1898,6 +2110,167 @@ fn draw_3d_chassis_stage(
                 lang,
             );
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // Layer 6: Interactive Edge/Corner Resize Grips & Live Proportions Pill
+    // -----------------------------------------------------------------------
+    p = draw_chassis_resize_handles(p, &m, &pal, props, edit_layout, hovered_edge, resizing_edge);
+
+    p
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_chassis_resize_handles(
+    mut p: Painter,
+    m: &ChassisMetrics,
+    pal: &StagePalette,
+    props: ChassisProportions,
+    edit_layout: bool,
+    hovered_edge: Option<ResizeEdge>,
+    resizing_edge: Option<ResizeEdge>,
+) -> Painter {
+    let active_edge = resizing_edge.or(hovered_edge);
+    let show_all = edit_layout || resizing_edge.is_some();
+    if !show_all && active_edge.is_none() {
+        return p;
+    }
+
+    let [ar, ag, ab] = pal.accent_rgb;
+
+    let draw_v_pill = |mut p: Painter, cx: f32, cy: f32, highlight: bool| -> Painter {
+        let pw = if highlight { 7.0 } else { 5.0 };
+        let ph = if highlight { 42.0 } else { 32.0 };
+        p = p
+            .fill_color(if highlight {
+                rgba_u8(ar, ag, ab, 225)
+            } else {
+                rgba_u8(pal.pill_bg[0], pal.pill_bg[1], pal.pill_bg[2], 195)
+            })
+            .stroke_color(if highlight {
+                rgba_u8(255, 255, 255, 210)
+            } else {
+                rgba_u8(ar, ag, ab, 140)
+            })
+            .line_width(1.1)
+            .begin_path()
+            .round_rect(
+                bounds(
+                    point(px(cx - pw * 0.5), px(cy - ph * 0.5)),
+                    size(px(pw), px(ph)),
+                ),
+                px(pw * 0.5),
+            )
+            .fill()
+            .stroke();
+        p
+    };
+
+    let draw_h_pill = |mut p: Painter, cx: f32, cy: f32, highlight: bool| -> Painter {
+        let pw = if highlight { 46.0 } else { 34.0 };
+        let ph = if highlight { 6.5 } else { 5.0 };
+        p = p
+            .fill_color(if highlight {
+                rgba_u8(ar, ag, ab, 225)
+            } else {
+                rgba_u8(pal.pill_bg[0], pal.pill_bg[1], pal.pill_bg[2], 195)
+            })
+            .stroke_color(if highlight {
+                rgba_u8(255, 255, 255, 210)
+            } else {
+                rgba_u8(ar, ag, ab, 140)
+            })
+            .line_width(1.1)
+            .begin_path()
+            .round_rect(
+                bounds(
+                    point(px(cx - pw * 0.5), px(cy - ph * 0.5)),
+                    size(px(pw), px(ph)),
+                ),
+                px(ph * 0.5),
+            )
+            .fill()
+            .stroke();
+        p
+    };
+
+    if show_all || active_edge == Some(ResizeEdge::Left) {
+        p = draw_v_pill(
+            p,
+            m.ox,
+            m.oy + m.case_h * 0.5,
+            active_edge == Some(ResizeEdge::Left),
+        );
+    }
+
+    if show_all || active_edge == Some(ResizeEdge::Right) {
+        p = draw_v_pill(
+            p,
+            m.ox + m.body_l + m.depth_x,
+            m.oy + m.case_h * 0.5 - m.depth_y * 0.5,
+            active_edge == Some(ResizeEdge::Right),
+        );
+    }
+
+    if show_all || active_edge == Some(ResizeEdge::Bottom) {
+        p = draw_h_pill(
+            p,
+            m.ox + m.body_l * 0.5,
+            m.oy + m.case_h,
+            active_edge == Some(ResizeEdge::Bottom),
+        );
+    }
+
+    if show_all || active_edge == Some(ResizeEdge::BottomRight) {
+        let highlight = active_edge == Some(ResizeEdge::BottomRight);
+        let cx = m.ox + m.body_l + m.depth_x * 0.72;
+        let cy = m.oy + m.case_h - m.depth_y * 0.25;
+        let r = if highlight { 7.5 } else { 5.5 };
+        p = p
+            .fill_color(if highlight {
+                rgba_u8(ar, ag, ab, 235)
+            } else {
+                rgba_u8(pal.pill_bg[0], pal.pill_bg[1], pal.pill_bg[2], 210)
+            })
+            .stroke_color(if highlight {
+                rgba_u8(255, 255, 255, 220)
+            } else {
+                rgba_u8(ar, ag, ab, 165)
+            })
+            .line_width(1.3)
+            .begin_path()
+            .arc(cx, cy, r, 0.0, TAU)
+            .fill()
+            .stroke();
+    }
+
+    if resizing_edge.is_some() {
+        let label = format!(
+            "{}% × {}%",
+            (props.width * 100.0).round() as u32,
+            (props.height * 100.0).round() as u32
+        );
+        let pill_w = 96.0;
+        let pill_h = 20.0;
+        let px_x = (m.ox + (m.body_l + m.depth_x) * 0.5 - pill_w * 0.5)
+            .clamp(8.0, m.stage_w - pill_w - 8.0);
+        let px_y = (m.oy - m.depth_y - pill_h - 4.0).max(4.0);
+        p = p
+            .fill_color(rgba_u8(pal.pill_bg[0], pal.pill_bg[1], pal.pill_bg[2], 240))
+            .stroke_color(rgba_u8(ar, ag, ab, 210))
+            .line_width(1.1)
+            .begin_path()
+            .round_rect(
+                bounds(point(px(px_x), px(px_y)), size(px(pill_w), px(pill_h))),
+                px(10.0),
+            )
+            .fill()
+            .stroke()
+            .font("600 10.5px Segoe UI")
+            .fill_color(rgb(pal.accent_hex))
+            .text_align(CanvasTextAlign::Center)
+            .text_baseline(CanvasTextBaseline::Middle)
+            .fill_text(&label, px_x + pill_w * 0.5, px_y + pill_h * 0.5);
     }
 
     p
@@ -4069,7 +4442,9 @@ mod tests {
 
     #[test]
     fn norm_screen_coordinate_roundtrip_is_exact() {
-        let m = ChassisMetrics::compute(920.0, STAGE_H);
+        let props = ChassisProportions::default();
+        let h = stage_height_for_props(props);
+        let m = ChassisMetrics::compute(920.0, h, props);
         for &(nx, ny) in &[(0.08, 0.10), (0.50, 0.50), (0.92, 0.90), (0.42, 0.65)] {
             let (sx, sy) = m.norm_to_screen(nx, ny);
             let (rx, ry) = m.screen_to_norm(sx, sy);
@@ -4081,39 +4456,60 @@ mod tests {
     #[test]
     fn all_components_stay_inside_canvas_across_widths_and_mounts() {
         let mut cfg = sample_real_rig_config();
-        for &w in &[460.0_f32, 720.0, 920.0, 1280.0] {
-            let placements = compute_zone_placements(w, STAGE_H, &cfg, None);
-            assert_eq!(placements.len(), 3);
+        let test_props = [
+            ChassisProportions::COMPACT,
+            ChassisProportions::MID_TOWER,
+            ChassisProportions::WIDE_SHOWCASE,
+        ];
+        for &props in &test_props {
+            let h = stage_height_for_props(props);
+            for &w in &[420.0_f32, 720.0, 920.0, 1280.0] {
+                let placements = compute_zone_placements(w, h, props, &cfg, None);
+                assert_eq!(placements.len(), 3);
 
-            // 5-fan Auto bank splits into Top (3) + Side (2) with 2 distinct hit boxes
-            let big_fan = placements.iter().find(|p| p.zone_id == "argb-2").unwrap();
-            assert_eq!(big_fan.render_mode, RenderPlacementMode::FanAutoSplitTopSide);
-            assert_eq!(big_fan.fan_units.len(), 5);
-            assert_eq!(big_fan.hit_boxes.len(), 2);
+                let big_fan = placements.iter().find(|p| p.zone_id == "argb-2").unwrap();
+                assert_eq!(big_fan.render_mode, RenderPlacementMode::FanAutoSplitTopSide);
+                assert_eq!(big_fan.fan_units.len(), 5);
+                assert_eq!(big_fan.hit_boxes.len(), 2);
 
-            for pl in &placements {
-                for b in &pl.hit_boxes {
-                    assert!(b.x >= 0.0 && b.x + b.w <= w, "X overflow at w={w}: {b:?}");
-                    assert!(b.y >= 0.0 && b.y + b.h <= STAGE_H, "Y overflow: {b:?}");
+                for pl in &placements {
+                    for b in &pl.hit_boxes {
+                        assert!(b.x >= 0.0 && b.x + b.w <= w, "X overflow at w={w}: {b:?}");
+                        assert!(b.y >= 0.0 && b.y + b.h <= h, "Y overflow at h={h}: {b:?}");
+                    }
                 }
-            }
 
-            // Clicking GPU center hits GPU (not fans), clicking empty corner hits None
-            let gpu = placements.iter().find(|p| p.zone_id == "gpu-0").unwrap();
-            let hit = hit_test_placements(&placements, gpu.cx, gpu.cy);
-            assert_eq!(hit.map(|p| p.zone_id.as_str()), Some("gpu-0"));
-            assert!(hit_test_placements(&placements, 4.0, 4.0).is_none());
+                let gpu = placements.iter().find(|p| p.zone_id == "gpu-0").unwrap();
+                let hit = hit_test_placements(&placements, gpu.cx, gpu.cy);
+                assert_eq!(hit.map(|p| p.zone_id.as_str()), Some("gpu-0"));
+                assert!(hit_test_placements(&placements, 4.0, 4.0).is_none());
+
+                let m = ChassisMetrics::compute(w, h, props);
+                assert_eq!(
+                    hit_test_resize_edge(&m, m.ox, m.oy + m.case_h * 0.5),
+                    Some(ResizeEdge::Left)
+                );
+                assert_eq!(
+                    hit_test_resize_edge(&m, m.ox + m.body_l + m.depth_x, m.oy + m.case_h * 0.5),
+                    Some(ResizeEdge::Right)
+                );
+                assert_eq!(
+                    hit_test_resize_edge(&m, m.ox + m.body_l * 0.5, m.oy + m.case_h),
+                    Some(ResizeEdge::Bottom)
+                );
+            }
         }
 
-        // Verify all 6 fan mounts & vertical GPU mount stay within bounds
+        let props = ChassisProportions::MID_TOWER;
+        let h = stage_height_for_props(props);
         for &mount in ChassisMount::FAN_MOUNTS {
             cfg.zones[1].layout = Some(ChassisSlotLayout::clamped(0.5, 0.5, mount));
             cfg.zones[2].layout = Some(ChassisSlotLayout::clamped(0.45, 0.62, ChassisMount::GpuVertical));
-            let placements = compute_zone_placements(860.0, STAGE_H, &cfg, None);
+            let placements = compute_zone_placements(860.0, h, props, &cfg, None);
             for pl in &placements {
                 for b in &pl.hit_boxes {
                     assert!(b.x >= 0.0 && b.x + b.w <= 860.0, "mount {mount:?} X overflow: {b:?}");
-                    assert!(b.y >= 0.0 && b.y + b.h <= STAGE_H, "mount {mount:?} Y overflow: {b:?}");
+                    assert!(b.y >= 0.0 && b.y + b.h <= h, "mount {mount:?} Y overflow: {b:?}");
                 }
             }
         }

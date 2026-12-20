@@ -92,8 +92,16 @@ pub fn app_shell() -> impl IntoElement {
                                 .flex_1()
                                 .min_h(px(0.0))
                                 .min_w(px(0.0))
+                                .on_layout(|ev: &Bounds<Points>| {
+                                    store::set_content_w(ev.size.width.0);
+                                })
                                 .child(
-                                    view().w_full().p_6().child(dynamic(move || {
+                                    view()
+                                        .w_full()
+                                        .p(move || {
+                                            px(if store::content_w() < 680.0 { 14.0 } else { 24.0 })
+                                        })
+                                        .child(dynamic(move || {
                                         let active_page = store::page();
                                         untracked(move || match active_page {
                                             AppPage::Studio => {

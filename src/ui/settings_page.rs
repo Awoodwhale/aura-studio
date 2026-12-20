@@ -62,9 +62,10 @@ fn general_card() -> impl IntoElement {
             // Language selector row
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
-                .gap_4()
+                .gap_3()
                 .child(
                     view()
                         .flex_row()
@@ -130,9 +131,10 @@ fn general_card() -> impl IntoElement {
             // Close button behavior segmented toggle
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
-                .gap_4()
+                .gap_3()
                 .child(
                     text(move || tr(store::lang(), TextKey::LabelCloseBehavior))
                         .text_sm()
@@ -240,9 +242,10 @@ fn general_card() -> impl IntoElement {
 fn appearance_theme_row() -> impl IntoElement {
     view()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap_4()
+        .gap_3()
         .child(
             view()
                 .flex_row()

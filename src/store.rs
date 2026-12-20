@@ -8,8 +8,8 @@ use nsh_core::prelude::*;
 use crate::engine::asus_guard::{self, AsusConflictStatus};
 use crate::engine::autostart;
 use crate::engine::config::{
-    AppConfig, AppTheme, ChassisSlotLayout, CloseBehavior, EffectCategory, EffectConfig,
-    EffectMode, ZoneConfig,
+    AppConfig, AppTheme, ChassisProportions, ChassisSlotLayout, CloseBehavior, EffectCategory,
+    EffectConfig, EffectMode, ZoneConfig,
 };
 use crate::engine::effects::{RenderContext, render_effect};
 use crate::engine::{AuraEngine, DeviceStatusSnapshot, LiveFrameSnapshot};
@@ -58,6 +58,8 @@ pub struct AppStore {
     pub asus_conflict: Signal<AsusConflictStatus>,
     /// Persisted Studio 3D preview canvas width across page switches (prevents stale clip on remount).
     pub preview_stage_w: Signal<f32>,
+    /// Live measured content-area viewport width (points) powering responsive grids across all pages.
+    pub content_w: Signal<f32>,
     /// Interactive 3D chassis drag-to-reposition mode toggle.
     pub preview_edit_layout: Signal<bool>,
     /// Sandbox mode: when true, Studio edits preview live on 3D chassis without writing to hardware.
@@ -142,6 +144,7 @@ impl Default for AppStore {
             toast_msg: signal(None),
             asus_conflict: signal(conflict),
             preview_stage_w: signal(920.0_f32),
+            content_w: signal(980.0_f32),
             preview_edit_layout: signal(false),
             preview_only: signal(false),
             draft_config: signal(None),
@@ -259,17 +262,37 @@ pub fn set_zone_layout(zone_id: &str, layout: ChassisSlotLayout) {
     });
 }
 
+pub fn chassis_proportions() -> ChassisProportions {
+    effective_studio_config().chassis_proportions
+}
+
+pub fn set_chassis_proportions(props: ChassisProportions) {
+    let clamped = ChassisProportions::clamped(props.width, props.height);
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.chassis_proportions = clamped;
+    });
+    state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            draft.chassis_proportions = clamped;
+            s.draft_config.set(Some(draft));
+        }
+        s.config.set(cfg);
+    });
+}
+
 pub fn reset_all_zone_layouts() {
     let cur_lang = state()
         .with(|s| s.config.get_untracked().language)
         .resolve();
     let cfg = AuraEngine::global().update_config(|c| {
+        c.chassis_proportions = ChassisProportions::default();
         for z in &mut c.zones {
             z.layout = None;
         }
     });
     state().with(|s| {
         if let Some(mut draft) = s.draft_config.get_untracked() {
+            draft.chassis_proportions = ChassisProportions::default();
             for z in &mut draft.zones {
                 z.layout = None;
             }
@@ -405,6 +428,38 @@ pub fn set_close_behavior(behavior: CloseBehavior) {
 
 pub fn preview_collapsed() -> bool {
     state().with(|s| s.config.get().preview_collapsed)
+}
+
+pub fn sidebar_collapsed() -> bool {
+    state().with(|s| s.config.get().sidebar_collapsed)
+}
+
+pub fn toggle_sidebar_collapsed() {
+    let cur = state().with(|s| s.config.get_untracked().sidebar_collapsed);
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.sidebar_collapsed = !cur;
+    });
+    state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            draft.sidebar_collapsed = !cur;
+            s.draft_config.set(Some(draft));
+        }
+        s.config.set(cfg);
+    });
+}
+
+pub fn content_w() -> f32 {
+    state().with(|s| s.content_w.get())
+}
+
+pub fn set_content_w(w: f32) {
+    if w > 120.0 {
+        state().with(|s| {
+            if (s.content_w.get_untracked() - w).abs() > 2.0 {
+                s.content_w.set(w);
+            }
+        });
+    }
 }
 
 pub fn toggle_preview_collapsed() {

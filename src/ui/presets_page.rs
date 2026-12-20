@@ -62,13 +62,14 @@ fn header_and_save_bar(
     view()
         .w_full()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap_4()
+        .gap_3()
         .child(
             view()
                 .flex_1()
-                .min_w(px(0.0))
+                .min_w(px(220.0))
                 .gap_1()
                 .child(
                     text(move || tr(store::lang(), TextKey::PresetsTitle))
@@ -528,13 +529,25 @@ fn filtered_presets() -> Vec<Preset> {
         .collect()
 }
 
+fn responsive_preset_cols(w: f32) -> u16 {
+    if w < 560.0 {
+        2
+    } else if w < 840.0 {
+        3
+    } else if w < 1260.0 {
+        4
+    } else {
+        5
+    }
+}
+
 fn preset_cards_grid() -> impl IntoElement {
     let grid_w = signal(880.0_f32);
 
     view()
         .w_full()
         .grid()
-        .grid_cols(4)
+        .grid_cols(move || responsive_preset_cols(store::content_w()))
         .gap_2p5()
         .on_layout(move |ev: &Bounds<Points>| {
             let w = ev.size.width.0;
@@ -687,7 +700,9 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                         .border_color(theme::border_subtle())
                         .child(
                             canvas(move || {
-                                let card_w = ((grid_w.get() - 30.0) / 4.0).max(110.0);
+                                let cols = responsive_preset_cols(store::content_w()) as f32;
+                                let gap_total = 10.0 * (cols - 1.0);
+                                let card_w = ((grid_w.get() - gap_total) / cols).max(110.0);
                                 draw_preset_banner(
                                     card_w,
                                     BANNER_H,
@@ -1176,7 +1191,13 @@ fn recipes_guide_section() -> impl IntoElement {
             view()
                 .w_full()
                 .grid()
-                .grid_cols(2)
+                .grid_cols(move || {
+                    if store::content_w() < 700.0 {
+                        1u16
+                    } else {
+                        2u16
+                    }
+                })
                 .gap_3p5()
                 .children(SETUP_RECIPES.iter().map(recipe_card)),
         )
@@ -1311,13 +1332,6 @@ fn recipe_card(recipe: &'static SetupRecipe) -> impl IntoElement {
 }
 
 fn parameter_tips_section() -> impl IntoElement {
-    let top_row = &PARAMETER_TIPS[..PARAMETER_TIPS.len().min(3)];
-    let bottom_row = if PARAMETER_TIPS.len() > 3 {
-        &PARAMETER_TIPS[3..]
-    } else {
-        &[]
-    };
-
     view()
         .w_full()
         .gap_3p5()
@@ -1339,23 +1353,19 @@ fn parameter_tips_section() -> impl IntoElement {
         .child(
             view()
                 .w_full()
+                .grid()
+                .grid_cols(move || {
+                    let w = store::content_w();
+                    if w < 620.0 {
+                        1u16
+                    } else if w < 940.0 {
+                        2u16
+                    } else {
+                        3u16
+                    }
+                })
                 .gap_3p5()
-                .child(
-                    view()
-                        .w_full()
-                        .flex_row()
-                        .items_stretch()
-                        .gap_3p5()
-                        .children(top_row.iter().map(param_tip_card)),
-                )
-                .child(
-                    view()
-                        .w_full()
-                        .flex_row()
-                        .items_stretch()
-                        .gap_3p5()
-                        .children(bottom_row.iter().map(param_tip_card)),
-                ),
+                .children(PARAMETER_TIPS.iter().map(param_tip_card)),
         )
 }
 

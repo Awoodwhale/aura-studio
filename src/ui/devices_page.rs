@@ -182,9 +182,17 @@ fn gpu_telemetry_card() -> impl IntoElement {
                 .child(gpu_vendor_badge(gpu_sig)),
         )
         .child(
-            // 4-column SaaS KPI metric grid
+            // Responsive SaaS KPI metric grid (4 cols desktop -> 2x2 compact)
             view()
-                .flex_row()
+                .w_full()
+                .grid()
+                .grid_cols(move || {
+                    if store::content_w() < 640.0 {
+                        2u16
+                    } else {
+                        4u16
+                    }
+                })
                 .gap_3()
                 .child(gpu_temp_tile(gpu_sig))
                 .child(gpu_load_tile(gpu_sig))
@@ -720,7 +728,13 @@ fn motherboard_fans_card() -> impl IntoElement {
                     view()
                         .w_full()
                         .grid()
-                        .grid_cols(2)
+                        .grid_cols(move || {
+                            if store::content_w() < 620.0 {
+                                1u16
+                            } else {
+                                2u16
+                            }
+                        })
                         .gap_2p5()
                         .child(each(
                             move || fans_sig.get(),
@@ -858,7 +872,15 @@ fn cpu_memory_card() -> impl IntoElement {
     let telem_sig = computed(|| store::state().with(|s| s.telemetry.get()));
 
     view()
-        .flex_row()
+        .w_full()
+        .grid()
+        .grid_cols(move || {
+            if store::content_w() < 680.0 {
+                1u16
+            } else {
+                2u16
+            }
+        })
         .gap_4()
         .child(
             // System CPU Card
@@ -1399,6 +1421,7 @@ fn zone_card(zone_sig: ReadSignal<ZoneConfig>) -> impl IntoElement {
             // Layer 1: Primary Clean Card Face
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .gap_3()

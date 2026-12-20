@@ -258,6 +258,12 @@ pub const ICON_CIRCLE_DOT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" vie
 /// Star / starlight icon.
 pub const ICON_STAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>"#;
 
+/// Sidebar collapse icon (panel-left-close).
+pub const ICON_PANEL_LEFT_CLOSE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>"#;
+
+/// Sidebar expand icon (panel-left-open).
+pub const ICON_PANEL_LEFT_OPEN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>"#;
+
 /// Complete registry of exported SVG icons for validation tests.
 pub const ALL_ICONS: &[(&str, &str)] = &[
     ("ICON_STUDIO", ICON_STUDIO),
@@ -308,6 +314,8 @@ pub const ALL_ICONS: &[(&str, &str)] = &[
     ("ICON_ACTIVITY", ICON_ACTIVITY),
     ("ICON_CIRCLE_DOT", ICON_CIRCLE_DOT),
     ("ICON_STAR", ICON_STAR),
+    ("ICON_PANEL_LEFT_CLOSE", ICON_PANEL_LEFT_CLOSE),
+    ("ICON_PANEL_LEFT_OPEN", ICON_PANEL_LEFT_OPEN),
 ];
 
 #[cfg(test)]

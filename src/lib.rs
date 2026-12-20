@@ -116,7 +116,7 @@ pub fn App() -> impl IntoElement {
 
     let mut attrs = WindowAttributes::default();
     attrs.title_bar = Some(tb);
-    attrs.min_size = Some(Some(size(px(980.0), px(660.0))));
+    attrs.min_size = Some(Some(size(px(760.0), px(540.0))));
 
     desktop::window()
         .id("main")

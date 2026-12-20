@@ -45,7 +45,14 @@ pub fn studio_page() -> impl IntoElement {
         .child(
             view()
                 .w_full()
-                .flex_row()
+                .grid()
+                .grid_cols(move || {
+                    if store::content_w() < 780.0 {
+                        1u16
+                    } else {
+                        2u16
+                    }
+                })
                 .items_start()
                 .gap_4()
                 .child(color_studio_card())
@@ -845,7 +852,16 @@ fn effect_modes_card() -> impl IntoElement {
             view()
                 .w_full()
                 .grid()
-                .grid_cols(4)
+                .grid_cols(move || {
+                    let w = store::content_w();
+                    if w < 640.0 {
+                        2u16
+                    } else if w < 880.0 {
+                        3u16
+                    } else {
+                        4u16
+                    }
+                })
                 .gap_2p5()
                 .child(each(
                     move || filtered_modes(store::effect_category()),
@@ -1112,7 +1128,13 @@ fn inline_tuning_tutorial_card() -> impl IntoElement {
                 view()
                     .w_full()
                     .grid()
-                    .grid_cols(2)
+                    .grid_cols(move || {
+                        if store::content_w() < 680.0 {
+                            1u16
+                        } else {
+                            2u16
+                        }
+                    })
                     .gap_4()
                     .child(
                         // Left column: 3-color palette pairing guide

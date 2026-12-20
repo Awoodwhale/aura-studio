@@ -8,7 +8,10 @@ use nsh_core::prelude::*;
 
 use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, AppPage};
-use crate::ui::icons::{self, ICON_EYE, ICON_EYE_OFF, ICON_POWER};
+use crate::ui::icons::{
+    self, ICON_EYE, ICON_EYE_OFF, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_POWER,
+};
+use crate::ui::sidebar::{SIDEBAR_COLLAPSED_W, SIDEBAR_EXPANDED_W};
 use crate::ui::theme;
 
 /// Unified frameless top header bar spanning the full window width (`40pt` tall).
@@ -25,25 +28,72 @@ pub fn unified_titlebar() -> impl IntoElement {
         .child(right_actions_section())
 }
 
-/// Left 220px brand lockup aligned seamlessly above the 220px sidebar rail.
+/// Left brand lockup aligned seamlessly above the collapsible sidebar rail (`220px` ↔ `64px`).
 fn brand_section() -> impl IntoElement {
+    let collapsed = store::sidebar_collapsed;
+
     view()
-        .w(px(220.0))
+        .w(move || {
+            px(if collapsed() {
+                SIDEBAR_COLLAPSED_W
+            } else {
+                SIDEBAR_EXPANDED_W
+            })
+        })
         .h_full()
         .flex_shrink(0.0)
-        .px_4()
+        .px(move || px(if collapsed() { 0.0 } else { 14.0 }))
         .flex_row()
         .items_center()
-        .gap_2p5()
+        .justify_between()
         .border_r_1()
         .border_color(theme::border_subtle())
-        .child(brand_logo_mark())
-        .child(
-            text(move || tr(store::lang(), TextKey::BrandName))
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme::text_primary()),
-        )
+        .child(when(collapsed, || {
+            view()
+                .w_full()
+                .h_full()
+                .items_center()
+                .justify_center()
+                .child(brand_logo_mark())
+        })
+        .otherwise(|| {
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2p5()
+                        .child(brand_logo_mark())
+                        .child(
+                            text(move || tr(store::lang(), TextKey::BrandName))
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::text_primary()),
+                        ),
+                )
+                .child(
+                    view().window_drag(false).child(
+                        button()
+                            .on_press(|| store::toggle_sidebar_collapsed())
+                            .cursor_pointer()
+                            .size(px(24.0))
+                            .rounded(px(6.0))
+                            .items_center()
+                            .justify_center()
+                            .hover(|s| s.bg(theme::bg_hover()))
+                            .child(icons::svg_icon_adaptive(
+                                ICON_PANEL_LEFT_CLOSE,
+                                14.0,
+                                theme::text_muted(),
+                            )),
+                    ),
+                )
+        }))
 }
 
 /// Crisp 22x22 Direct2D vector Aura Studio brand emblem (luminous conic ring + aurora prism core).
@@ -112,10 +162,27 @@ fn page_and_preset_section() -> impl IntoElement {
     view()
         .flex_1()
         .min_w(px(0.0))
-        .pl_4()
+        .pl_3()
         .flex_row()
         .items_center()
-        .gap_3()
+        .gap_2p5()
+        .child(when(store::sidebar_collapsed, || {
+            view().window_drag(false).child(
+                button()
+                    .on_press(|| store::toggle_sidebar_collapsed())
+                    .cursor_pointer()
+                    .size(px(26.0))
+                    .rounded(px(6.0))
+                    .items_center()
+                    .justify_center()
+                    .hover(|s| s.bg(theme::bg_hover()))
+                    .child(icons::svg_icon_adaptive(
+                        ICON_PANEL_LEFT_OPEN,
+                        15.0,
+                        theme::text_secondary(),
+                    )),
+            )
+        }))
         .child(
             text(move || {
                 let lang = store::lang();

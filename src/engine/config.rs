@@ -358,6 +358,56 @@ impl ChassisMount {
     }
 }
 
+/// User-adjustable 3D chassis visual width & height proportions (persisted in `config.json`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ChassisProportions {
+    /// Width scale factor (`0.58..=1.35`, default `0.82` ≈ classic ATX mid-tower ratio).
+    #[serde(default = "default_chassis_width")]
+    pub width: f32,
+    /// Height scale factor (`0.78..=1.32`, default `1.05`).
+    #[serde(default = "default_chassis_height")]
+    pub height: f32,
+}
+
+fn default_chassis_width() -> f32 {
+    0.82
+}
+
+fn default_chassis_height() -> f32 {
+    1.05
+}
+
+impl Default for ChassisProportions {
+    fn default() -> Self {
+        Self {
+            width: default_chassis_width(),
+            height: default_chassis_height(),
+        }
+    }
+}
+
+impl ChassisProportions {
+    pub const COMPACT: Self = Self {
+        width: 0.64,
+        height: 0.88,
+    };
+    pub const MID_TOWER: Self = Self {
+        width: 0.82,
+        height: 1.05,
+    };
+    pub const WIDE_SHOWCASE: Self = Self {
+        width: 1.16,
+        height: 1.08,
+    };
+
+    pub fn clamped(width: f32, height: f32) -> Self {
+        Self {
+            width: width.clamp(0.58, 1.35),
+            height: height.clamp(0.78, 1.32),
+        }
+    }
+}
+
 /// Persisted 3D chassis position & mounting style for a lighting zone.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ChassisSlotLayout {
@@ -506,6 +556,11 @@ pub struct AppConfig {
     pub demo_mode: bool,
     #[serde(default)]
     pub preview_collapsed: bool,
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
+    /// User-resizable 3D chassis width & height proportions.
+    #[serde(default)]
+    pub chassis_proportions: ChassisProportions,
     /// Persisted zone preference cache across controller swaps and Demo Mode toggles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saved_zone_profiles: Vec<ZoneConfig>,
@@ -533,6 +588,8 @@ impl Default for AppConfig {
             gamma_correction: true,
             demo_mode: false,
             preview_collapsed: false,
+            sidebar_collapsed: false,
+            chassis_proportions: ChassisProportions::default(),
             saved_zone_profiles: Vec::new(),
         }
     }
@@ -1011,7 +1068,11 @@ mod tests {
     fn theme_and_3d_chassis_layout_roundtrip_and_default_cleanly() {
         let mut cfg = AppConfig::default();
         assert_eq!(cfg.theme, AppTheme::Dark);
+        assert!(!cfg.sidebar_collapsed);
+        assert_eq!(cfg.chassis_proportions, ChassisProportions::MID_TOWER);
         cfg.theme = AppTheme::Light;
+        cfg.sidebar_collapsed = true;
+        cfg.chassis_proportions = ChassisProportions::clamped(0.64, 0.90);
         let demo = VirtualDemoController::new();
         cfg.reconcile_with_topology(demo.topology());
         cfg.zones[0].layout = Some(ChassisSlotLayout::clamped(0.24, 0.72, ChassisMount::Side));
@@ -1019,6 +1080,14 @@ mod tests {
         let json = serde_json::to_string(&cfg).unwrap();
         let loaded = AppConfig::from_json_str(&json).unwrap();
         assert_eq!(loaded.theme, AppTheme::Light);
+        assert!(loaded.sidebar_collapsed);
+        assert_eq!(
+            loaded.chassis_proportions,
+            ChassisProportions {
+                width: 0.64,
+                height: 0.90
+            }
+        );
         assert_eq!(
             loaded.zones[0].layout,
             Some(ChassisSlotLayout {
