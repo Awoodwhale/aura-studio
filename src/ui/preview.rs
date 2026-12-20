@@ -1306,8 +1306,15 @@ struct ResolvedZonePlacement {
 }
 
 const MATRIX_IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-const MATRIX_WALL_SIDE_ANGLED: [f32; 6] = [0.58, -0.20, 0.0, 0.96, 0.0, 0.0];
 const MATRIX_HORIZ_DECK: [f32; 6] = [0.95, 0.0, -0.34, 0.45, 0.0, 0.0];
+
+/// Exact 3D side-wall affine matrix parallel to the chassis oblique projection `(depth_x, -depth_y)`.
+#[inline]
+fn matrix_wall_side_angled(m: &ChassisMetrics) -> [f32; 6] {
+    let sx = 0.56_f32;
+    let slope = (m.depth_y / m.depth_x.max(1.0)).clamp(0.24, 0.42);
+    [sx, -sx * slope, 0.0, 0.96, 0.0, 0.0]
+}
 
 fn visible_zone_indices(cfg: &AppConfig) -> Vec<usize> {
     let enabled: Vec<usize> = cfg
@@ -1641,18 +1648,29 @@ fn compute_fan_group_geometry(
                 });
             }
 
-            // Right-side vertical intake rail (next to motherboard, behind corner glass seam!)
-            let side_r = if side_n <= 2 {
-                (m.case_h * 0.128).clamp(20.0, 28.0)
-            } else {
-                (m.case_h * 0.096).clamp(17.0, 22.5)
-            };
-            let side_pitch = side_r * 2.18;
+            // Right-side vertical intake rail mounted FLUSH on the 3D angled right side panel!
+            let wall_mat = matrix_wall_side_angled(m);
+            let max_r_by_wall_w = ((m.depth_x * 0.42) / wall_mat[0]).clamp(16.0, 30.0);
+            let usable_wall_h = (m.case_h - m.shroud_h - 20.0).max(80.0);
+            let max_r_by_wall_h = (usable_wall_h / (side_n as f32 * 2.25)).clamp(15.0, 29.0);
+            let side_r = max_r_by_wall_w.min(max_r_by_wall_h);
+            let (side_hx, side_hy) = transformed_fan_half_extents(wall_mat, side_r);
+            let side_pitch = (side_r * 2.12).min((usable_wall_h - 2.0 * side_hy).max(side_r * 1.6) / side_n.saturating_sub(1).max(1) as f32);
             let side_span = side_pitch * (side_n.saturating_sub(1) as f32);
-            let side_x = (m.ox + m.body_l - 8.0 + drag_dx)
-                .clamp(min_x + side_r + 12.0, max_x - side_r - 12.0);
-            let side_mid_y = (m.oy + m.case_h * 0.47 + drag_dy)
-                .clamp(min_y + side_span * 0.5 + side_r + 18.0, max_y - side_span * 0.5 - side_r - 22.0);
+
+            // Center cleanly inside the right 3D glass wall parallelogram (`z = 0.50`)
+            let wall_center_x = m.ox + m.body_l + m.depth_x * 0.50;
+            let side_x = wall_center_x.clamp(
+                m.ox + m.body_l + side_hx + 2.0,
+                (m.ox + m.body_l + m.depth_x - side_hx - 2.0).max(m.ox + m.body_l + side_hx + 2.0),
+            );
+            let wall_top_y = m.oy - m.depth_y * 0.50 + 10.0;
+            let wall_bot_y = m.oy + m.case_h - m.shroud_h - m.depth_y * 0.50 - 8.0;
+            let wall_center_y = (wall_top_y + wall_bot_y) * 0.5;
+            let side_mid_y = wall_center_y.clamp(
+                wall_top_y + side_span * 0.5 + side_hy,
+                (wall_bot_y - side_span * 0.5 - side_hy).max(wall_top_y + side_span * 0.5 + side_hy),
+            );
 
             for j in 0..side_n {
                 let fy = side_mid_y - side_span * 0.5 + (j as f32) * side_pitch;
@@ -1660,7 +1678,7 @@ fn compute_fan_group_geometry(
                     cx: side_x,
                     cy: fy,
                     radius: side_r,
-                    matrix: MATRIX_IDENTITY,
+                    matrix: wall_mat,
                     unit_idx: top_n + j,
                     group: 1,
                 });
@@ -1690,11 +1708,13 @@ fn compute_fan_group_geometry(
             }
         }
         RenderPlacementMode::FanRear | RenderPlacementMode::FanFront => {
-            let max_h = m.case_h * 0.74;
+            let wall_mat = matrix_wall_side_angled(m);
+            let max_h = (m.case_h - m.shroud_h - 14.0).max(80.0);
             let rows = count.min(4);
             let cols = (count + rows - 1) / rows;
-            let r = ((max_h / (rows as f32 * 2.18)).min(30.0)).clamp(15.0, 30.0);
-            let (hx, hy) = transformed_fan_half_extents(MATRIX_WALL_SIDE_ANGLED, r);
+            let max_r_by_wall = ((m.depth_x * 0.42) / wall_mat[0]).clamp(15.0, 30.0);
+            let r = ((max_h / (rows as f32 * 2.18)).min(max_r_by_wall)).clamp(15.0, 30.0);
+            let (hx, hy) = transformed_fan_half_extents(wall_mat, r);
             let pitch_y = r * 2.08;
             let pitch_x = hx * 2.05;
             let span_y = pitch_y * (rows.saturating_sub(1) as f32);
@@ -1716,7 +1736,7 @@ fn compute_fan_group_geometry(
                     cx: fx,
                     cy: fy,
                     radius: r,
-                    matrix: MATRIX_WALL_SIDE_ANGLED,
+                    matrix: wall_mat,
                     unit_idx: i,
                     group: 0,
                 });
@@ -2889,8 +2909,12 @@ fn draw_chassis_fan_assembly(
         };
 
         // Subtle 25mm extruded 3D fan frame depth behind angled wall/deck fans
-        let depth_shift: Option<(f32, f32)> = if u.matrix == MATRIX_WALL_SIDE_ANGLED {
-            Some((-3.2, 0.8))
+        let depth_shift: Option<(f32, f32)> = if u.matrix[1] < -0.05 {
+            if matches!(pl.render_mode, RenderPlacementMode::FanRear) {
+                Some((-3.2, 0.8))
+            } else {
+                Some((3.2, -0.8))
+            }
         } else if u.matrix == MATRIX_HORIZ_DECK {
             let dy_s = if matches!(pl.render_mode, RenderPlacementMode::FanBottom) {
                 3.2
