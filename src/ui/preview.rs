@@ -10,9 +10,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use nsh_base::{button, collapsible};
-use nsh_core::canvas::{
-    CanvasGradient, CanvasTextAlign, CanvasTextBaseline, Composite, LineCap,
-};
+use nsh_core::canvas::{CanvasGradient, CanvasTextAlign, CanvasTextBaseline, LineCap};
 use nsh_core::prelude::*;
 
 use crate::engine::LiveFrameSnapshot;
@@ -160,29 +158,12 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
             }),
         )
         .child(
-            // Right: Dynamic zone/LED summary + Expand/Collapse toggle pill
+            // Right: Expand/Collapse toggle pill
             view()
                 .flex_row()
                 .items_center()
-                .gap_3()
+                .gap_2()
                 .flex_shrink(0.0)
-                .child(
-                    text(move || {
-                        let lang = store::lang();
-                        let cfg = store::state().with(|s| s.config.get());
-                        let active_zones = cfg.zones.iter().filter(|z| z.enabled).count();
-                        let total_leds: usize = cfg
-                            .zones
-                            .iter()
-                            .filter(|z| z.enabled)
-                            .map(|z| z.led_count as usize)
-                            .sum();
-                        i18n::zone_summary_fmt(lang, active_zones, total_leds)
-                    })
-                    .text_xs()
-                    .tabular_nums()
-                    .text_color(rgb(theme::TEXT_MUTED)),
-                )
                 .child(
                     button()
                         .on_press(|| store::toggle_preview_collapsed())
@@ -362,26 +343,8 @@ fn draw_studio_stage(
                 percentage(1.0),
                 rgba_u8(master_avg[0], master_avg[1], master_avg[2], 0),
             );
-            p = p
-                .save()
-                .composite(Composite::Lighter)
-                .fill_style(wash)
-                .fill_rect(0.0, 0.0, w, h)
-                .restore();
+            p = p.fill_style(wash).fill_rect(0.0, 0.0, w, h);
         }
-    }
-
-    // 3. Whisper-subtle studio micro-dot matrix (clean architectural reference, no harsh lines)
-    p = p.fill_color(rgba_u8(148, 163, 184, 18));
-    let step = 24.0;
-    let mut y = 16.0;
-    while y < h - 8.0 {
-        let mut x = 18.0;
-        while x < w - 8.0 {
-            p = p.fill_rect(x, y, 1.2, 1.2);
-            x += step;
-        }
-        y += step;
     }
 
     // Delicate inner top glass specular hairline
@@ -596,18 +559,15 @@ fn draw_zone_glass_bay(
         .text_baseline(CanvasTextBaseline::Middle)
         .fill_text(&zone.name, x + 23.0, y + 15.0);
 
-    // Compact right-aligned metadata (LED count or Off tag)
-    let meta = if !zone.enabled {
-        tr(lang, TextKey::PreviewDisabledTag).to_string()
-    } else {
-        i18n::led_count_fmt(lang, zone.led_count)
-    };
-    p = p
-        .font("500 10px Segoe UI")
-        .fill_color(rgb(theme::TEXT_MUTED))
-        .text_align(CanvasTextAlign::Right)
-        .text_baseline(CanvasTextBaseline::Middle)
-        .fill_text(&meta, x + w - 12.0, y + 15.0);
+    // Show compact right-aligned badge ONLY when zone is disabled (keep enabled bays clean)
+    if !zone.enabled {
+        p = p
+            .font("500 10px Segoe UI")
+            .fill_color(rgb(theme::TEXT_MUTED))
+            .text_align(CanvasTextAlign::Right)
+            .text_baseline(CanvasTextBaseline::Middle)
+            .fill_text(tr(lang, TextKey::PreviewDisabledTag), x + w - 12.0, y + 15.0);
+    }
 
     p
 }
@@ -744,13 +704,10 @@ fn draw_studio_fan(
         .add_color_stop(percentage(1.0), rgba_u8(avg[0], avg[1], avg[2], 0));
 
         p = p
-            .save()
-            .composite(Composite::Lighter)
             .fill_style(outer_halo)
             .begin_path()
             .arc(cx, cy, outer_glow_r, 0.0, TAU)
-            .fill()
-            .restore();
+            .fill();
     }
 
     // 2. Sculpted circular anodized housing bezel (replaces v1 boxy square frame!)
@@ -919,69 +876,86 @@ fn draw_studio_fan(
         .stroke();
 
     if active && !leds.is_empty() {
-        let segs = 56usize;
-        let seg_sweep = TAU / segs as f32;
-        let overlap = 0.025;
-
-        // Pass A: Soft additive optical bloom around the diffuser ring
-        p = p.save().composite(Composite::Lighter).line_cap(LineCap::Butt);
-        for i in 0..segs {
-            let frac = (i as f32 + 0.5) / segs as f32;
-            let [r, g, b] = sample_led_ring(leds, frac);
-            if (r as u16 + g as u16 + b as u16) <= 10 {
-                continue;
+        if is_uniform_leds(leds) {
+            let [r, g, b] = leds[0];
+            if (r as u16 + g as u16 + b as u16) > 6 {
+                p = p
+                    .stroke_color(rgba_u8(r, g, b, 52))
+                    .line_width(ring_w * 2.35)
+                    .begin_path()
+                    .arc(cx, cy, ring_r, 0.0, TAU)
+                    .stroke()
+                    .stroke_color(rgba_u8(r, g, b, 240))
+                    .line_width(ring_w)
+                    .begin_path()
+                    .arc(cx, cy, ring_r, 0.0, TAU)
+                    .stroke()
+                    .stroke_color(rgba_u8(
+                        r.saturating_add(75),
+                        g.saturating_add(75),
+                        b.saturating_add(75),
+                        160,
+                    ))
+                    .line_width((ring_w * 0.34).max(1.2))
+                    .begin_path()
+                    .arc(cx, cy, ring_r, 0.0, TAU)
+                    .stroke();
             }
-            let a0 = -FRAC_PI_2 + i as f32 * seg_sweep;
-            let a1 = a0 + seg_sweep + overlap;
-            p = p
-                .stroke_color(rgba_u8(r, g, b, 52))
-                .line_width(ring_w * 2.55)
-                .begin_path()
-                .arc(cx, cy, ring_r, a0, a1)
-                .stroke();
-        }
-        p = p.restore();
+        } else {
+            // Fast-path SourceOver segmented diffuser ring (24 segments — zero offscreen D2D effects!)
+            let segs = 24usize;
+            let seg_sweep = TAU / segs as f32;
+            let overlap = 0.04;
 
-        // Pass B: Main saturated frosted diffuser ring
-        for i in 0..segs {
-            let frac = (i as f32 + 0.5) / segs as f32;
-            let [r, g, b] = sample_led_ring(leds, frac);
-            if (r as u16 + g as u16 + b as u16) <= 6 {
-                continue;
+            p = p.line_cap(LineCap::Butt);
+            // Pass A: Soft outer optical bloom
+            for i in 0..segs {
+                let frac = (i as f32 + 0.5) / segs as f32;
+                let [r, g, b] = sample_led_ring(leds, frac);
+                if (r as u16 + g as u16 + b as u16) <= 10 {
+                    continue;
+                }
+                let a0 = -FRAC_PI_2 + i as f32 * seg_sweep;
+                let a1 = a0 + seg_sweep + overlap;
+                p = p
+                    .stroke_color(rgba_u8(r, g, b, 48))
+                    .line_width(ring_w * 2.3)
+                    .begin_path()
+                    .arc(cx, cy, ring_r, a0, a1)
+                    .stroke();
             }
-            let a0 = -FRAC_PI_2 + i as f32 * seg_sweep;
-            let a1 = a0 + seg_sweep + overlap;
-            p = p
-                .stroke_color(rgba_u8(r, g, b, 238))
-                .line_width(ring_w)
-                .begin_path()
-                .arc(cx, cy, ring_r, a0, a1)
-                .stroke();
-        }
 
-        // Pass C: Bright hot filament core inside the diffuser
-        p = p.save().composite(Composite::Lighter);
-        for i in 0..segs {
-            let frac = (i as f32 + 0.5) / segs as f32;
-            let [r, g, b] = sample_led_ring(leds, frac);
-            if (r as u16 + g as u16 + b as u16) <= 24 {
-                continue;
+            // Pass B: Crisp saturated frosted diffuser ring + hot bright core
+            for i in 0..segs {
+                let frac = (i as f32 + 0.5) / segs as f32;
+                let [r, g, b] = sample_led_ring(leds, frac);
+                let luma = r as u16 + g as u16 + b as u16;
+                if luma <= 6 {
+                    continue;
+                }
+                let a0 = -FRAC_PI_2 + i as f32 * seg_sweep;
+                let a1 = a0 + seg_sweep + overlap;
+                p = p
+                    .stroke_color(rgba_u8(r, g, b, 240))
+                    .line_width(ring_w)
+                    .begin_path()
+                    .arc(cx, cy, ring_r, a0, a1)
+                    .stroke();
+                if luma > 48 {
+                    p = p
+                        .stroke_color(rgba_u8(
+                            r.saturating_add(80),
+                            g.saturating_add(80),
+                            b.saturating_add(80),
+                            145,
+                        ))
+                        .line_width((ring_w * 0.34).max(1.1))
+                        .begin_path()
+                        .arc(cx, cy, ring_r, a0, a1)
+                        .stroke();
+                }
             }
-            let a0 = -FRAC_PI_2 + i as f32 * seg_sweep;
-            let a1 = a0 + seg_sweep + overlap;
-            p = p
-                .stroke_color(rgba_u8(
-                    r.saturating_add(72),
-                    g.saturating_add(72),
-                    b.saturating_add(72),
-                    155,
-                ))
-                .line_width((ring_w * 0.36).max(1.2))
-                .begin_path()
-                .arc(cx, cy, ring_r, a0, a1)
-                .stroke();
         }
-        p = p.restore();
     }
 
     // 6. Brushed dark-metal center motor hub with luminous inner accent ring
@@ -1095,13 +1069,10 @@ fn draw_aio_pump_zone(
         .add_color_stop(percentage(0.6), rgba_u8(avg[0], avg[1], avg[2], 26))
         .add_color_stop(percentage(1.0), rgba_u8(avg[0], avg[1], avg[2], 0));
         p = p
-            .save()
-            .composite(Composite::Lighter)
             .fill_style(halo)
             .begin_path()
             .arc(cx, cy, halo_r, 0.0, TAU)
-            .fill()
-            .restore();
+            .fill();
     }
 
     // 3. Matte-obsidian cylindrical pump body + glossy mirror well
@@ -1138,9 +1109,8 @@ fn draw_aio_pump_zone(
     ];
 
     if active && !leds.is_empty() {
-        let segs = 40usize;
+        let segs = 24usize;
         let seg_sweep = TAU / segs as f32;
-        p = p.save().composite(Composite::Lighter);
         for &(r_scale, lw, alpha, phase_shift) in depth_rings {
             let rr = radius * r_scale;
             for i in 0..segs {
@@ -1150,7 +1120,7 @@ fn draw_aio_pump_zone(
                     continue;
                 }
                 let a0 = -FRAC_PI_2 + i as f32 * seg_sweep;
-                let a1 = a0 + seg_sweep + 0.03;
+                let a1 = a0 + seg_sweep + 0.04;
                 p = p
                     .stroke_color(rgba_u8(r, g, b, alpha))
                     .line_width(lw)
@@ -1159,7 +1129,6 @@ fn draw_aio_pump_zone(
                     .stroke();
             }
         }
-        p = p.restore();
     } else {
         for &(r_scale, lw, _, _) in depth_rings {
             p = p
@@ -1239,9 +1208,8 @@ fn draw_led_strip_zone(
 
     // 1. Soft multi-point ambient wall-wash glow radiating vertically from the diffuser tube
     if active && !leds.is_empty() {
-        let glow_pts = 7usize;
+        let glow_pts = 5usize;
         let bloom_r = (h * 0.44).clamp(36.0, 74.0);
-        p = p.save().composite(Composite::Lighter);
         for i in 0..glow_pts {
             let frac = (i as f32 + 0.5) / glow_pts as f32;
             let [r, g, b] = sample_led_linear(leds, frac);
@@ -1255,8 +1223,8 @@ fn draw_led_strip_zone(
                 point(px(gx), px(cy)),
                 px(bloom_r),
             )
-            .add_color_stop(percentage(0.0), rgba_u8(r, g, b, 68))
-            .add_color_stop(percentage(0.55), rgba_u8(r, g, b, 22))
+            .add_color_stop(percentage(0.0), rgba_u8(r, g, b, 58))
+            .add_color_stop(percentage(0.55), rgba_u8(r, g, b, 18))
             .add_color_stop(percentage(1.0), rgba_u8(r, g, b, 0));
             p = p
                 .fill_style(halo)
@@ -1264,7 +1232,6 @@ fn draw_led_strip_zone(
                 .arc(gx, cy, bloom_r, 0.0, TAU)
                 .fill();
         }
-        p = p.restore();
     }
 
     // 2. Dark anodized aluminum diffuser channel housing + end caps
@@ -1321,8 +1288,6 @@ fn draw_led_strip_zone(
         // Luminous hot inner core filament
         let core_h = (tube_h * 0.34).max(3.5);
         p = p
-            .save()
-            .composite(Composite::Lighter)
             .fill_style(core_grad)
             .begin_path()
             .round_rect(
@@ -1332,8 +1297,7 @@ fn draw_led_strip_zone(
                 ),
                 px(core_h * 0.5),
             )
-            .fill()
-            .restore();
+            .fill();
     } else {
         p = p
             .fill_color(rgb(0x171F30))
@@ -1391,12 +1355,7 @@ fn draw_motherboard_zone(
         )
         .add_color_stop(percentage(0.0), rgba_u8(avg[0], avg[1], avg[2], 58))
         .add_color_stop(percentage(1.0), rgba_u8(avg[0], avg[1], avg[2], 0));
-        p = p
-            .save()
-            .composite(Composite::Lighter)
-            .fill_style(glow)
-            .fill_rect(x, y, w, h)
-            .restore();
+        p = p.fill_style(glow).fill_rect(x, y, w, h);
     }
 
     // Matte-obsidian PCB silhouette
@@ -1538,12 +1497,7 @@ fn draw_ram_zone(
         )
         .add_color_stop(percentage(0.0), rgba_u8(avg[0], avg[1], avg[2], 68))
         .add_color_stop(percentage(1.0), rgba_u8(avg[0], avg[1], avg[2], 0));
-        p = p
-            .save()
-            .composite(Composite::Lighter)
-            .fill_style(halo)
-            .fill_rect(x, y, w, h)
-            .restore();
+        p = p.fill_style(halo).fill_rect(x, y, w, h);
     }
 
     for s in 0..sticks {
@@ -1619,6 +1573,17 @@ fn draw_custom_zone(
 // ===========================================================================
 // Color Sampling & Interpolation Helpers
 // ===========================================================================
+
+fn is_uniform_leds(leds: &[[u8; 3]]) -> bool {
+    let Some(&first) = leds.first() else {
+        return true;
+    };
+    leds.iter().all(|&c| {
+        (c[0] as i16 - first[0] as i16).abs() <= 2
+            && (c[1] as i16 - first[1] as i16).abs() <= 2
+            && (c[2] as i16 - first[2] as i16).abs() <= 2
+    })
+}
 
 fn sample_led_ring(leds: &[[u8; 3]], frac: f32) -> [u8; 3] {
     if leds.is_empty() {

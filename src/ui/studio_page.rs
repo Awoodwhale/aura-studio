@@ -9,7 +9,7 @@ use nsh_base::{
     ColorChannel, ColorFormat, ColorPickerEvent, ColorSpace, button, color_area, color_field,
     color_picker, color_slider, tooltip,
 };
-use nsh_core::canvas::{CanvasGradient, Composite};
+use nsh_core::canvas::CanvasGradient;
 use nsh_core::prelude::*;
 
 use crate::engine::config::{EffectCategory, EffectMode, Rgb, TempSource, ZoneKind};
@@ -1214,19 +1214,14 @@ fn draw_audio_level_bar(
         if lit {
             let c = sample_palette3(eff.primary, eff.secondary, eff.tertiary, u, smooth);
             p = p
+                .fill_color(rgba_u8(c.r, c.g, c.b, 55))
+                .begin_path()
+                .round_rect(bounds(point(px(x), px(0.5)), size(px(seg_w), px(h - 1.0))), px(3.0))
+                .fill()
                 .fill_color(rgb_u8(c.r, c.g, c.b))
                 .begin_path()
                 .round_rect(bounds(point(px(x), px(2.0)), size(px(seg_w), px(h - 4.0))), px(2.5))
                 .fill();
-            // Subtle additive glow on active segments
-            p = p
-                .save()
-                .composite(Composite::Lighter)
-                .fill_color(rgba_u8(c.r, c.g, c.b, 85))
-                .begin_path()
-                .round_rect(bounds(point(px(x), px(0.5)), size(px(seg_w), px(h - 1.0))), px(3.0))
-                .fill()
-                .restore();
         } else {
             p = p
                 .fill_color(rgb(theme::BG_TRACK))

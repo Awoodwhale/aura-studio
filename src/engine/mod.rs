@@ -81,6 +81,8 @@ struct EngineState {
     shutdown: bool,
     /// When true, pads the next physical HID write to wipe trailing higher-index LEDs.
     pad_next_frame: bool,
+    /// Pending debounced disk save timestamp (flushed asynchronously on worker thread so UI drags never stall).
+    save_dirty_since: Option<Instant>,
 }
 
 pub struct AuraEngine {
@@ -146,6 +148,7 @@ impl AuraEngine {
                         reconnect_requested: false,
                         shutdown: false,
                         pad_next_frame: true,
+                        save_dirty_since: None,
                     }),
                     wake_cv: Condvar::new(),
                     status_snapshot: Mutex::new(initial_status),
@@ -214,10 +217,10 @@ impl AuraEngine {
                 st.pad_next_frame = true;
             }
             st.dirty = true;
+            st.save_dirty_since = Some(Instant::now());
             (st.config.clone(), st.ui_visible)
         };
         Self::sync_telemetry_polling(ui_visible, &updated);
-        let _ = updated.save();
         self.wake_cv.notify_all();
         updated
     }
@@ -230,10 +233,10 @@ impl AuraEngine {
                 st.reconnect_requested = true;
                 st.pad_next_frame = true;
                 st.dirty = true;
+                st.save_dirty_since = Some(Instant::now());
             }
             st.config.clone()
         };
-        let _ = updated.save();
         self.wake_cv.notify_all();
         updated
     }
@@ -364,9 +367,17 @@ impl AuraEngine {
     }
 
     pub fn shutdown(&self) {
-        {
+        let pending_cfg = {
             let mut st = self.state.lock().unwrap();
             st.shutdown = true;
+            if st.save_dirty_since.take().is_some() {
+                Some(st.config.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(cfg) = pending_cfg {
+            let _ = cfg.save();
         }
         self.wake_cv.notify_all();
         TelemetryService::global().shutdown();
@@ -384,15 +395,28 @@ impl AuraEngine {
                 let mut ema_temp_c: Option<f32> = None;
 
                 loop {
-                    let (mut cfg, reconnect, pad_frame, shutdown) = {
+                    let (mut cfg, reconnect, pad_frame, shutdown, flush_save) = {
                         let mut st = engine.state.lock().unwrap();
                         if st.shutdown {
                             break;
                         }
                         let hw_ready = !controller.topology().is_virtual && controller.is_connected();
                         let idle_can_sleep_forever = hw_ready || st.config.demo_mode;
-                        if !st.dirty && !st.reconnect_requested && !st.config.needs_animation() {
-                            if idle_can_sleep_forever {
+                        let save_ready = st
+                            .save_dirty_since
+                            .is_some_and(|t| t.elapsed() >= Duration::from_millis(300));
+                        if !st.dirty
+                            && !st.reconnect_requested
+                            && !st.config.needs_animation()
+                            && !save_ready
+                        {
+                            if let Some(since) = st.save_dirty_since {
+                                let wait_for = Duration::from_millis(300)
+                                    .saturating_sub(since.elapsed())
+                                    .max(Duration::from_millis(20));
+                                let (guard, _) = engine.wake_cv.wait_timeout(st, wait_for).unwrap();
+                                st = guard;
+                            } else if idle_can_sleep_forever {
                                 st = engine.wake_cv.wait(st).unwrap();
                             } else {
                                 let (guard, _) = engine
@@ -407,14 +431,23 @@ impl AuraEngine {
                         }
                         let reconnect = st.reconnect_requested;
                         let pad = st.pad_next_frame;
+                        let do_save = st
+                            .save_dirty_since
+                            .is_some_and(|t| t.elapsed() >= Duration::from_millis(300));
+                        if do_save {
+                            st.save_dirty_since = None;
+                        }
                         st.dirty = false;
                         st.reconnect_requested = false;
                         st.pad_next_frame = false;
-                        (st.config.clone(), reconnect, pad, st.shutdown)
+                        (st.config.clone(), reconnect, pad, st.shutdown, do_save)
                     };
 
                     if shutdown {
                         break;
+                    }
+                    if flush_save {
+                        let _ = cfg.save();
                     }
 
                     // Re-discover hardware controller if requested, if demo_mode changed, or
