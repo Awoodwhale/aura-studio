@@ -1,0 +1,265 @@
+# System Architecture & Concurrency Model
+
+**Aura Studio** is a single-binary, zero-bloat native Windows desktop application built with **Rust (2024 edition)**, **NSH `0.10.1`** (Win32 + Direct2D / Direct3D 11), and **`windows 0.62`**. Every hardware and sensor pathway is strictly **pure user-mode** — zero Ring-0 kernel drivers, zero Electron/WebView2 runtime, and 0% background CPU/GPU idle design.
+
+---
+
+## 1. Layered System Architecture
+
+```mermaid
+flowchart TB
+    subgraph L1["Layer 1: Presentation & Desktop Shell (UI Main Thread)"]
+        MAIN["src/main.rs (windows_subsystem, AppOptions 1240x820)"]
+        APP["src/lib.rs (App component, QuitMode::Explicit, Ctrl+Alt+L, 80ms tray drain)"]
+        SHELL["src/ui/mod.rs (app_shell, 33ms/1s/5s timers, 4-page router, banner, toast)"]
+        PAGES["src/ui/{titlebar,sidebar,preview,studio_page,presets_page,devices_page,settings_page}.rs"]
+        THEME["src/ui/{theme,controls,icons}.rs (AdaptiveColor, pure SourceOver, 24x24 SVG)"]
+    end
+
+    subgraph L2["Layer 2: Reactive State & Localization (UI Main Thread)"]
+        STORE["src/store.rs (global::AppStore 22 Signals, Sandbox draft, mpsc refresh)"]
+        I18N["src/i18n.rs (4-language tr(), Windows MUI & NSH ambient locale sync)"]
+    end
+
+    subgraph L3["Layer 3: Core Lighting, Config & Conflict Engine"]
+        ENGINE["src/engine/mod.rs (AuraEngine on aura-hid-engine, 30 FPS / 0% idle Condvar)"]
+        EFFECTS["src/engine/effects.rs (14 pure-math effects, 3-stop palette, Gamma 2.2 LUT)"]
+        CONFIG["src/engine/config.rs (AppConfig, v1->v2 migration, 300ms debounced JSON)"]
+        CATALOG["src/engine/presets_catalog.rs (86 built-in presets, 8 recipes, 5 param tips)"]
+        GUARD["src/engine/{asus_guard,autostart}.rs (hidden sc.exe guard, HKCU Run)"]
+    end
+
+    subgraph L4["Layer 4: Pure User-Mode HAL & Telemetry"]
+        HAL["src/hal/mod.rs (RgbController trait, discover_all_controllers, SMBIOS name)"]
+        AURA["src/hal/aura_usb.rs (ASUS Aura USB 0xEC 65B HID, Gen1-Gen5 + Legacy)"]
+        NVAPI["src/hal/nvapi_gpu.rs (nvapi64.dll 100 kHz I2C + aura-nvapi-i2c worker)"]
+        DEMO["src/hal/virtual_demo.rs (VirtualDemoController + VirtualDemoGpuController)"]
+        TELEM["src/telemetry/mod.rs (TelemetryService 1 Hz poller, 0% tray-idle pause)"]
+        SENS["src/telemetry/{nvml,gpu_fallback,cpu_mem,motherboard_fans,audio}.rs"]
+        TRAY["src/tray_win32.rs (aura-win32-tray HWND, Shell_NotifyIconW, Power/USB events)"]
+    end
+
+    subgraph L5["Layer 5: Windows User-Mode OS & Vendor Boundaries (Zero Ring-0)"]
+        WINHID["Inbox HidUsb.sys (setupapi.dll / hid.dll / CreateFileW Overlapped)"]
+        NVDLLS["Official NVIDIA nvapi64.dll & nvml.dll + AMD atiadlxx.dll / DXGI"]
+        OSSENS["WASAPI IAudioMeterInformation + HWiNFO64 SM2 + LHM/OHM WMI + Win32 API"]
+        WINSHELL["Win32 Shell_NotifyIconW + Direct2D/D3D11 + HKCU Registry + sc.exe"]
+    end
+
+    MAIN --> APP --> SHELL --> PAGES
+    PAGES --> THEME
+    PAGES <--> STORE
+    PAGES --> I18N
+    APP <--> STORE
+    TRAY -->|"Mutex VecDeque TrayCommand"| APP
+    STORE <-->|"Mutex snapshots & update_config"| ENGINE
+    STORE -->|"1 Hz snapshot / refresh_now"| TELEM
+    STORE --> GUARD
+
+    ENGINE --> EFFECTS
+    ENGINE --> CONFIG
+    CONFIG --> CATALOG
+    ENGINE --> HAL
+    ENGINE -->|"30 FPS only in AudioReactive"| SENS
+    ENGINE -->|"EMA temp in TemperatureSync"| TELEM
+
+    HAL --> AURA
+    HAL --> NVAPI
+    HAL --> DEMO
+    TELEM --> SENS
+
+    AURA --> WINHID
+    NVAPI --> NVDLLS
+    SENS --> NVDLLS
+    SENS --> OSSENS
+    TRAY --> WINSHELL
+    GUARD --> WINSHELL
+    SHELL --> WINSHELL
+```
+
+### Key Architectural Boundaries
+
+1. **Strict UI / Engine Separation**: Background OS threads (`aura-hid-engine`, `aura-nvapi-i2c-*`, `aura-telemetry`, `aura-win32-tray`, `aura-refresh`) **never** touch NSH reactive `Signal`s. They publish immutable snapshot clones via `Mutex` or `mpsc::channel`, and the UI main thread pulls/applies them inside its own reactive scope.
+2. **Split Snapshot Frequency**: Low-frequency controller status (`DeviceStatusSnapshot`) and hardware sensors (`TelemetrySnapshot`) are decoupled from high-frequency 30 FPS sRGB preview frames (`LiveFrameSnapshot`), ensuring collapsed previews, non-Studio pages, and Static/Off modes trigger zero unnecessary Direct2D redraws.
+3. **Hardware-Only Gamma 2.2 & Zero-Padding**: `src/engine/effects.rs` renders pure sRGB frames for screen preview. Perceptual Gamma 2.2 (`GAMMA_22_LUT`) and `HARDWARE_PAD_MAX` (`120`) zero-padding are applied exclusively inside `build_physical_hw_frame()` (`src/engine/mod.rs`) before calling `RgbController::set_zone_frame()`.
+4. **Multi-Controller Isolation**: `AuraEngine` manages a heterogeneous `Vec<ManagedController>` (e.g., ASUS Aura USB motherboard + one or more NVIDIA NVAPI I2C GPUs). Routing maps `(controller_id, zone.id)` independently, deduplicates unchanged frames per zone, and isolates I/O errors per controller so one failing device never stalls others.
+
+---
+
+## 2. Concurrency & Threading Topology
+
+```mermaid
+flowchart LR
+    subgraph UI_THREAD["UI Main Thread (NSH Direct2D / Win32)"]
+        UI_SIGNALS["AppStore Signals (22)"]
+        UI_TIMERS["Intervals: 80ms tray / 33ms frame / 1s status / 5s guard"]
+        UI_ASYNC["Owner::detached() async mpsc receiver"]
+    end
+
+    subgraph ENGINE_THREAD["aura-hid-engine (src/engine/mod.rs)"]
+        ENG_LOOP["30 FPS render loop / 0% CPU Condvar idle"]
+        ENG_WASAPI["AudioPeakMeter (WASAPI inline, AudioReactive only)"]
+        ENG_USB["AuraUsbController Overlapped HID I/O"]
+        ENG_SAVE["300ms debounced config.json writer"]
+    end
+
+    subgraph I2C_THREAD["aura-nvapi-i2c-N (src/hal/nvapi_gpu.rs)"]
+        I2C_LOOP["1-slot latest-wins mailbox, 33ms pacing"]
+    end
+
+    subgraph TELEM_THREAD["aura-telemetry (src/telemetry/mod.rs)"]
+        TEL_LOOP["1 Hz NVML/DXGI/ADL2 + CPU/RAM + HWiNFO SM2/WMI / 0% idle"]
+    end
+
+    subgraph TRAY_THREAD["aura-win32-tray (src/tray_win32.rs)"]
+        TRAY_LOOP["Hidden HWND GetMessageW pump + Power/USB watcher"]
+    end
+
+    subgraph REFRESH_THREAD["aura-refresh (transient, src/store.rs)"]
+        REF_JOB["request_reconnect + refresh_now + sc.exe guard"]
+    end
+
+    UI_SIGNALS -->|"update_config + wake_cv"| ENG_LOOP
+    ENG_LOOP -->|"frame_snapshot Mutex"| UI_TIMERS
+    ENG_LOOP -->|"status_snapshot Mutex"| UI_TIMERS
+    ENG_LOOP -->|"GpuI2cMailbox Mutex + wake_cv"| I2C_LOOP
+    TEL_LOOP -->|"snapshot Mutex"| UI_TIMERS
+    TEL_LOOP -->|"snapshot Mutex (TemperatureSync)"| ENG_LOOP
+    ENG_WASAPI -->|"set_audio_peak"| TEL_LOOP
+    TRAY_LOOP -->|"PENDING_COMMANDS VecDeque"| UI_TIMERS
+    TRAY_LOOP -->|"Power/USB delayed reconnect"| ENG_LOOP
+    UI_SIGNALS -->|"spawn on button click"| REF_JOB
+    REF_JOB -->|"mpsc RefreshCompletion"| UI_ASYNC
+    UI_ASYNC -->|"batch(...)"| UI_SIGNALS
+```
+
+### Complete OS Thread Inventory
+
+| Thread Name | Spawn Location | Lifecycle | Cadence / Idle Behavior | Owned Resources & Responsibilities |
+| :--- | :--- | :--- | :--- | :--- |
+| **UI Main Thread** | `src/main.rs::main()` -> `nsh_platform_windows::run_app()` | Process lifetime | Event-driven + timers (`80 ms` tray in `lib.rs`; `33 ms` frame, `1 s` status/telemetry, `5 s` ASUS guard in `ui/mod.rs`). Closing window to tray unmounts `app_shell` and cancels `33 ms`/`1 s`/`5 s` timers automatically. | Owns NSH runtime, all 22 `AppStore` `Signal`s, Direct2D rendering, `Ctrl+Alt+L` global shortcut, `next_second_instance()` loop, and `Owner::detached()` async refresh completion consumer. |
+| **`aura-hid-engine`** | `src/engine/mod.rs::AuraEngine::spawn_worker()` | Booted lazily by `AuraEngine::global()` until `shutdown()` | `30 FPS` (`FRAME_INTERVAL = 33 ms`) while animated; **blocks on `wake_cv` at 0% CPU** when Static/Off and save flushed (bounded wait for `300 ms` save debounce, `3 s` disconnected HW retry, or driver retry delay). | Owns `Vec<ManagedController>` (USB HID & virtual drivers), `AudioPeakMeter` (WASAPI COM initialized lazily on this thread — **there is no separate WASAPI capture thread**), renders 14 effects, applies Gamma 2.2 + `120`-LED pad + per-zone dirty dedup, flushes debounced `config.json`. |
+| **`aura-nvapi-i2c-<gpu_idx>`** | `src/hal/nvapi_gpu.rs::NvApiGpuController::probe_gpu()` | One thread per verified NVIDIA RGB GPU; joined cleanly in `NvApiGpuController::drop()` | Blocks on `GpuI2cMailbox::wake_cv` at 0% CPU when idle; paces consecutive live RGB writes to `MIN_I2C_WRITE_INTERVAL = 33 ms` while allowing `force_off` / `[0,0,0]` immediately. | Owns `GpuI2cSession` (`Arc<NvApiLibrary>`, `gpu_handle`, protocol `0x51` or `0x49`). Keeps slow 100 kHz I2C bus writes off `aura-hid-engine`. |
+| **`aura-telemetry`** | `src/telemetry/mod.rs::TelemetryService::spawn_worker()` | Booted by `TelemetryService::global()` until `shutdown()` | `1 Hz` (`POLL_INTERVAL = 1 s`) when `active_polling == true`; **blocks on `wake_cv` at 0% CPU** when main window is hidden AND `TemperatureSync` is inactive. | Owns `CpuUsageSampler`, `GpuBackend` (`NvmlClient` or `GpuFallbackClient` DXGI+ADL2), and `MotherboardFanReader` (COM MTA + HWiNFO64 SM2 + WMI fallback). |
+| **`aura-win32-tray`** | `src/tray_win32.rs::start()` | Immortal hidden Win32 thread until `WM_TRAY_SHUTDOWN` -> `PostQuitMessage(0)` | Blocks inside Win32 `GetMessageW` message pump at 0% CPU. | Owns hidden top-level window `AuraStudioTrayHost`, `Shell_NotifyIconW` (Resource ID `1`), dynamic localized popup menu, `TaskbarCreated` recovery, `WM_POWERBROADCAST` & `WM_DEVICECHANGE` handlers. |
+| **`aura-refresh`** | `src/store.rs::refresh_devices()` | Transient (one-shot per refresh click; guarded by `is_refreshing`) | Runs once (`450 ms` minimum spin floor, capped at `2000 ms` frame wait), sends `RefreshCompletion` over `mpsc::channel`, then exits. | Invokes `TelemetryService::refresh_now()`, `AuraEngine::request_reconnect()`, and subprocess `asus_guard::check_asus_conflict()` off the UI thread. |
+| **Transient Helper Threads** | `src/tray_win32.rs` & `src/lib.rs` | Short-lived one-shot (`120 ms`–`1200 ms`) | Sleep once, perform action, exit. | `tray_win32.rs`: delayed `request_reconnect()` on resume (`1200 ms`) and USB arrival (`500 ms`). `lib.rs`: delayed `focus_existing_main_window()` retry (`120 ms`) on `OpenConsole`, and `350 ms` `std::process::exit(0)` failsafe in `perform_full_quit()`. |
+
+> **Important Note on WASAPI Audio Reactivity**: `src/telemetry/audio.rs` uses zero-buffer `IAudioMeterInformation::GetPeakValue()` on the default render console endpoint (`eRender`, `eConsole`) rather than a loopback PCM capture stream. It is lazily initialized and sampled directly on `aura-hid-engine` at 30 FPS **only** when `cfg.uses_audio_reactive()` is true, and immediately releases its endpoint meter interface (`AudioPeakMeter::reset()`) when switched off — adding zero extra threads and zero background audio overhead.
+
+---
+
+## 3. Synchronization Primitives & Lock-Ordering Rules
+
+### Primitive Inventory
+
+| Module | Symbol / Field | Primitive | Purpose |
+| :--- | :--- | :--- | :--- |
+| `src/engine/mod.rs` | `GLOBAL_ENGINE` | `OnceLock<Arc<AuraEngine>>` | Process-wide singleton initialization of engine & worker thread. |
+| `src/engine/mod.rs` | `AuraEngine::state` + `wake_cv` | `Mutex<EngineState>` + `Condvar` | Guards active `AppConfig`, `ui_visible`, `dirty`, `reconnect_requested`, `shutdown`, `pad_next_frame`, `save_dirty_since`; wakes `aura-hid-engine` from 0% CPU sleep. |
+| `src/engine/mod.rs` | `AuraEngine::status_snapshot` | `Mutex<DeviceStatusSnapshot>` | Low-frequency aggregate & per-controller health snapshot (polled at 1 Hz). |
+| `src/engine/mod.rs` | `AuraEngine::frame_snapshot` | `Mutex<LiveFrameSnapshot>` | High-frequency sRGB LED frame snapshot (`frame_seq`, `anim_time`, `zone_leds`, `audio_peak`). |
+| `src/hal/nvapi_gpu.rs` | `GpuI2cMailbox::state` + `wake_cv` | `Mutex<GpuI2cSlot>` + `Condvar` | 1-slot latest-wins RGB mailbox (`desired_rgb`, `force_off`, `connected`, `last_error`, `shutdown`) between `aura-hid-engine` and `aura-nvapi-i2c-<N>`. |
+| `src/hal/nvapi_gpu.rs` | `NvApiLibrary::i2c_lock` | `Mutex<()>` | Serializes `NvAPI_I2CReadEx` / `NvAPI_I2CWriteEx` calls across multi-GPU threads sharing one `nvapi64.dll` session. |
+| `src/telemetry/mod.rs` | `GLOBAL_TELEMETRY` | `OnceLock<Arc<TelemetryService>>` | Process-wide telemetry singleton. |
+| `src/telemetry/mod.rs` | `TelemetryService::ctrl` + `wake_cv` | `Mutex<ControlState>` + `Condvar` | Controls `active_polling`, `refresh_requested`, `shutdown`; parks `aura-telemetry` at 0% CPU when idle. |
+| `src/telemetry/mod.rs` | `TelemetryService::snapshot` | `Mutex<TelemetrySnapshot>` | Shared latest CPU/RAM/GPU/MB-fan/audio telemetry readings. |
+| `src/tray_win32.rs` | `PENDING_COMMANDS` | `OnceLock<Mutex<VecDeque<TrayCommand>>>` | Lock-protected command queue from `aura-win32-tray` to UI main thread (`80 ms` drain). |
+| `src/tray_win32.rs` | `TRAY_HWND`, `TASKBAR_CREATED_MSG`, `STARTED` | `OnceLock<Mutex<isize>>`, `OnceLock<u32>`, `OnceLock<()>` | Cross-thread tray window handle for `WM_TRAY_UPDATE_TIP` / `WM_TRAY_SHUTDOWN`, Explorer restart message ID, and idempotent start guard. |
+| `src/store.rs` | `refresh_devices()` channel | `std::sync::mpsc::channel::<RefreshCompletion>()` | Transfers background reconnect/telemetry/conflict results to UI main thread's `Owner::detached()` async consumer. |
+| `src/i18n.rs` | `NSH_LOCALE_OVERRIDDEN`, `NSH_LOCALE_RESET_PENDING` | `AtomicBool` (`Ordering::Relaxed`) | Tracks explicit NSH locale override vs pending revert to OS locale without locking. |
+| `src/ui/titlebar.rs` | `DATA_URI` | `OnceLock<String>` | One-time Base64 encoding cache for embedded `assets/logo.png`. |
+
+### Lock-Ordering & Deadlock-Prevention Rules
+
+To guarantee zero deadlocks and zero UI jank across all 6+ threads, **every contributor must obey these 5 lock invariants**:
+
+1. **Zero Nested Mutexes Across Subsystems**: Never hold `AuraEngine::state` while locking `TelemetryService::ctrl`, `TelemetryService::snapshot`, `AuraEngine::status_snapshot`, or `AuraEngine::frame_snapshot`.
+   - Verified pattern (`AuraEngine::update_config`, `AuraEngine::set_ui_visible`): lock `self.state`, mutate and clone `AppConfig`, **drop the lock guard**, then call `Self::sync_telemetry_polling(...)` and `self.wake_cv.notify_all()`.
+2. **Never Hold Any Mutex Across Blocking I/O or Subprocess Calls**:
+   - `discover_all_controllers()`, `AuraUsbController::write_report()` / `read_report()`, `AppConfig::save()`, `sc.exe`, WMI queries, and NVML/NVAPI calls MUST always execute with all shared snapshot/state locks released.
+3. **Single-Lock Sequential Access on `aura-hid-engine`**:
+   - Each tick acquires and drops locks strictly one at a time in sequence: `state` (clone config & clear flags) -> drop -> hardware I/O & `TelemetryService::snapshot()` -> `status_snapshot` (if dirty) -> drop -> `frame_snapshot` (publish sRGB frame) -> drop.
+4. **Mailbox-Before-Bus Separation in `nvapi_gpu.rs`**:
+   - `NvApiGpuController::set_zone_frame()` locks `GpuI2cMailbox::state`, writes the 1-slot `desired_rgb`, drops the guard, then calls `wake_cv.notify_one()`.
+   - `GpuI2cSession::run_worker()` pops `desired_rgb` and drops `GpuI2cMailbox::state` BEFORE acquiring `NvApiLibrary::i2c_lock` for I2C register writes.
+5. **NSH Main-Thread UI Signal Isolation**:
+   - Background threads NEVER call `store::state()` or read/write NSH `Signal`s. All UI mutations happen exclusively on the UI main thread via `set_interval` or `Owner::detached().run(|| spawn(...))` + `batch(...)`.
+
+---
+
+## 4. Directory & Module Responsibility Matrix
+
+| Path | Responsibility |
+| :--- | :--- |
+| `build.rs` | Embeds `assets/icon.ico` as Win32 Resource ID `1` plus PE version metadata via `winresource 0.1`. |
+| `src/main.rs` | `#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]` GUI entrypoint; initializes `env_logger`, registers `nsh_base` + `aura_studio`, launches `App` (`app_id = "com.local.aurastudio"`, `1240×820`). |
+| `src/lib.rs` | `#[component] App`: boots `AuraEngine::global()` & `tray_win32::start()`, sets `QuitMode::Explicit`, binds reactive `Appearance` & `i18n` effects, `80 ms` tray command drain, `Ctrl+Alt+L` global hotkey, `next_second_instance()` wake loop, and `40pt` frameless `desktop::window()`. |
+| `src/store.rs` | Global NSH reactive `AppStore` (`global::<AppStore>()`), gated 30 FPS preview polling, Preview-Only Sandbox draft engine, preset baseline reset (`last_preset_id` / `last_gpu_preset_id`), and `aura-refresh` async device refresh. |
+| `src/i18n.rs` | `Language` (`Auto`, `ZhCn`, `EnUs`, `ZhTw`, `JaJp`), `ResolvedLang`, exhaustive `TextKey` + `TextKey::ALL`, `tr()`, NSH ambient locale sync, and Windows `GetUserPreferredUILanguages` / `GetUserDefaultLocaleName` detection. |
+| `src/tray_win32.rs` | Dedicated Win32 `aura-win32-tray` thread: full-color `Shell_NotifyIconW`, `TaskbarCreated` recovery, localized popup menus (Whole-Rig & GPU-Exclusive submenus), `WM_POWERBROADCAST` resume & `WM_DEVICECHANGE` auto-reconnect. |
+| `src/hal/mod.rs` | `RgbController` trait, `DeviceTopology`, `ZoneDescriptor`, `ZoneKind`, `ZoneCapability`, `DeviceDiagnostics`, `discover_all_controllers(prefer_demo)`, and SMBIOS `BaseBoardProduct` Registry reader. |
+| `src/hal/aura_usb.rs` | Pure Win32 Overlapped HID driver for ASUS Aura USB `0xEC` (Gen1–Gen5 Mainboard, Legacy Addressable, heuristic fallback, excluded non-LED PIDs). |
+| `src/hal/nvapi_gpu.rs` | Dynamic `nvapi64.dll` 100 kHz I2C GPU RGB driver (`0x51` Gainward/GALAX v2, `0x49` Palit/Gainward v2) with dual PCI + read-only MCU fingerprint gates and non-blocking `aura-nvapi-i2c-*` workers. |
+| `src/hal/virtual_demo.rs` | Software-emulated `VirtualDemoController` (3 zones) + `VirtualDemoGpuController` (1 GPU zone) for Demo Mode & hardware-free previews. |
+| `src/engine/mod.rs` | `AuraEngine` (`aura-hid-engine`): 30 FPS / 0% idle loop, multi-controller routing, per-zone dirty-frame dedup, Gamma 2.2 & `120`-LED padding, 300 ms debounced save, split status & frame snapshots. |
+| `src/engine/config.rs` | Persistent v2 schema (`%APPDATA%\AuraStudio\config.json`), 14 `EffectMode`s, `EffectConfig`, `ZoneConfig`, `Preset`, `ChassisProportions`, `ChassisSlotLayout`, lossless v1->v2 migration, idempotent 86-preset refresh, `reconcile_with_topologies()`. |
+| `src/engine/effects.rs` | Pure-math 14-effect renderer (`render_effect`), 3-stop linear & cyclic palettes, `GAMMA_22_LUT`, and single-LED GPU (`n == 1`) lockstep cadence matching multi-LED (`n > 1`) fans. |
+| `src/engine/presets_catalog.rs` | 86 curated built-in presets across 7 `PresetScenario`s (32 in `PresetScenario::Gpu`), 8 `SETUP_RECIPES`, 5 `PARAMETER_TIPS`, all 4-language `LocalizedText`. |
+| `src/engine/asus_guard.rs` | Hidden `sc.exe` (`CREATE_NO_WINDOW = 0x0800_0000`) detector and non-destructive runtime stopper for `LightingService`, `ArmouryCrateService`, and `ROG Live Service`. |
+| `src/engine/autostart.rs` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AuraStudio` reader/writer launching `"<exe>" --minimized`. |
+| `src/telemetry/mod.rs` | `TelemetryService` (`aura-telemetry` 1 Hz thread) with 0% CPU Condvar pause when hidden to tray & `TemperatureSync` inactive. |
+| `src/telemetry/nvml.rs` | Dynamic `nvml.dll` client: GPU temp, load, power/limit, VRAM, per-fan duty % & RPM, zero-RPM stop detection. |
+| `src/telemetry/gpu_fallback.rs` | Windows DXGI (`CreateDXGIFactory1`, skipping software adapters) + optional dynamic AMD ADL2 (`atiadlxx.dll`) fallback. |
+| `src/telemetry/cpu_mem.rs` | Registry `ProcessorNameString`, logical cores, `GetSystemTimes` delta CPU %, `GlobalMemoryStatusEx` RAM stats. |
+| `src/telemetry/motherboard_fans.rs` | Pure user-mode HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`, `< 0.05 ms`) + `LibreHardwareMonitor` / `OpenHardwareMonitor` WMI fallback (`15 s` reprobe throttle). |
+| `src/telemetry/audio.rs` | Lazy zero-buffer WASAPI `IAudioMeterInformation` peak meter with 20 ms attack / 180 ms decay smoothing (runs inline on `aura-hid-engine`). |
+| `src/ui/*` | Adaptive Light/Dark SaaS UI shell, 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar, interactive 3D aquarium chassis canvas (`preview.rs`), and 4 pages (`studio_page`, `presets_page`, `devices_page`, `settings_page`). |
+| `scripts/install_aura_studio.ps1` | Copies `target\release\aura-studio.exe` into `%LOCALAPPDATA%\Programs\AuraStudio\` (normal Medium Integrity ACL) and refreshes Start Menu shortcut. |
+| `scripts/switch_from_asus.ps1` | 100% reversible ASUS service / `\ASUS\` task / `StartupApproved` switcher with JSON baseline backup (`%APPDATA%\AuraStudio\asus_switch_backup.json`). |
+
+---
+
+## 5. Application Startup, Background & Shutdown Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> BootProcess: aura-studio.exe launched
+    BootProcess --> EngineInit: AuraEngine loads config.json and discovers HAL
+    EngineInit --> TrayAndHotkey: tray_win32 start, Ctrl+Alt+L, second-instance listener
+
+    TrayAndHotkey --> VisibleConsole: Normal launch (main_open = true)
+    TrayAndHotkey --> HeadlessTray: --minimized flag (main_open = false, telemetry paused)
+
+    VisibleConsole --> HeadlessTray: Window closed with MinimizeToTray
+    VisibleConsole --> FullShutdown: Window closed with QuitApp
+    VisibleConsole --> FullShutdown: Tray Quit command
+
+    HeadlessTray --> VisibleConsole: Tray OpenConsole or second EXE launch
+    HeadlessTray --> FullShutdown: Tray Quit command
+
+    FullShutdown --> [*]: Flush config.json, stop engine and telemetry, NIM_DELETE tray, quit
+```
+
+### Detailed Lifecycle Mechanics
+
+1. **Silent Boot (`--minimized`)**:
+   - Checked independently in `AppStore::default()`, `AuraEngine::global()`, and `TelemetryService::global()` via `std::env::args().any(|a| a.eq_ignore_ascii_case("--minimized"))`.
+   - Sets `main_open = false`, `ui_visible = false`, and `active_polling = false` (unless `TemperatureSync` is enabled in `config.json`).
+   - Result: `MainWindowHandle == 0`, zero NSH UI timers mounted, `aura-telemetry` parked on `Condvar`, and `aura-hid-engine` either streaming 30 FPS animations or parked at 0% CPU in Static/Off mode.
+2. **Single-Instance Wakeup**:
+   - `App` spawns an async loop awaiting `next_second_instance().await` (`app_id = "com.local.aurastudio"`).
+   - Launching `aura-studio.exe` a second time signals the running instance, which calls `store::show_main_window()`, `AuraEngine::global().set_ui_visible(true)`, and `tray_win32::focus_existing_main_window()` (which enumerates visible windows belonging to `std::process::id()` via `EnumWindows` and restores/focuses it).
+3. **Global Hotkey (`Ctrl+Alt+L`)**:
+   - Registered inside `App` via `register_global_shortcut("ctrl+alt+l", || store::toggle_power())`.
+   - Works even when the main window is hidden in the system tray or behind full-screen applications/games.
+4. **Window Close (`CloseBehavior`)**:
+   - `set_quit_mode(QuitMode::Explicit)` prevents NSH from terminating when the main window closes.
+   - `desktop::window().on_open_change(...)` updates `AuraEngine::global().set_ui_visible(ev.open)` and `main_open.set(ev.open)`.
+   - If `!ev.open`:
+     - **`CloseBehavior::MinimizeToTray` (default)**: Window unmounts `app_shell` (auto-canceling `33 ms` / `1 s` / `5 s` UI timers), `aura-telemetry` pauses at 0% CPU (unless `TemperatureSync` is active), while `aura-hid-engine` and `aura-win32-tray` stay alive.
+     - **`CloseBehavior::QuitApp`**: Immediately invokes `perform_full_quit()`.
+5. **Clean Shutdown (`perform_full_quit()` in `src/lib.rs`)**:
+   - `AuraEngine::global().shutdown()`: sets `shutdown = true`, takes any pending `save_dirty_since` and synchronously flushes `config.json`, notifies `wake_cv`, and calls `TelemetryService::global().shutdown()`.
+   - `tray_win32::shutdown_tray()`: calls `Shell_NotifyIconW(NIM_DELETE)` immediately and posts `WM_TRAY_SHUTDOWN` -> `PostQuitMessage(0)`.
+   - Calls NSH `quit()`, backed by a `350 ms` detached failsafe thread calling `std::process::exit(0)` so lingering COM/Win32 message pumps can never hang process exit.

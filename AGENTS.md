@@ -1,6 +1,6 @@
 # AGENTS.md — Engineering Reference for Developers & AI Agents
 
-> Note: This repository runs on Windows NTFS (case-insensitive filesystem). Keep this canonical guide at repo root as `AGENTS.md`.
+> Note: This repository runs on Windows NTFS (case-insensitive filesystem). Keep this canonical guide at repo root as `AGENTS.md`; `CLAUDE.md` at repo root points directly here via `@AGENTS.md`.
 
 ## 1. Project Overview & Tech Stack
 
@@ -16,7 +16,28 @@
 
 ---
 
-## 2. Module Architecture & Data Flow
+## 2. `docs/` Engineering Documentation Map & Maintenance Rules
+
+Detailed subsystem specifications live under `docs/` (indexed at [`docs/README.md`](docs/README.md)). Repository root `CLAUDE.md` expands `@AGENTS.md`, so every AI coding agent and contributor shares this single entry point.
+
+| Document | Contents | Read Before Modifying |
+| :--- | :--- | :--- |
+| [`docs/README.md`](docs/README.md) | Documentation hub, audience reading map, `docs/assets/` & `docs/screenshots/` layout, and doc update checklist. | Adding/moving docs or visual assets |
+| [`docs/architecture.md`](docs/architecture.md) | Layered system architecture, OS thread topology (`aura-hid-engine`, `aura-nvapi-i2c-*`, `aura-telemetry`, `aura-win32-tray`, `aura-refresh`), sync primitives, lock-ordering rules, and startup/shutdown lifecycle. | `src/main.rs`, `src/lib.rs`, `src/engine/mod.rs`, `src/tray_win32.rs`, `src/telemetry/mod.rs`, threading or locks |
+| [`docs/ui-design.md`](docs/ui-design.md) | Adaptive Light/Dark palette tokens (`theme.rs`), 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar curves, `content_w` breakpoints, Direct2D `SourceOver` law, 3D aquarium chassis math & hit-testing, Sandbox/Color Studio/Reset UX flows, and 4-language i18n rules. | Any `src/ui/*.rs` or `src/i18n.rs` file |
+| [`docs/frontend-backend-protocol.md`](docs/frontend-backend-protocol.md) | Live Sync vs Preview-Only Sandbox, async device refresh (`mpsc` + `Owner::detached()`), and Win32 tray bridge sequences; 22-signal `AppStore` inventory; NSH main-thread Signal law; `%APPDATA%\AuraStudio\config.json` schema & v1->v2 migration. | `src/store.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs`, `src/tray_win32.rs` |
+| [`docs/hardware-protocols.md`](docs/hardware-protocols.md) | ASUS Aura USB `0xEC` 65B HID protocol & `LightingService` guard, NVIDIA NVAPI I2C (`NvI2cInfoV3` 64B ABI, `0x51`/`0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, pure user-mode telemetry (`NVML`/`DXGI`/`ADL2`/`WASAPI`/`HWiNFO64 SM2`/`LHM WMI`), anti-cheat safety, and new `RgbController` guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
+
+### Documentation Maintenance Rules (Mandatory)
+
+1. **Read First**: Before editing UI/tokens/3D preview, state/IPC/config, threading/lifecycle, or HAL/telemetry code, read the corresponding `docs/*.md` specification above so you preserve all documented invariants and ABI/layout contracts.
+2. **Update in the Same Change**: Whenever you change thread topology or locks, UI tokens/layouts/breakpoints, `AppStore` signals, `config.json` fields/migrations, built-in preset counts, or hardware/telemetry protocols, update the affected `docs/*.md` file(s) and `AGENTS.md` in the same commit.
+3. **100% Factual Code Verification**: Every file path, struct/enum/function name, hex color, byte offset, USB/PCI/I2C constant, and count written in `docs/` MUST be verified directly against the Rust source tree.
+4. **GitHub-Safe Mermaid Diagrams**: Use only standard `flowchart TB/TD/LR`, `sequenceDiagram`, and `stateDiagram-v2`, quote node labels containing parentheses/brackets/punctuation, and never use HTML tags inside Mermaid labels.
+
+---
+
+## 3. Module Architecture & Data Flow
 
 ### Module Map
 
@@ -111,9 +132,9 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
 
 ---
 
-## 3. Non-Negotiable Engineering Invariants
+## 4. Non-Negotiable Engineering Invariants
 
-### 3.1 Zero Ring-0 Drivers & Anti-Cheat Safety
+### 4.1 Zero Ring-0 Drivers & Anti-Cheat Safety
 
 - **Pure user-mode only**: All hardware access MUST stay in standard user mode:
   - Motherboard ARGB: Windows inbox `HidUsb.sys` via Win32 `setupapi.dll` / `hid.dll` / `CreateFileW`.
@@ -121,7 +142,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
   - Motherboard Fans & CPU Temp: HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`, read-only `OpenFileMappingW` + `MapViewOfFile`) and LibreHardwareMonitor/OpenHardwareMonitor WMI (`root\LibreHardwareMonitor` / `root\OpenHardwareMonitor`).
 - **NEVER** bundle, extract, load, or depend on unsigned or Ring-0 kernel drivers (`WinRing0`, `AsIO3.sys`, `PawnIO`, etc.). Maintaining zero conflict with ACE, Vanguard, EAC, BattlEye, and FACEIT is a hard product requirement.
 
-### 3.2 Direct2D Rendering Performance Law (`< 1.5 ms/frame`)
+### 4.2 Direct2D Rendering Performance Law (`< 1.5 ms/frame`)
 
 - **NEVER** use `Composite::Lighter` (additive blending) or `.shadow()` inside any `canvas()` painter. On Windows 11 Direct2D, both cause severe per-frame stalls and DWM hitching.
 - Keep all `canvas()` rendering strictly on the **`SourceOver`** fast path (vector polygons, rounded rects, arcs, ellipses, linear/radial `CanvasGradient`s).
@@ -130,7 +151,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
   - `store::refresh_frame_if_needed()` MUST early-return unless `main_open && page == AppPage::Studio && !preview_collapsed && needs_animation()`.
   - All `set_interval` timers in `ui::app_shell()` live inside the main window's reactive scope so hiding to tray cancels every UI timer automatically.
 
-### 3.3 NSH `0.10.1` Threading & UI Gotchas
+### 4.3 NSH `0.10.1` Threading & UI Gotchas
 
 - **NEVER mutate (or read) NSH `Signal`s from a background `std::thread`**:
   - NSH reactive runtime state is bound to the UI main thread.
@@ -147,7 +168,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
   - Animate structural layout transitions (e.g., sidebar width) by calling `animate_layout(LayoutAnimation { ... })` immediately before mutating the driving signal (`toggle_sidebar_animated()` in `sidebar.rs`).
   - Use `.transition_colors()` / `.transition_opacity()` + `.duration(...)` for hover/active micro-interactions, and toggle `.animate_spin()` vs `.animate_none()` inside `when(...)` for loading spinners (see `controls::refresh_devices_button()`).
 
-### 3.4 Lighting Sync & Hardware Protocol Rules
+### 4.4 Lighting Sync & Hardware Protocol Rules
 
 - **ASUS Aura USB HID (`src/hal/aura_usb.rs`)**:
   - Strict **65-byte** HID report (`REPORT_ID = 0xEC`).
@@ -169,7 +190,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
   - Single-LED GPU (`n == 1`) branches in `render_effect()` MUST lock cleanly to the same fundamental cadence/envelope as multi-LED (`n > 1`) fan branches.
   - Enforced by `engine::presets_catalog::tests::all_pulsing_presets_and_recipes_default_to_zero_zone_phase`.
 
-### 3.5 Config & Persistence Rules (`src/engine/config.rs`)
+### 4.5 Config & Persistence Rules (`src/engine/config.rs`)
 
 - File path: `%APPDATA%\AuraStudio\config.json` (debounced 300 ms async writes on `aura-hid-engine`, flushed synchronously in `AuraEngine::shutdown()`).
 - **Lossless v1 -> v2 migration**: Every new field added to `AppConfig`, `EffectConfig`, `ZoneConfig`, or `Preset` MUST carry `#[serde(default)]`. Preserve legacy `channels` -> `zones` and `channel_effects` -> `zone_effects` migration and UTF-8 BOM stripping.
@@ -177,7 +198,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
 - **Baseline reset tracking**: Always maintain `last_preset_id` and `last_gpu_preset_id` alongside `active_preset_id` / `active_gpu_preset_id` so one-click `Reset Default` in Studio continues to know which preset to restore even after manual tweaks clear `active_*`.
 - **Zone healing & preference cache**: Always enforce `ZoneKind::Gpu` on `gpu-*` and `demo-gpu-rgb` zones, sanitize corrupted/mojibake names, and preserve `saved_zone_profiles` across controller swaps and Demo Mode toggles.
 
-### 3.6 Localization (`src/i18n.rs` & `src/engine/presets_catalog.rs`)
+### 4.6 Localization (`src/i18n.rs` & `src/engine/presets_catalog.rs`)
 
 - Exactly 4 concrete display languages (`ResolvedLang::ALL`): `ZhCn`, `EnUs`, `ZhTw`, `JaJp` (plus `Language::Auto`).
 - **Every** new `TextKey` variant MUST be added to `TextKey::ALL` and given clean, non-empty translations for all 4 languages in `tr(...)`.
@@ -185,7 +206,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
 
 ---
 
-## 4. Build, Test, Install & Non-Intrusive QA Workflow
+## 5. Build, Test, Install & Non-Intrusive QA Workflow
 
 ### Windows PowerShell 5.1 Rules
 
@@ -235,7 +256,7 @@ Get-Process -Name "aura-studio" | Select-Object Id, MainWindowHandle, Path
 
 ---
 
-## 5. How to Extend Cleanly
+## 6. How to Extend Cleanly
 
 ### Add a New Effect Mode
 1. **`src/engine/config.rs`**: Add variant to `EffectMode`, append to `EffectMode::ALL`, update `id()`, `category()`, `is_animated()`, and `uses_*_color()` predicates.

@@ -1,0 +1,249 @@
+# Frontend <-> Backend State Management & Interaction Protocol
+
+This document specifies how Aura Studio's NSH UI Main Thread (`src/ui/*`, `src/lib.rs`, `src/store.rs`) exchanges state, events, and persistent configuration with the background lighting engine (`AuraEngine`), telemetry service (`TelemetryService`), and Win32 system tray (`tray_win32.rs`).
+
+---
+
+## 1. Core End-to-End Interaction Sequences
+
+### 1.1 Live Sync vs Preview-Only Sandbox Edit Flow
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Studio as studio_page.rs
+    participant Store as store.rs (UI Thread)
+    participant Engine as AuraEngine (aura-hid-engine)
+    participant HAL as RgbController (USB HID / NVAPI I2C)
+    participant Preview as preview.rs (Direct2D)
+
+    User->>Studio: Pick color / change mode / drag slider
+    Studio->>Store: mutate_active_effect(f)
+
+    alt Live Sync Mode (preview_only == false)
+        Store->>Engine: update_config(apply_mutation)
+        Note over Engine: Marks dirty = true, save_dirty_since = Some(now), wake_cv.notify_all()
+        Engine-->>Store: Returns cloned AppConfig
+        Store->>Store: Clear draft_config, s.config.set(cfg)
+        Store->>Store: force_refresh_frame() -> render_sync_frame() -> s.frame.set()
+        Store-->>Preview: Immediate 0ms sRGB repaint
+        Engine->>Engine: Render sRGB + build_physical_hw_frame(Gamma 2.2 + pad)
+        Engine->>HAL: set_zone_frame() + commit_frame() (deduped per zone)
+        Engine->>Engine: Publish frame_snapshot (up to 30 FPS)
+        loop Every 33ms (when Studio & expanded & animated)
+            Store->>Engine: frame_snapshot()
+            Store->>Preview: Update s.frame if frame_seq changed
+        end
+    else Preview-Only Sandbox Mode (preview_only == true)
+        Store->>Store: Clone draft_config (or live config), apply_mutation(&mut draft)
+        Store->>Store: s.draft_config.set(Some(draft)) (ZERO Engine/HAL writes)
+        Store->>Store: force_refresh_frame() -> render_sync_frame(&draft) -> s.frame.set()
+        Store-->>Preview: Immediate sandbox repaint + Pending Draft Strip shown
+        loop Every 33ms (when Studio & expanded & draft.needs_animation())
+            Store->>Store: Advance draft_anim_time += 1/30s, render_sync_frame(&draft)
+            Store-->>Preview: Smooth 30 FPS local sandbox preview (hardware untouched)
+        end
+        User->>Studio: Click Apply to Hardware
+        Studio->>Store: apply_draft_to_hardware()
+        Store->>Engine: update_config(copy draft lighting fields)
+        Engine->>HAL: Stream committed frame + debounce config.json save (300ms)
+        Store->>Store: s.draft_config.set(None), s.config.set(cfg), toast ToastDraftApplied
+    end
+```
+
+### 1.2 Async Device & Telemetry Refresh Flow (`store::refresh_devices`)
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Page as devices_page.rs / settings_page.rs
+    participant Store as store.rs (UI Thread)
+    participant Refresh as aura-refresh (std::thread)
+    participant Engine as AuraEngine (aura-hid-engine)
+    participant Telem as TelemetryService (aura-telemetry)
+    participant Guard as asus_guard (sc.exe hidden)
+
+    User->>Page: Click Refresh Devices button
+    Page->>Store: refresh_devices()
+    Note over Store: Guard: if is_refreshing == true, return early
+    Store->>Store: is_refreshing.set(true), toast_msg.set(ToastReconnecting)
+    Store-->>Page: Button icon switches to .animate_spin()
+    Store->>Refresh: Spawn named thread "aura-refresh" with mpsc::Sender
+    Store->>Store: Owner::detached().run(|| spawn(async ...))
+
+    par Background Hardware & Sensor Probe
+        Refresh->>Engine: Read frame_seq before reconnect
+        Refresh->>Telem: refresh_now() (bypasses 15s WMI throttle)
+        Refresh->>Engine: request_reconnect() (wakes aura-hid-engine)
+        Refresh->>Guard: check_asus_conflict() (CREATE_NO_WINDOW sc.exe)
+        Engine->>Engine: discover_all_controllers(), reconcile topologies, rebuild routes
+        Engine->>Engine: Update status_snapshot & advance frame_seq
+        Refresh->>Refresh: Enforce MIN_REFRESH_SPIN_DURATION (450ms) floor
+        Refresh->>Refresh: Poll frame_seq every 25ms until advance (max 2000ms)
+        Refresh->>Store: tx.send(RefreshCompletion) via mpsc channel
+    and UI-Thread Detached Async Consumer
+        Store->>Store: timer(450ms).await
+        loop Every 30ms until Ok(res) or Disconnected
+            Store->>Store: rx.try_recv()
+        end
+        Store->>Store: apply_refresh_completion() inside batch(...)
+        Note over Store: Updates status, telemetry, asus_conflict, config (if zones changed), frame, is_refreshing = false, refresh_done_fmt toast
+        Store-->>Page: Spinner stops (.animate_none()) + localized summary toast
+    end
+```
+
+> **Why `Owner::detached()` is Mandatory**: If the user clicks Refresh on `Devices`, immediately switches to `Studio`, or minimizes the window to tray before the 450–2000 ms probe finishes, a page-scoped `spawn` would be canceled on unmount and permanently strand `is_refreshing == true`. Wrapping `spawn(...)` inside `Owner::detached().run(...)` guarantees the completion callback always executes on the UI main thread.
+
+### 1.3 Win32 System Tray -> UI Command Bridge
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Win32 as aura-win32-tray (tray_win32.rs)
+    participant Queue as PENDING_COMMANDS (Mutex VecDeque)
+    participant App as lib.rs (UI Thread 80ms interval)
+    participant Store as store.rs
+    participant Engine as AuraEngine
+
+    alt User interacts with Tray Icon or Popup Menu
+        User->>Win32: Left-click / Right-click menu item
+        Note over Win32: Builds dynamic localized menu from AuraEngine::global().config()
+        Win32->>Queue: push_cmd(OpenConsole / TogglePower / ApplyPreset / Reconnect / Quit)
+        loop Every 80ms on UI Main Thread
+            App->>Queue: drain_commands()
+            Queue-->>App: Drained TrayCommand list
+            alt OpenConsole
+                App->>Store: show_main_window()
+                App->>Engine: set_ui_visible(true)
+                App->>Win32: focus_existing_main_window() (+ 120ms retry)
+            else TogglePower
+                App->>Store: toggle_power()
+            else ApplyPreset(id)
+                App->>Store: apply_preset(&id)
+            else Reconnect
+                App->>Store: reconnect_hardware() -> refresh_devices()
+            else Quit
+                App->>Engine: shutdown() (flushes config.json & TelemetryService)
+                App->>Win32: shutdown_tray() (NIM_DELETE + WM_TRAY_SHUTDOWN)
+                App->>App: quit() (+ 350ms exit failsafe)
+            end
+        end
+    else OS Power Resume or USB Arrival (Bypasses UI Thread)
+        Win32->>Win32: WM_POWERBROADCAST (1200ms delay) or WM_DEVICECHANGE (500ms delay)
+        Win32->>Engine: AuraEngine::global().request_reconnect()
+    end
+```
+
+---
+
+## 2. Complete `AppStore` Reactive Signal Inventory (`src/store.rs`)
+
+`AppStore` is registered as an NSH global reactive container accessed via `store::state()` (`global::<AppStore>()`). All 22 fields are NSH `Signal<T>` instances owned exclusively by the UI main thread:
+
+| # | Field | Type | Default (`AppStore::default()`) | Primary Writers | Primary Readers | Cadence |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | `page` | `Signal<AppPage>` | `AppPage::Studio` | `set_page`, `open_studio_for_zone`, `open_presets_guide` | `ui/mod.rs`, `titlebar.rs`, `sidebar.rs`, `refresh_frame_if_needed` | User click |
+| 2 | `presets_tab` | `Signal<PresetsSubView>` | `PresetsSubView::Gallery` | `set_presets_tab`, `open_presets_guide` | `presets_page.rs` | User click |
+| 3 | `config` | `Signal<AppConfig>` | `AuraEngine::global().config()` | All live config mutators, `refresh_status_and_telemetry`, `apply_refresh_completion` | All pages, `titlebar.rs`, `sidebar.rs`, `lib.rs` | On edit / topology change |
+| 4 | `status` | `Signal<DeviceStatusSnapshot>` | `AuraEngine::global().status_snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion` | `sidebar.rs`, `devices_page.rs`, `settings_page.rs` | 1 Hz / refresh |
+| 5 | `frame` | `Signal<LiveFrameSnapshot>` | `render_sync_frame(&cfg, &base, &telem)` | `refresh_frame_if_needed`, `force_refresh_frame`, `apply_refresh_completion` | **ONLY** `preview.rs` (expanded 3D stage) | Gated 30 FPS / on edit |
+| 6 | `telemetry` | `Signal<TelemetrySnapshot>` | `TelemetryService::global().snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion` | `devices_page.rs`, `studio_page.rs` (reactive cards) | 1 Hz / refresh |
+| 7 | `target` | `Signal<EditTarget>` | `Global` if `sync_all` else first enabled `Zone(id)` | `set_target`, `open_studio_for_zone`, `apply_preset*`, `reset_to_preset_default` | `studio_page.rs`, `preview.rs` | User click / preset apply |
+| 8 | `autostart` | `Signal<bool>` | `autostart::is_autostart_enabled()` | `set_autostart` | `settings_page.rs` | User toggle |
+| 9 | `main_open` | `Signal<bool>` | `!start_minimized` (`--minimized`) | `show_main_window`, `lib.rs::on_open_change` | `lib.rs` (`window.open`), `refresh_frame_if_needed` | Window show/hide |
+| 10 | `color_slot` | `Signal<u8>` | `0` (`0`=primary, `1`=secondary, `2`=tertiary) | `set_color_slot` | `studio_page.rs` (Color Studio) | User click |
+| 11 | `effect_category` | `Signal<EffectCategory>` | `EffectCategory::All` | `set_effect_category` | `studio_page.rs` (Effect Modes grid) | User click |
+| 12 | `vibe_filter` | `Signal<String>` | `"all"` | `set_vibe_filter` | `presets_page.rs` | User click |
+| 13 | `toast_msg` | `Signal<Option<String>>` | `None` | Mutators, `apply_refresh_completion`, `clear_toast` | `ui/mod.rs` (`floating_toast_overlay`, 4 s auto-dismiss) | Event-driven |
+| 14 | `asus_conflict` | `Signal<AsusConflictStatus>` | `asus_guard::check_asus_conflict()` | `refresh_asus_conflict`, `stop_asus_lighting_service`, `apply_refresh_completion` | `ui/mod.rs` banner, `sidebar.rs` dot, `settings_page.rs` | 5 s / refresh |
+| 15 | `preview_stage_w` | `Signal<f32>` | `920.0` | `preview.rs` canvas `.on_layout` | `preview.rs` (survives tab switches) | Layout change |
+| 16 | `content_w` | `Signal<f32>` | `980.0` | `ui/mod.rs` scroll `.on_layout` (`set_content_w`, `> 2pt` delta) | Responsive grids in `mod.rs`, `studio_page`, `presets_page`, `devices_page` | Window/sidebar resize |
+| 17 | `preview_edit_layout` | `Signal<bool>` | `false` | `toggle_preview_edit_layout` | `preview.rs` | User toggle |
+| 18 | `preview_only` | `Signal<bool>` | `false` | `set_preview_only` | `studio_page.rs`, `mutate_active_effect`, `set_target`, `reset_to_preset_default` | User toggle |
+| 19 | `draft_config` | `Signal<Option<AppConfig>>` | `None` | `mutate_active_effect`, `set_preview_only`, `apply_draft_to_hardware`, `discard_draft`, `reset_to_preset_default`, `apply_preset` | `effective_studio_config`, `has_pending_draft`, `refresh_frame_if_needed` | Sandbox edits |
+| 20 | `draft_anim_time` | `Signal<f32>` | `0.0` | `refresh_frame_if_needed` (`+= 1.0 / 30.0`) | `refresh_frame_if_needed`, `force_refresh_frame`, `apply_refresh_completion` | Gated 30 FPS (sandbox only) |
+| 21 | `show_tuning_tutorial` | `Signal<bool>` | `false` | `toggle_tuning_tutorial` | `studio_page.rs` | User toggle |
+| 22 | `is_refreshing` | `Signal<bool>` | `false` | `refresh_devices`, `apply_refresh_completion` | `controls.rs::refresh_devices_button` | On refresh |
+
+---
+
+## 3. Frequency Split & Ironclad NSH Main-Thread Rules
+
+### Low-Frequency vs High-Frequency Split
+
+1. **Low-Frequency Signals** (`config`, `status`, `telemetry`, `asus_conflict`):
+   - Polled at `1 Hz` (`refresh_status_and_telemetry()`) and `5 s` (`refresh_asus_conflict()`), with equality guards (`if s.status.get_untracked() != next_status`) so identical snapshots emit zero reactive invalidations.
+   - Topology changes (`cur_cfg.zones != engine_cfg.zones`) reconcile `target` automatically if the selected zone vanished, update `s.config`, and call `force_refresh_frame()`.
+2. **High-Frequency Frame Signal** (`frame: Signal<LiveFrameSnapshot>`):
+   - Polled at `33 ms` (`refresh_frame_if_needed()`), guarded by **4 strict gates**:
+     1. `s.main_open.get_untracked() == true`
+     2. `s.page.get_untracked() == AppPage::Studio`
+     3. `!live_cfg.preview_collapsed`
+     4. Active config (or pending `draft_config`) satisfies `.needs_animation() == true`
+   - Only `interactive_chassis_canvas()` in `src/ui/preview.rs` subscribes to `s.frame`. All other pages and the collapsed header ribbon never read `s.frame`.
+   - For immediate visual responsiveness on Static/Off edits, preset applications, power toggles, or expanding the preview, `store::force_refresh_frame()` computes `render_sync_frame(...)` synchronously on the UI thread with 0 ms latency.
+
+### The Ironclad NSH Main-Thread Signal Mutation Rule
+
+> **NEVER read or mutate any NSH `Signal` (or call `store::state()`) from a background `std::thread`.**
+
+NSH `0.10.1` reactive tracking state is thread-local to the UI main thread. Calling `.get()` or `.set()` on a `Signal` from `aura-hid-engine`, `aura-telemetry`, `aura-win32-tray`, or `aura-refresh` causes undefined reactive behavior or panics. Always use one of the three verified cross-thread bridges:
+
+1. **Snapshot `Mutex` + UI `set_interval`**: Background thread writes to `Mutex<Snapshot>`; UI thread polls and diffs inside `app_shell` (`33 ms` / `1 s`).
+2. **Command Queue `Mutex<VecDeque<T>>` + UI `set_interval`**: Background Win32 thread pushes enum commands; UI thread drains every `80 ms` (`lib.rs`).
+3. **One-Shot `mpsc::channel` + `Owner::detached()` + `batch(...)`**: Blocking task runs on a named `std::thread`, sends result over `mpsc`, and UI thread consumes it asynchronously inside `Owner::detached().run(|| spawn(async move { ... }))` and coalesces all signal updates in `batch(|| ...)`.
+
+---
+
+## 4. Persistent Configuration Schema (`%APPDATA%\AuraStudio\config.json`)
+
+Defined in `src/engine/config.rs`, saved via `serde_json::to_string_pretty` with **300 ms debounced writes** (`SAVE_DEBOUNCE`) on `aura-hid-engine` and a synchronous flush in `AuraEngine::shutdown()`.
+
+### Top-Level `AppConfig` Fields
+
+| Field | Rust Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `master_power` | `bool` | `true` | Global lighting power switch (`Ctrl+Alt+L` / titlebar / tray). |
+| `sync_all` | `bool` | `true` | When `true`, all zones run `global_effect`; when `false`, each zone runs its own `ZoneConfig::effect`. |
+| `global_effect` | `EffectConfig` | First built-in preset (`aurora-borealis`) | Synced rig effect parameters. |
+| `zones` | `Vec<ZoneConfig>` | `[]` (reconciled on boot) | Active lighting zones across all discovered controllers. |
+| `active_preset_id` | `Option<String>` | `Some("aurora-borealis")` | Currently unmodified whole-rig or dual-zone preset ID (`None` after manual edits). |
+| `active_gpu_preset_id` | `Option<String>` | `None` | Currently unmodified GPU-exclusive preset ID (`None` after manual GPU edits or Sync All). |
+| `last_preset_id` | `Option<String>` | `Some("aurora-borealis")` | **Reset baseline**: remembers the most recent whole-rig/dual-zone preset even after manual tweaks clear `active_preset_id`. |
+| `last_gpu_preset_id` | `Option<String>` | `None` | **GPU reset baseline**: remembers the most recent GPU-exclusive preset for 1-click `Reset Default`. |
+| `presets` | `Vec<Preset>` | 86 built-in presets + user custom presets | Rebuilt idempotently on every `from_json_str()`. |
+| `launch_minimized` | `bool` | `true` | Legacy/preference flag paired with `--minimized` autostart. |
+| `close_behavior` | `CloseBehavior` | `MinimizeToTray` | `MinimizeToTray` or `QuitApp`. |
+| `language` | `Language` | `Auto` | `Auto`, `ZhCn`, `EnUs`, `ZhTw`, `JaJp`. |
+| `theme` | `AppTheme` | `Dark` | `System`, `Dark`, `Light`. |
+| `gamma_correction` | `bool` | `true` | Enables hardware-only `GAMMA_22_LUT` perceptual curve. |
+| `demo_mode` | `bool` | `false` | Forces `[VirtualDemoController, VirtualDemoGpuController]`. |
+| `preview_collapsed` | `bool` | `false` | Collapses 3D preview into 44pt zero-GPU ambient ribbon. |
+| `sidebar_collapsed` | `bool` | `false` | Collapses left rail (`220px <-> 64px`). |
+| `chassis_proportions` | `ChassisProportions` | `{ width: 0.64, height: 0.88 }` | User-resized 3D chassis proportions (`width ∈ [0.58, 1.35]`, `height ∈ [0.78, 1.32]`). |
+| `saved_zone_profiles` | `Vec<ZoneConfig>` | `[]` (`skip_serializing_if = "Vec::is_empty"`) | Persistent cache of user zone settings across controller swaps & Demo Mode toggles. |
+
+### Key Nested Structures
+
+- **`EffectConfig`**: `mode` (14 `EffectMode` variants), `primary` / `secondary` / `tertiary` (`Rgb { r, g, b }`), `brightness` (`0..=100`), `speed` (`1..=100`), `reverse`, `scale` (`20..=200`, default `100`), `zone_phase` (`0..=100`, default `18`, forced `0` on pulsing presets), `smoothness` (`0..=100`, default `65`), `temp_source` (`TempSource::Gpu | CpuLoad`), `cool_c` (`38`), `hot_c` (`82`), `audio_sensitivity` (`20..=200`, default `100`).
+- **`ZoneConfig`**: `id` (`"argb-0"`, `"mb-fixed"`, `"gpu-0-rgb"`, `"demo-gpu-rgb"`, etc.), `controller_id`, `hw_channel`, `name`, `kind` (`ZoneKind`), `enabled`, `device_count` (`0..=8`), `led_count` (`1..=max_leds`), `max_leds` (default `120`), `parallel_units` (default `true` for addressable case fans; `false` for GPU/fixed), `effect`, optional `layout: Option<ChassisSlotLayout>` (`{ x: 0.08..=0.92, y: 0.10..=0.90, mount: ChassisMount }`).
+- **`Preset`**: `id`, `name`, `vibe_tags`, `sync_all`, `global_effect`, `gpu_only`, `gpu_effect: Option<EffectConfig>`, `zone_effects: Vec<(String, EffectConfig)>`, plus deprecated `channel_effects` (`skip_serializing_if = "Vec::is_empty"`).
+
+### Migration, Healing & Reconciliation Invariants
+
+1. **Lossless v1 -> v2 Migration (`AppConfig::from_json_str`)**:
+   - Strips leading UTF-8 BOM (`\u{FEFF}`) before JSON parsing.
+   - Extracts legacy top-level `channels: Vec<LegacyChannelConfig>` (removing key before struct deserialization) and converts it into `zones` (`id = "argb-{direct_channel}"`, `kind = ZoneKind::CaseFan`, `device_count = fan_count.min(8)`, `parallel_units = parallel_fans`).
+   - Migrates legacy `Preset::channel_effects` into `zone_effects` keyed by `"argb-{i}"`, then clears `channel_effects`.
+   - **Rule**: Every new field added to `AppConfig`, `EffectConfig`, `ZoneConfig`, or `Preset` MUST have `#[serde(default)]`.
+2. **Idempotent Built-in Preset Refresh (`86` Built-ins)**:
+   - Filters loaded `presets` to retain only user custom presets (`!p.is_builtin()`, ensuring `"Custom"` vibe tag).
+   - Prepends the canonical 86 built-in presets (`PRESET_CATALOG`: 7 `PresetScenario`s including 32 in `PresetScenario::Gpu`) in exact catalog order, then appends custom presets.
+   - Clears obsolete or dangling `active_preset_id`, `active_gpu_preset_id`, `last_preset_id`, and `last_gpu_preset_id` (including deprecated v1 IDs in `BUILTIN_V1_PRESET_IDS`).
+   - Backfills `last_preset_id` from `active_preset_id` (and `last_gpu_preset_id` from `active_gpu_preset_id`) when upgrading older configs that lacked `last_*` fields.
+3. **`ZoneKind::Gpu` Enforcement & Mojibake Healing**:
+   - Both `from_json_str()` and `reconcile_with_topologies()` enforce `ZoneKind::Gpu` (and `device_count = 1`, `parallel_units = false` during reconciliation) on any zone with `id.starts_with("gpu-")` or `id == "demo-gpu-rgb"`.
+   - `sanitize_zone_name()` detects empty strings, replacement chars (`\u{FFFD}`), `?`, Private Use Area characters (`\u{E000}..=\u{F8FF}`), or known GBK mojibake glyphs and heals them to clean defaults (`"Motherboard"`, `"GPU RGB"`, `"ARGB N"`).
+4. **`saved_zone_profiles` Preference Cache (`reconcile_with_topologies`)**:
+   - Before replacing `self.zones` with newly discovered controller topologies (e.g., when toggling Demo Mode or unplugging/reconnecting hardware), every active zone is snapshotted by `zone.id` into `saved_zone_profiles`.
+   - Discovered descriptors restore saved custom names, LED counts, device counts, enabled flags, layouts, and per-zone effects from `self.zones` or `self.saved_zone_profiles` automatically, ensuring zero user settings loss across hardware swaps.

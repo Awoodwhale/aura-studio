@@ -1,0 +1,246 @@
+# Hardware Protocols, Pure User-Mode Telemetry & Anti-Cheat Safety
+
+Every hardware write and sensor read in Aura Studio operates strictly in **Windows user mode** using Microsoft inbox drivers, official vendor user-mode DLLs, and read-only shared memory/WMI. This document provides the byte-level protocol reference, ABI layouts, telemetry pipelines, anti-cheat safety architecture, and the developer guide for adding new lighting controllers.
+
+---
+
+## 1. ASUS Aura USB HID Protocol (`src/hal/aura_usb.rs`)
+
+Communicates directly with onboard ASUS Aura USB controllers via Windows inbox `HidUsb.sys` (`setupapi.dll`, `hid.dll`, `CreateFileW` with `FILE_FLAG_OVERLAPPED`, `WriteFile`/`ReadFile` + `WaitForSingleObject` + `CancelIo` timeout protection).
+
+### Supported VID / PID Allowlist (`ASUS_VID = 0x0B05`)
+
+| Category | PIDs | Protocol Variant | Discovery & Usage Gate |
+| :--- | :--- | :--- | :--- |
+| **Mainboard `0xEC` (Gen1–Gen5 + AIO)** | `0x1BED` (Gen5 B850/X870/Z890), `0x1AA6` (Gen4 Z790/B760/X670), `0x19AF` (Gen3 Z690/B650/X670/Z790), `0x1939` (Gen2 B550/Z590), `0x18F3` (Gen1 X570/Z490), `0x1B29` (ROG Strix LC III AIO) | `AuraProtocol::MainboardEc` | `out_report_len == 65`. `0x19AF` MUST strictly match `UsagePage = 0xFF72, Usage = 0x00A1`; others prefer `0xFF72:0x00A1` and accept `usage_page >= 0xFF00`. |
+| **Legacy Addressable `0xEC`** | `0x1867`, `0x1872`, `0x18A3`, `0x18A5` (X470/Z390 onboard), `0x1889` (ROG AURA Terminal) | `AuraProtocol::LegacyAddressableEc` | `out_report_len == 65`, `usage_page >= 0xFF00`. Uses `0x3B` effect opcode and skips Gen1 switch. |
+| **Future-Proof Heuristic** | Any non-excluded `0x0B05:*` | `AuraProtocol::MainboardEc` | Requires **all** of: `UsagePage = 0xFF72`, `Usage = 0x00A1`, `65`-byte output report, product string containing `"AURA"`, valid `EC 82` (`AULA*` firmware reply), AND valid `EC B0` (`EC 30` reply). |
+| **Explicitly Excluded (`EXCLUDED_PIDS`)** | `0x1A52` (ALC4080 USB Audio), `0x1B11` | Never probed | Rejected immediately in `classify_candidate()`. |
+
+### 65-Byte HID Report Format (`REPORT_LEN = 65`, `REPORT_ID = 0xEC`)
+
+#### Discovery & Arming Handshake
+
+| Step | Outgoing Packet (`[u8; 65]`, zero-padded) | Expected Reply / Effect |
+| :--- | :--- | :--- |
+| **1. Firmware Query** | `[0xEC, 0x82, 0x00, ...]` | Reply `[0xEC, 0x02, <16-byte ASCII firmware in bytes 2..18>, ...]` (e.g. `AULA3-AR32-...`). |
+| **2. Config Table** | `[0xEC, 0xB0, 0x00, ...]` | Reply `[0xEC, 0x30, .., cfg = resp[4..64]]`: `cfg[0x02]` = ARGB header count (`<= 16`), `cfg[0x1B]` = total fixed MB LEDs, `cfg[0x1D]` = 12V RGB headers. |
+| **3. Per-Channel Probe (`ch = 0..16`, `MainboardEc`)** | `[0xEC, 0x31, ch, ...]` then `[0xEC, 0xB1, ...]` | Reply `r[1] == 0x31 && r[2] == ch && r[3] != 0`: `r[3] & 0xF0 == 0x20` -> ARGB channel `idx = r[3] & 0x0F`, `max_leds = r[5]`; `0x10` -> Fixed MB effect channel. |
+| **4. Gen1 Direct Switch (`MainboardEc` only)** | `[0xEC, 0x52, 0x53, 0x00, 0x01, ...]` | Optional 80 ms read + `40 ms` settle delay before arming effect channels. |
+| **5a. Arm Direct (`MainboardEc`)** | `[0xEC, 0x35, eff_ch, 0x00, 0x00, 0xFF, ...]` | Sent for **every** channel in `arm_effect_channels`, followed by `15 ms` settle delay. (`MODE_OFF = 0x00` disarms). |
+| **5b. Arm Direct (`LegacyAddressableEc`)** | `[0xEC, 0x3B, eff_ch, 0x00, 0xFF, ...]` | Sent for every legacy channel, followed by `15 ms` settle delay. |
+
+> **`AULA3-AR32` Fixed-Channel Fix**: Modern `AULA3-AR32` firmwares can report multiple `0x10` effect channels during the `EC 31/B1` scan. `AuraUsbController` preserves **every** reported `0x10` ID inside `arm_effect_channels` so Direct Mode arms all of them, while collapsing them into a single logical `mb-fixed` zone (`hw_channel = 0x04`).
+
+#### Direct Mode RGB Frame Packet (`CMD_DIRECT = 0x40`)
+
+Each call to `send_direct_frame(direct_channel, leds)` chunks up to `MAX_PROTOCOL_LEDS = 500` pixels into **20-LED packets** (`LEDS_PER_PACKET = 20`):
+
+| Byte Offset | Field | Value / Bitmask |
+| :--- | :--- | :--- |
+| `0` | `report_id` | `0xEC` (`REPORT_ID`) |
+| `1` | `command` | `0x40` (`CMD_DIRECT`) |
+| `2` | `channel_flags` | `direct_channel` (`0..N` ARGB, `0x04` Fixed) `\| 0x80` (`DIRECT_APPLY_FLAG` — **last packet ONLY**) `\| 0x10` (`DIRECT_OFFSET_HIGH_FLAG` — when `offset >= 256`) |
+| `3` | `offset_lo` | `(offset & 0xFF) as u8` |
+| `4` | `led_count` | `count as u8` (`1..=20`) |
+| `5..65` | `rgb_payload` | `count` packed `[R, G, B]` triplets at `5 + i*3`, `6 + i*3`, `7 + i*3` (remaining bytes `0x00`) |
+
+### Channel Mapping, `parallel_units`, Gamma 2.2 & Zero-Padding
+
+- **Deterministic Zone Sorting**: Addressable headers (`argb-0`, `argb-1`, ...) are exposed first sorted by `direct_channel`, followed by `mb-fixed` (`0x04`) when `fixed_leds > 0`. Onboard motherboard PIDs (all except external `0x1889` and AIO `0x1B29`) resolve their friendly display name from `HKLM\HARDWARE\DESCRIPTION\System\BIOS\BaseBoardProduct`.
+- **`parallel_units` Semantics**: Case fans connected to an ARGB splitter/hub mirror identical LED indices (`parallel_units: true` by default on `ZoneKind::CaseFan`). In the 3D chassis preview, all units in a parallel zone mirror the same `0..led_count` slice; daisy-chained units (`parallel_units: false`) partition the LED slice sequentially across units.
+- **Hardware-Only Gamma 2.2**: `GAMMA_22_LUT` (`src/engine/effects.rs`, 256-entry perceptual curve with WLED low-end toe) is applied strictly inside `build_physical_hw_frame()` (`src/engine/mod.rs`) — never on sRGB UI previews.
+- **Zero-Padding Guard (`HARDWARE_PAD_MAX = 120`)**: On LED count shrink, zone disable, or power-off, trailing higher-index LEDs are cleared by zero-padding up to `min(zone.max_leds, 120)` **ONLY** on `ZoneCapability::Addressable` zones with `max_leds > 1` — **NEVER** on `FixedMultiLed` or GPU zones.
+
+### ASUS `LightingService` Conflict Guard & Reversible Switcher
+
+- **Runtime Guard (`src/engine/asus_guard.rs`)**: Polls `sc.exe query` via `Command::creation_flags(CREATE_NO_WINDOW = 0x0800_0000)` (zero console flash, locale-independent parser matching `RUNNING` / `START_PENDING` / `STOP_PENDING` / `STOPPED` and numeric Win32 states `1..7`) for:
+  - `LightingService` (direct USB HID `0B05:*` contention -> triggers `has_lighting_conflict()`)
+  - `ArmouryCrateService` and `ROG Live Service` (`armoury_running`)
+- **Non-Destructive Stop**: `stop_lighting_service_now()` executes `sc.exe stop LightingService` (requires elevation; returns clear actionable guidance on Win32 error `5` Access Denied) and polls up to `25 × 150 ms = 3.75 s` for `STOPPED`.
+- **100% Reversible PowerShell Switcher (`scripts/switch_from_asus.ps1`)**:
+  - Never deletes binaries, service registrations, registry keys, or scheduled tasks.
+  - Captures an original baseline snapshot to `%APPDATA%\AuraStudio\asus_switch_backup.json` before modifying anything.
+  - Modes: `Status` (read-only, no admin), `DisableLightingOnly` (`LightingService` + `GameSDK Service`), `DisableAllAsus` (all 11 discovered ASUS services + `\ASUS\` scheduled tasks + `StartupApproved` Run entries; optional `-KeepFanControl` keeps `AsusFanControlService` & `asComSvc`), and `RestoreAll` (restores exact pre-change startup types including `delayed-auto`, tasks, and `StartupApproved` markers).
+
+---
+
+## 2. NVIDIA GPU RGB over NVAPI I2C (`src/hal/nvapi_gpu.rs`)
+
+### Dynamic `nvapi64.dll` Loading
+
+Loaded strictly on demand via `LoadLibraryW("nvapi64.dll")` and `GetProcAddress("nvapi_QueryInterface")` with RAII `NvAPI_Unload` + `FreeLibrary` in `Drop`. Gracefully returns empty on AMD/Intel/headless systems.
+
+| Interface Name | `nvapi_QueryInterface` ID | Usage |
+| :--- | :--- | :--- |
+| `NvAPI_Initialize` | `0x0150_E828` | Initialize NVAPI session |
+| `NvAPI_Unload` | `0xD22B_DD7E` | Clean teardown on `Drop` |
+| `NvAPI_EnumPhysicalGPUs` | `0xE5AC_921F` | Enumerate up to `64` physical GPU handles |
+| `NvAPI_GPU_GetFullName` | `0xCEEE_8E9F` | Friendly card model string |
+| `NvAPI_GPU_GetPCIIdentifiers` | `0x2DDF_B66E` | Unpack `vendor_id`, `device_id`, `sub_vendor_id`, `sub_device_id` |
+| `NvAPI_I2CReadEx` | `0x4D7B_0709` | Read-only MCU fingerprint probing |
+| `NvAPI_I2CWriteEx` | `0x283A_C65A` | Live RGB RAM register streaming |
+
+### Exact `NvI2cInfoV3` 64-Byte x64 Windows ABI Layout
+
+Verified at test time by `nv_i2c_info_v3_x64_layout_matches_nvapi_abi` (`size_of == 64`, `align_of == 8`, `NV_I2C_INFO_VER3 = (3 << 16) | 64 = 0x0003_0040`, always zero-initialized via `std::mem::zeroed()`):
+
+| Offset | Size | Field | Required Value |
+| :--- | :--- | :--- | :--- |
+| `0x00` | `4` | `version: u32` | `0x0003_0040` (`NV_I2C_INFO_VER3`) |
+| `0x04` | `4` | `display_mask: u32` | `0` |
+| `0x08` | `1` | `is_ddc_port: u8` | `0` |
+| `0x09` | `1` | `i2c_dev_address: u8` | `addr7 << 1` (`0xA2` for `0x51`, `0x92` for `0x49`) |
+| `0x0A` | `6` | *(zeroed padding)* | `0` |
+| `0x10` | `8` | `i2c_reg_address: *mut u8` | Pointer to 1-byte register index |
+| `0x18` | `4` | `reg_addr_size: u32` | `1` |
+| `0x1C` | `4` | *(zeroed padding)* | `0` |
+| `0x20` | `8` | `data: *mut u8` | Pointer to read/write payload buffer (`1..=32` bytes) |
+| `0x28` | `4` | `size: u32` | Payload byte length |
+| `0x2C` | `4` | `i2c_speed: u32` | `0xFFFF` (`NVAPI_I2C_SPEED_DEPRECATED`) |
+| `0x30` | `4` | `i2c_speed_khz: u32` | **`4` (`NVAPI_I2C_SPEED_100KHZ` — NEVER `0`!)** |
+| `0x34` | `1` | `port_id: u8` | `1` (`NVAPI_I2C_PORT_GPU_RGB`) |
+| `0x35` | `3` | *(zeroed padding)* | `0` |
+| `0x38` | `4` | `is_port_id_set: u32` | `1` |
+| `0x3C` | `4` | *(trailing zeroed padding)* | `0` (total struct size = `64` bytes) |
+
+### Dual-Gate Probing & Supported 100 kHz GPU Protocols
+
+Zero I2C writes are ever attempted until **both** the PCI ID gate AND the read-only MCU register fingerprint gate succeed:
+
+| Protocol | 7-Bit I2C Addr | PCI ID Gate (`vendor == 0x10DE`) | Read-Only Fingerprint Gate (Port 1 @ 100 kHz) | Direct Mode Init | Live RGB Write & Hardware Off |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Gainward / GALAX v2** (`GainwardGalaxV2`) | `0x51` | `sub_vendor ∈ {0x10B0, 0x10DE, 0x1569}` (verified Gainward RTX 5070 Ti `10DE:2C05` / `10B0:205C`, GALAX `10DE:205C` / `2096`) | `r00 == 0x01 && r2D <= 0x03 && (r2F == 0x07 \|\| [r05, r06, r07] == [0xFF, 0x00, 0x00])` | `0x27=0x00` (ext sync off), `0x2B=0x00`, `0x2D=0x03` (max hw brightness), `0x30=0x01` (Static/Direct) | **Live RAM burst**: 3 bytes `[R, G, B]` to `reg 0x02..0x04`. **Off**: `0x27=0x00`, `0x30=0x19`. **NEVER write `0x40 = 0x5A` (flash save)!** |
+| **Palit / Global Gainward v2** (`PalitV2`) | `0x49` | `sub_vendor == 0x1569` OR (`sub_vendor == 0x10B0` AND `(sub_dev & 0xFF00) ∈ {0xF200, 0xF300}` OR `sub_dev == dev`) | `r00 == 0x00 && rE0 < 0x05` | `0xE0=0x00` (Static), `0x60=0x01` (Direct), `0x6F=0xFF` (brightness) | **Live write**: `0x6C=R`, `0x6D=G`, `0x6E=B`. **Off**: `0xE0=0x00`, `0x60=0x00`. |
+
+### Dirty-Frame Throttling & Single-LED GPU Lockstep Sync
+
+- **Non-Blocking 30 FPS Mailbox + 0 Writes/Sec Idle**:
+  - `aura-hid-engine` deduplicates per-zone physical frames via `ManagedController::last_sent_frames` before calling `set_zone_frame()`.
+  - `NvApiGpuController::set_zone_frame()` deduplicates against `last_submitted_rgb` and deposits into the 1-slot latest-wins `GpuI2cMailbox` without blocking.
+  - `aura-nvapi-i2c-<N>` paces consecutive live writes to `MIN_I2C_WRITE_INTERVAL = 33 ms` (retaining immediate pass-through for `force_off` / `[0,0,0]`) with a single `2 ms` retry on transient NACK. Static GPU lighting emits **0 I2C transactions/sec** even while case fans animate at 30 FPS.
+- **Lockstep Single-LED GPU (`n == 1`) vs Multi-LED Fans (`n > 1`)**:
+  - All pulsing/flashing presets and recipes (`Breathing`, `NeonPulse`, `Comet`, `Starlight`, `AudioReactive`) enforce **`zone_phase: 0`**, and dual-zone pulsing presets match fan & GPU `speed` (verified by unit test `all_pulsing_presets_and_recipes_default_to_zero_zone_phase`).
+  - Inside `src/engine/effects.rs::render_effect()`, `n == 1` branches share exact fundamental envelopes with `n > 1` fans: `NeonPulse` shares `pulse_env` (`attack_end = 0.22`), `Comet` peaks at `lap == 0.0` (`(t * 0.72).rem_euclid(1.0)`) with C1 smooth rise/decay, `AuroraSilk` locks to `ts = phase * 1.4`, and `PlasmaFlow` locks to `ts = phase * 1.6`.
+
+---
+
+## 3. Pure User-Mode Telemetry Pipelines (`src/telemetry/`)
+
+```mermaid
+flowchart LR
+    subgraph GPU_SRC["GPU Telemetry (1 Hz on aura-telemetry)"]
+        NVML["nvml.dll (Temp, Util, Power/Limit, VRAM, Per-Fan Duty & RPM)"]
+        DXGI["DXGI + optional AMD atiadlxx.dll (Fallback for AMD/Intel)"]
+    end
+
+    subgraph SYS_SRC["CPU, RAM & Motherboard Fans (1 Hz on aura-telemetry)"]
+        CPUMEM["Registry + GetSystemTimes + GlobalMemoryStatusEx"]
+        HWINFO["HWiNFO64 SM2 (HWiNFO_SENS_SM2, under 0.05 ms)"]
+        WMI["LHM / OHM WMI (LibreHardwareMonitor, 15s reprobe)"]
+    end
+
+    subgraph AUD_SRC["Audio Peak (30 FPS on aura-hid-engine, AudioReactive only)"]
+        WASAPI["WASAPI IAudioMeterInformation::GetPeakValue()"]
+    end
+
+    NVML -->|"Priority 1"| TEL_SNAP["TelemetrySnapshot Mutex"]
+    DXGI -->|"Priority 2"| TEL_SNAP
+    CPUMEM --> TEL_SNAP
+    HWINFO -->|"Priority 1"| TEL_SNAP
+    WMI -->|"Priority 2"| TEL_SNAP
+    WASAPI -->|"set_audio_peak()"| TEL_SNAP
+```
+
+### 3.1 NVIDIA NVML (`src/telemetry/nvml.rs`) & DXGI/ADL2 Fallback (`src/telemetry/gpu_fallback.rs`)
+
+- **NVML (`nvml.dll`, fallback `C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll`)**:
+  - Dynamically resolves `nvmlInit_v2`, `nvmlDeviceGetHandleByIndex_v2(0)`, `nvmlDeviceGetTemperature`, `nvmlDeviceGetUtilizationRates`, `nvmlDeviceGetPowerUsage`, `nvmlDeviceGetEnforcedPowerLimit` (fallback `nvmlDeviceGetPowerManagementLimit`), `nvmlDeviceGetMemoryInfo`.
+  - **Per-Fan RPM & Zero-RPM Stop**: Uses `nvmlDeviceGetNumFans` (`<= 8` fans) + `nvmlDeviceGetFanSpeed_v2` (fallback `nvmlDeviceGetFanSpeed`) + `nvmlDeviceGetFanSpeedRPM` with `NvmlFanSpeedInfo { version: NVML_FAN_SPEED_INFO_V1 = (1 << 24) | 12, fan, speed }`. When `duty_pct == Some(0)` and `rpm.is_none()`, normalizes `rpm = Some(0)` so zero-RPM fan stop displays cleanly.
+- **DXGI + AMD ADL2 Fallback**:
+  - `CreateDXGIFactory1` enumerates up to 16 adapters, skips `DXGI_ADAPTER_FLAG_SOFTWARE`, and selects the adapter with highest `DedicatedVideoMemory` for `name`, `vendor` (`0x10DE` NVIDIA / `0x1002` AMD / `0x8086` Intel), and `vram_total_mb`.
+  - On AMD adapters, optionally loads `atiadlxx.dll` (`ADL2_OverdriveN_Temperature_Get` edge temp, `ADL2_OverdriveN_PerformanceStatus_Get` load %, `ADL2_OverdriveN_FanControl_Get` % or RPM).
+
+### 3.2 WASAPI Zero-Buffer Audio Peak (`src/telemetry/audio.rs`)
+
+- Uses `IMMDeviceEnumerator::GetDefaultAudioEndpoint(eRender, eConsole)` -> `Activate::<IAudioMeterInformation>` -> `GetPeakValue()` (`0.0..=1.0`).
+- Runs directly on `aura-hid-engine` at 30 FPS **only** when `AudioReactive` is active; applies exponential attack/decay smoothing (`ATTACK_TAU_SECS = 20 ms`, `DECAY_TAU_SECS = 180 ms`), reprobes unplugged endpoints after `REPROBE_COOLDOWN = 2 s`, and drops the COM meter immediately on `reset()`.
+
+### 3.3 HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`) & WMI Fallback (`src/telemetry/motherboard_fans.rs`)
+
+- **Priority 1 — HWiNFO64 Shared Memory (`< 0.05 ms` per tick)**:
+  - Opens read-only mapping via `OpenFileMappingW(FILE_MAP_READ, false, "Global\\HWiNFO_SENS_SM2")` (fallback `"HWiNFO_SENS_SM2"`), maps view via `MapViewOfFile`, verifies region length with `VirtualQuery` (capped at `HWINFO_MAX_MAP_BYTES = 16 MiB`), copies the 44-byte header first, validates bounds with checked arithmetic, snapshots into an owned `Vec<u8>`, unmaps/closes handles via RAII guards, and parses in safe Rust (`parse_hwinfo_sm2_bytes`).
+
+| Structure | Byte Offset | Field | Validation / Semantics |
+| :--- | :--- | :--- | :--- |
+| **Header (`44` bytes)** | `0..4` | `magic: u32` | Must equal `0x5369_5748` (`"HWiS"` LE) or `0x4857_6953` (BE) |
+| **Header** | `20..24`, `24..28`, `28..32` | `sensor_offset`, `sensor_elem_size`, `sensor_count` | Optional parent labels (`elem_size >= 264`, `count <= 1024`; orig `8..136`, user `136..264`) |
+| **Header** | `32..36`, `36..40`, `40..44` | `reading_offset`, `reading_elem_size`, `reading_count` | Required: `elem_size ∈ [312, 4096]`, `count <= 4096`, `offset + size*count <= mapped_len` |
+| **Reading Element (`>= 312` B)** | `0..4`, `4..8` | `t_reading: u32`, `sensor_idx: u32` | `1 = Temp`, `3 = Fan` (also matches unit `"RPM"` for AIO pumps reported as type `8`) |
+| **Reading Element** | `12..140`, `140..268` | `label_orig`, `label_user` | Prefers non-empty `label_user` |
+| **Reading Element** | `268..284`, `284..292` | `unit` (16 B), `value: f64` | Auto-converts `°F` -> `°C`; filters GPU fans, keeps `0..=15000 RPM` (max `12` fans, active RPM sorted before `0 RPM`); ranks CPU temp (`Tctl`/`Tdie`/`CPU Package` priority `4` > `CCD`/`Core Avg` `3` > `CPU` `2` > `Core` `1`, range `10..=125 °C`). |
+
+- **Priority 2 — LibreHardwareMonitor / OpenHardwareMonitor WMI Fallback**:
+  - Initializes thread COM (`COINIT_MULTITHREADED`) and connects to `root\LibreHardwareMonitor` (fallback `root\OpenHardwareMonitor`) with `CoSetProxyBlanket` (`RPC_C_AUTHN_WINNT`, `RPC_C_IMP_LEVEL_IMPERSONATE`).
+  - Queries `SELECT Name, SensorType, Value, Parent FROM Sensor WHERE SensorType='Fan' OR SensorType='Temperature'` via `IWbemObjectAccess` (`WMI_NEXT_TIMEOUT_MS = 2000 ms`, capped at `2048` rows).
+  - Rate-limited to `WMI_REPROBE_INTERVAL = 15 s` when absent so idle CPU stays near 0%; bypassed immediately when `force_probe == true` (manual Refresh or entering `Devices` page).
+
+---
+
+## 4. Anti-Cheat Safety Architecture (Zero Ring-0 Policy)
+
+Traditional motherboard RGB suites and monolithic hardware monitors embed signed or legacy **Ring-0 kernel drivers** (`WinRing0x64.sys`, `AsIO3.sys`, `PawnIO`, vendor SMBus/EC `.sys` drivers) to read SuperIO fan chips or write motherboard SMBus registers directly from kernel space. Because many such drivers expose unrestricted physical memory, MSR, or I/O port access (a classic BYOVD CVE vector), modern kernel anti-cheat systems — **Tencent ACE (`SGuard64`)**, **Riot Vanguard**, **FACEIT Anti-Cheat**, **Easy Anti-Cheat (EAC)**, and **BattlEye** — block, kick, force-unload, or BSOD when those drivers are present.
+
+Aura Studio enforces a **zero Ring-0 kernel driver invariant**:
+
+| Function | Aura Studio Pure User-Mode Path | Kernel Driver Shipped? | Admin Rights Needed? | Anti-Cheat Impact |
+| :--- | :--- | :--- | :--- | :--- |
+| Motherboard ARGB | Windows inbox `HidUsb.sys` (`CreateFileW` / `hid.dll`) | **None** | No | Zero conflict |
+| NVIDIA GPU RGB | Signed NVIDIA driver user-mode `nvapi64.dll` I2C API | **None** | No | Zero conflict |
+| GPU Telemetry | Official `nvml.dll`, Windows DXGI, optional `atiadlxx.dll` | **None** | No | Zero conflict |
+| CPU & RAM | Win32 Registry, `GetSystemTimes`, `GlobalMemoryStatusEx` | **None** | No | Zero conflict |
+| Audio Reactivity | Windows inbox WASAPI `IAudioMeterInformation` | **None** | No | Zero conflict |
+| MB Fans & CPU Temp | Read-only `OpenFileMappingW` (`HWiNFO64 SM2`) / WMI | **None** | No | Zero conflict |
+| ASUS Conflict Guard | Windows inbox `sc.exe query` (`CREATE_NO_WINDOW`) | **None** | Only to stop service | Zero conflict |
+
+---
+
+## 5. Developer Guide: Adding a New `RgbController` Backend
+
+All physical and virtual lighting backends implement `pub trait RgbController: Send` in `src/hal/mod.rs`:
+
+```rust
+pub trait RgbController: Send {
+    fn topology(&self) -> &DeviceTopology;
+    fn is_connected(&self) -> bool;
+    fn set_zone_frame(&mut self, zone_idx: usize, leds: &[[u8; 3]]) -> Result<(), String>;
+    fn commit_frame(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn pending_retry_after(&self) -> Option<std::time::Duration> {
+        None
+    }
+    fn set_all_off(&mut self) -> Result<(), String>;
+}
+```
+
+### Step-by-Step Implementation Checklist
+
+1. **Create `src/hal/<vendor_bus>.rs`**:
+   - Use **pure user-mode Win32 / inbox HID / official vendor user-mode DLL APIs only** (never add kernel drivers or arbitrary I/O port crates).
+   - Gate discovery with **strict hardware identity** (USB `VID:PID` + `UsagePage:Usage` + report length, or PCI `Vendor:Device:SubVendor:SubDevice`) **plus a read-only firmware/MCU register fingerprint** before writing a single byte.
+   - Stream strictly to **volatile RAM / Direct Mode** — never write persistent EEPROM/flash save opcodes on frame updates.
+2. **Design Stable `DeviceTopology` & `ZoneDescriptor` IDs**:
+   - Provide a deterministic `controller_id` (e.g. `"<vendor>-<bus>-<idx>"`) and stable per-zone `id`s (prefix GPU zones with `"gpu-"` and set `ZoneKind::Gpu` + `ZoneCapability::FixedMultiLed { led_count: 1, rgb_12v_headers: 0 }`).
+   - Populate `DeviceDiagnostics` (`vid`, `pid`, `firmware`, `protocol`, `device_path`, `channel_summary`) for `Settings -> Hardware Diagnostics`.
+3. **Isolate Slow or Contended Buses**:
+   - Fast USB HID overlapped writes (`< 2 ms`) can execute directly in `set_zone_frame()`.
+   - Slow buses (I2C, SMBus, serial) MUST use a dedicated named worker thread (like `aura-nvapi-i2c-<N>`) backed by a 1-slot latest-wins `Mutex` + `Condvar` mailbox and clean `Drop` shutdown join so `aura-hid-engine` stays locked at 30 FPS.
+   - Implement `pending_retry_after()` if your driver defers rate-limited writes so `AuraEngine` schedules a bounded wake even in Static mode.
+4. **Wire into `src/hal/mod.rs`**:
+   - Add `pub mod <vendor_bus>;`, re-export your controller struct, and invoke its probe function inside `discover_all_controllers(prefer_demo: bool)`.
+5. **Verify Config Reconciliation & Frame Handling**:
+   - Confirm `AppConfig::reconcile_with_topologies()` preserves user settings for your new zone IDs and `build_physical_hw_frame()` applies Gamma 2.2 and `HARDWARE_PAD_MAX` padding appropriately (`Addressable` vs `FixedMultiLed`).
+6. **Add Hardware-Free Unit Tests & Update Docs**:
+   - Add unit tests for packet encoding, C ABI struct `size_of`/`align_of`/`offset_of`, PCI/HID candidate gates, and read-only fingerprint validators (mark any live hardware test `#[ignore]`).
+   - Run `cargo check --all-targets` and `cargo test --lib` (0 warnings, 100% pass), then document the new protocol in this file and in `README.md`.
