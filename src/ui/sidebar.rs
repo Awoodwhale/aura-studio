@@ -4,7 +4,7 @@
 use nsh_base::{SliderValue, button, slider};
 use nsh_core::prelude::*;
 
-use crate::i18n::{TextKey, tr};
+use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, AppPage};
 use crate::ui::icons::{self, ICON_DEVICES, ICON_PRESETS, ICON_SETTINGS, ICON_STUDIO, ICON_SUN};
 use crate::ui::theme;
@@ -252,7 +252,17 @@ fn controller_status_chip() -> impl IntoElement {
                 .rounded_full()
                 .bg(move || {
                     let st = store::state().with(|s| s.status.get());
-                    if st.is_virtual {
+                    if st.controllers.len() >= 2 {
+                        let all_virtual = st.controllers.iter().all(|c| c.is_virtual);
+                        let any_connected = st.controllers.iter().any(|c| c.connected);
+                        if all_virtual {
+                            rgb(theme::ACCENT_VIOLET)
+                        } else if any_connected {
+                            rgb(theme::ACCENT_EMERALD)
+                        } else {
+                            rgb(theme::ACCENT_AMBER)
+                        }
+                    } else if st.is_virtual {
                         rgb(theme::ACCENT_VIOLET)
                     } else if st.connected {
                         rgb(theme::ACCENT_EMERALD)
@@ -268,13 +278,28 @@ fn controller_status_chip() -> impl IntoElement {
                 .gap_0p5()
                 .child(
                     text(move || {
+                        let lang = store::lang();
                         let st = store::state().with(|s| s.status.get());
-                        if st.is_virtual && st.display_name.trim().is_empty() {
-                            tr(store::lang(), TextKey::StatusDemoMode).to_string()
+                        if st.controllers.len() >= 2 {
+                            let primary = st
+                                .controllers
+                                .first()
+                                .map(|c| c.display_name.trim())
+                                .filter(|name| !name.is_empty())
+                                .unwrap_or_else(|| st.display_name.trim());
+                            let primary_label = if primary.is_empty() {
+                                tr(lang, TextKey::StatusReady)
+                            } else {
+                                primary
+                            };
+                            let extra = st.controllers.len() - 1;
+                            format!("{primary_label} +{extra}")
+                        } else if st.is_virtual && st.display_name.trim().is_empty() {
+                            tr(lang, TextKey::StatusDemoMode).to_string()
                         } else if !st.display_name.trim().is_empty() {
                             st.display_name
                         } else {
-                            tr(store::lang(), TextKey::StatusDisconnected).to_string()
+                            tr(lang, TextKey::StatusDisconnected).to_string()
                         }
                     })
                     .truncate()
@@ -286,12 +311,16 @@ fn controller_status_chip() -> impl IntoElement {
                     text(move || {
                         let lang = store::lang();
                         let st = store::state().with(|s| s.status.get());
-                        if st.is_virtual {
-                            tr(lang, TextKey::StatusDemoMode)
+                        if st.controllers.len() >= 2 {
+                            let total = st.controllers.len();
+                            let connected = st.controllers.iter().filter(|c| c.connected).count();
+                            i18n::multi_device_ready_fmt(lang, connected, total)
+                        } else if st.is_virtual {
+                            tr(lang, TextKey::StatusDemoMode).to_string()
                         } else if st.connected {
-                            tr(lang, TextKey::StatusReady)
+                            tr(lang, TextKey::StatusReady).to_string()
                         } else {
-                            tr(lang, TextKey::StatusDisconnected)
+                            tr(lang, TextKey::StatusDisconnected).to_string()
                         }
                     })
                     .text_xs()

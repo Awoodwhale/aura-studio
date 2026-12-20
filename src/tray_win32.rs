@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
     DispatchMessageW, EnumWindows, GetCursorPos, GetMessageW, GetSystemMetrics,
     GetWindowThreadProcessId, HICON, IDI_APPLICATION, IMAGE_ICON, IsIconic, IsWindowVisible,
-    LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
+    LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
     PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage, RegisterClassW,
     RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_RESTORE, SW_SHOW, SetForegroundWindow,
     ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
@@ -325,10 +325,67 @@ unsafe fn show_context_menu(hwnd: HWND) {
     );
     append_sep();
 
-    for (idx, preset) in cfg.presets.iter().enumerate() {
-        let label = i18n::tray_preset_fmt(lang, &preset.id, &preset.name);
-        let is_active = cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
-        append(CMD_PRESET_BASE + idx, &label, is_active);
+    if !cfg.presets.is_empty() {
+        if let Ok(sub_menu) = unsafe { CreatePopupMenu() } {
+            let append_sub = |id: usize, label: &str, checked: bool| {
+                let wide = to_wide(label);
+                let flags = if checked {
+                    MF_STRING | MF_CHECKED
+                } else {
+                    MF_STRING
+                };
+                let _ = unsafe { AppendMenuW(sub_menu, flags, id, PCWSTR(wide.as_ptr())) };
+            };
+
+            let mut builtin_count = 0usize;
+            for (idx, preset) in cfg.presets.iter().enumerate() {
+                if preset.is_builtin() {
+                    let label = i18n::preset_name(lang, &preset.id, &preset.name);
+                    let is_active =
+                        cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
+                    append_sub(CMD_PRESET_BASE + idx, label, is_active);
+                    builtin_count += 1;
+                }
+            }
+
+            let has_custom = cfg.presets.iter().any(|p| !p.is_builtin());
+            if has_custom && builtin_count > 0 {
+                let _ =
+                    unsafe { AppendMenuW(sub_menu, MF_SEPARATOR, 0, PCWSTR::null()) };
+            }
+
+            for (idx, preset) in cfg.presets.iter().enumerate() {
+                if !preset.is_builtin() {
+                    let label = i18n::preset_name(lang, &preset.id, &preset.name);
+                    let is_active =
+                        cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
+                    append_sub(CMD_PRESET_BASE + idx, label, is_active);
+                }
+            }
+
+            let active_label = cfg.active_preset_id.as_deref().and_then(|active_id| {
+                cfg.presets
+                    .iter()
+                    .find(|p| p.id == active_id)
+                    .map(|p| i18n::preset_name(lang, &p.id, &p.name))
+            });
+            let submenu_title = match active_label {
+                Some(name) => format!("{} · {name}", tr(lang, TextKey::NavPresets)),
+                None => tr(lang, TextKey::NavPresets).to_string(),
+            };
+            let wide_title = to_wide(&submenu_title);
+            let attached = unsafe {
+                AppendMenuW(
+                    hmenu,
+                    MF_POPUP,
+                    sub_menu.0 as usize,
+                    PCWSTR(wide_title.as_ptr()),
+                )
+            };
+            if attached.is_err() {
+                let _ = unsafe { DestroyMenu(sub_menu) };
+            }
+        }
     }
 
     append_sep();

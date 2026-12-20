@@ -13,6 +13,7 @@ use nsh_base::{button, input};
 use nsh_core::prelude::*;
 
 use crate::engine::config::{ZoneConfig, ZoneKind};
+use crate::engine::{ControllerStatus, DeviceStatusSnapshot};
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store;
 use crate::telemetry::{GpuFanTelemetry, GpuTelemetry};
@@ -20,8 +21,8 @@ use crate::ui::controls::{
     action_button, card, labeled_slider, section_title, status_badge, styled_switch,
 };
 use crate::ui::icons::{
-    self, ICON_CPU, ICON_DEVICES, ICON_FAN, ICON_GAUGE, ICON_INFO, ICON_MEMORY, ICON_THERMOMETER,
-    ICON_ZAP, svg_icon, svg_icon_reactive,
+    self, ICON_CPU, ICON_DEVICES, ICON_FAN, ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY,
+    ICON_THERMOMETER, ICON_ZAP, svg_icon, svg_icon_reactive,
 };
 use crate::ui::theme;
 
@@ -767,38 +768,105 @@ fn pwm_splitter_info_strip() -> impl IntoElement {
 }
 
 // ---------------------------------------------------------------------------
-// Section 2 — Connected Lighting Controller & Universal Zone Topology Editor
+// Section 2 — Connected Lighting Controllers & Universal Zone Topology Editor
 // ---------------------------------------------------------------------------
 
+fn effective_controllers(st: &DeviceStatusSnapshot) -> Vec<ControllerStatus> {
+    if !st.controllers.is_empty() {
+        st.controllers.clone()
+    } else {
+        vec![ControllerStatus {
+            controller_id: String::new(),
+            display_name: st.display_name.clone(),
+            vendor: st.vendor.clone(),
+            connected: st.connected,
+            is_virtual: st.is_virtual,
+            diagnostics: st.diagnostics.clone(),
+            last_error: st.last_error.clone(),
+            zones_count: st.zones_count,
+        }]
+    }
+}
+
+fn zone_belongs_to_controller(
+    zone: &ZoneConfig,
+    ctrl_id: &str,
+    ctrl_idx: usize,
+    all_controllers: &[ControllerStatus],
+) -> bool {
+    if !ctrl_id.is_empty() && zone.controller_id == ctrl_id {
+        return true;
+    }
+    if ctrl_idx == 0 {
+        if zone.controller_id.is_empty() {
+            return true;
+        }
+        if !all_controllers
+            .iter()
+            .any(|c| !c.controller_id.is_empty() && c.controller_id == zone.controller_id)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn controller_and_zones_section() -> impl IntoElement {
-    let zones_sig = computed(|| store::state().with(|s| s.config.get().zones));
+    let status_sig = computed(|| store::state().with(|s| s.status.get()));
+    let controllers_sig = computed(move || {
+        effective_controllers(&status_sig.get())
+            .into_iter()
+            .enumerate()
+            .collect::<Vec<(usize, ControllerStatus)>>()
+    });
 
     view()
-        .gap_3p5()
+        .gap_4()
         .child(section_title(move || {
             tr(store::lang(), TextKey::SectionController)
         }))
-        .child(controller_header_card())
         .child(
-            view()
-                .pt_1()
-                .gap_3()
-                .child(section_title(move || {
-                    tr(store::lang(), TextKey::SectionZones)
-                }))
-                .child(
-                    view().gap_3().child(each(
-                        move || zones_sig.get(),
-                        |z| z.id.clone(),
-                        |zone_sig, _| zone_topology_card(zone_sig),
-                    )),
-                ),
+            view().gap_5().child(each(
+                move || controllers_sig.get(),
+                |(idx, c)| format!("{idx}:{}", c.controller_id),
+                move |entry_sig, _| controller_group_view(entry_sig, status_sig),
+            )),
         )
 }
 
-fn controller_header_card() -> impl IntoElement {
-    let status_sig = computed(|| store::state().with(|s| s.status.get()));
+fn controller_group_view(
+    entry_sig: ReadSignal<(usize, ControllerStatus)>,
+    status_sig: Memo<DeviceStatusSnapshot>,
+) -> impl IntoElement {
+    let matching_zones_sig = computed(move || {
+        let (idx, ctrl) = entry_sig.get();
+        let all_ctrls = effective_controllers(&status_sig.get());
+        store::state()
+            .with(|s| s.config.get().zones)
+            .into_iter()
+            .filter(|z| zone_belongs_to_controller(z, &ctrl.controller_id, idx, &all_ctrls))
+            .collect::<Vec<ZoneConfig>>()
+    });
 
+    view()
+        .gap_3()
+        .child(controller_header_card(entry_sig, matching_zones_sig))
+        .child(when(
+            move || !matching_zones_sig.get().is_empty(),
+            move || {
+                view().gap_3().child(each(
+                    move || matching_zones_sig.get(),
+                    |z| z.id.clone(),
+                    |zone_sig, _| zone_topology_card(zone_sig),
+                ))
+            },
+        ))
+}
+
+fn controller_header_card(
+    entry_sig: ReadSignal<(usize, ControllerStatus)>,
+    matching_zones_sig: Memo<Vec<ZoneConfig>>,
+) -> impl IntoElement {
     card()
         .gap_3()
         .child(
@@ -820,7 +888,7 @@ fn controller_header_card() -> impl IntoElement {
                                 .flex_shrink_0()
                                 .rounded(px(10.0))
                                 .bg(move || {
-                                    let st = status_sig.get();
+                                    let (_, st) = entry_sig.get();
                                     if st.is_virtual {
                                         rgb(theme::ACCENT_VIOLET_DIM)
                                     } else if st.connected {
@@ -833,15 +901,24 @@ fn controller_header_card() -> impl IntoElement {
                                 .border_color(rgb(theme::BORDER_DEFAULT))
                                 .items_center()
                                 .justify_center()
-                                .child(svg_icon_reactive(ICON_DEVICES, 18.0, move || {
-                                    let st = status_sig.get();
-                                    if st.is_virtual {
-                                        rgb(theme::ACCENT_VIOLET)
-                                    } else if st.connected {
-                                        rgb(theme::ACCENT_EMERALD)
+                                .child(dynamic(move || {
+                                    let (_, st) = entry_sig.get();
+                                    let zones = matching_zones_sig.get();
+                                    let is_gpu_ctrl = !zones.is_empty()
+                                        && zones.iter().all(|z| z.kind == ZoneKind::Gpu);
+                                    let icon = if is_gpu_ctrl {
+                                        ICON_GPU
                                     } else {
-                                        rgb(theme::ACCENT_AMBER)
-                                    }
+                                        ICON_DEVICES
+                                    };
+                                    let color = if st.is_virtual {
+                                        theme::ACCENT_VIOLET
+                                    } else if st.connected {
+                                        theme::ACCENT_EMERALD
+                                    } else {
+                                        theme::ACCENT_AMBER
+                                    };
+                                    svg_icon(icon, 18.0, color)
                                 })),
                         )
                         .child(
@@ -850,7 +927,7 @@ fn controller_header_card() -> impl IntoElement {
                                 .flex_1()
                                 .gap_1()
                                 .child(
-                                    text(move || status_sig.get().display_name)
+                                    text(move || entry_sig.get().1.display_name)
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .truncate()
@@ -862,15 +939,14 @@ fn controller_header_card() -> impl IntoElement {
                                         .items_center()
                                         .gap_2()
                                         .child(status_badge(
-                                            move || status_sig.get().vendor,
+                                            move || entry_sig.get().1.vendor,
                                             theme::TEXT_SECONDARY,
                                             theme::BG_ELEVATED,
                                         ))
                                         .child(
                                             text(move || {
                                                 let lang = store::lang();
-                                                let zones = store::state()
-                                                    .with(|s| s.config.get().zones);
+                                                let zones = matching_zones_sig.get();
                                                 let active_zones =
                                                     zones.iter().filter(|z| z.enabled).count();
                                                 let total_leds: usize = zones
@@ -899,7 +975,7 @@ fn controller_header_card() -> impl IntoElement {
                         .flex_shrink_0()
                         .child(
                             when(
-                                move || status_sig.get().is_virtual,
+                                move || entry_sig.get().1.is_virtual,
                                 || {
                                     status_badge(
                                         move || {
@@ -912,7 +988,7 @@ fn controller_header_card() -> impl IntoElement {
                             )
                             .otherwise(move || {
                                 when(
-                                    move || status_sig.get().connected,
+                                    move || entry_sig.get().1.connected,
                                     || {
                                         status_badge(
                                             move || {
@@ -934,17 +1010,12 @@ fn controller_header_card() -> impl IntoElement {
                                     )
                                 })
                             }),
-                        )
-                        .child(action_button(
-                            move || tr(store::lang(), TextKey::BtnReconnect),
-                            false,
-                            || store::reconnect_hardware(),
-                        )),
+                        ),
                 ),
         )
         .child(when(
             move || {
-                let st = status_sig.get();
+                let (_, st) = entry_sig.get();
                 !st.connected && !st.is_virtual && st.last_error.is_some()
             },
             move || {
@@ -956,7 +1027,7 @@ fn controller_header_card() -> impl IntoElement {
                     .border_1()
                     .border_color(rgb(theme::ACCENT_AMBER))
                     .child(
-                        text(move || status_sig.get().last_error.unwrap_or_default())
+                        text(move || entry_sig.get().1.last_error.unwrap_or_default())
                             .text_xs()
                             .text_color(rgb(theme::TEXT_SECONDARY)),
                     )
@@ -1144,69 +1215,77 @@ fn zone_topology_card(zone_sig: ReadSignal<ZoneConfig>) -> impl IntoElement {
                         })),
                 ),
         )
-        .child(
-            // Bottom row: LED Count live calibration & Visual Device/Fan Count sliders
-            view()
-                .flex_row()
-                .gap_5()
-                .pt_1()
-                .child(
-                    view().flex_1().min_w(px(0.0)).child(if max_leds > 1 {
-                        labeled_slider(
-                            move || tr(store::lang(), TextKey::LabelLedCount),
-                            move || i18n::led_count_fmt(store::lang(), zone_sig.get().led_count),
-                            1.0,
-                            max_leds as f64,
-                            1.0,
-                            theme::ACCENT_CYAN,
-                            move || zone_sig.get().led_count as f64,
-                            move |val| {
-                                let count = val.round().clamp(1.0, max_leds as f64) as u16;
-                                store::update_zone(&zone_id_led, |z| {
-                                    z.led_count = count;
-                                });
-                            },
-                        )
-                        .into_element()
-                    } else {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .py_2()
-                            .child(
-                                text(move || tr(store::lang(), TextKey::LabelLedCount))
-                                    .text_xs()
-                                    .text_color(rgb(theme::TEXT_SECONDARY)),
-                            )
-                            .child(
-                                text(move || {
-                                    i18n::led_count_fmt(store::lang(), zone_sig.get().led_count)
-                                })
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .tabular_nums()
-                                .text_color(rgb(theme::TEXT_PRIMARY)),
+        .child(when(
+            move || {
+                let z = zone_sig.get();
+                !(z.kind == ZoneKind::Gpu && z.max_leds <= 1)
+            },
+            move || {
+                let zid_led = zone_id_led.clone();
+                let zid_dev = zone_id_dev.clone();
+                // Bottom row: LED Count live calibration & Visual Device/Fan Count sliders
+                view()
+                    .flex_row()
+                    .gap_5()
+                    .pt_1()
+                    .child(
+                        view().flex_1().min_w(px(0.0)).child(if max_leds > 1 {
+                            labeled_slider(
+                                move || tr(store::lang(), TextKey::LabelLedCount),
+                                move || i18n::led_count_fmt(store::lang(), zone_sig.get().led_count),
+                                1.0,
+                                max_leds as f64,
+                                1.0,
+                                theme::ACCENT_CYAN,
+                                move || zone_sig.get().led_count as f64,
+                                move |val| {
+                                    let count = val.round().clamp(1.0, max_leds as f64) as u16;
+                                    store::update_zone(&zid_led, |z| {
+                                        z.led_count = count;
+                                    });
+                                },
                             )
                             .into_element()
-                    }),
-                )
-                .child(view().flex_1().min_w(px(0.0)).child(labeled_slider(
-                    move || tr(store::lang(), TextKey::LabelDeviceCount),
-                    move || i18n::fan_count_fmt(store::lang(), zone_sig.get().device_count),
-                    0.0,
-                    8.0,
-                    1.0,
-                    theme::ACCENT_VIOLET,
-                    move || zone_sig.get().device_count as f64,
-                    move |val| {
-                        let count = val.round().clamp(0.0, 8.0) as u8;
-                        store::update_zone(&zone_id_dev, |z| {
-                            z.device_count = count;
-                        });
-                    },
-                ))),
-        )
+                        } else {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .py_2()
+                                .child(
+                                    text(move || tr(store::lang(), TextKey::LabelLedCount))
+                                        .text_xs()
+                                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                                )
+                                .child(
+                                    text(move || {
+                                        i18n::led_count_fmt(store::lang(), zone_sig.get().led_count)
+                                    })
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .tabular_nums()
+                                    .text_color(rgb(theme::TEXT_PRIMARY)),
+                                )
+                                .into_element()
+                        }),
+                    )
+                    .child(view().flex_1().min_w(px(0.0)).child(labeled_slider(
+                        move || tr(store::lang(), TextKey::LabelDeviceCount),
+                        move || i18n::fan_count_fmt(store::lang(), zone_sig.get().device_count),
+                        0.0,
+                        8.0,
+                        1.0,
+                        theme::ACCENT_VIOLET,
+                        move || zone_sig.get().device_count as f64,
+                        move |val| {
+                            let count = val.round().clamp(0.0, 8.0) as u8;
+                            store::update_zone(&zid_dev, |z| {
+                                z.device_count = count;
+                            });
+                        },
+                    )))
+            },
+        ))
 }
 
 // ---------------------------------------------------------------------------
@@ -1255,6 +1334,7 @@ fn zone_kind_id(kind: ZoneKind) -> &'static str {
         ZoneKind::AioPump => "aio_pump",
         ZoneKind::Motherboard => "motherboard",
         ZoneKind::Ram => "ram",
+        ZoneKind::Gpu => "gpu",
         ZoneKind::Custom => "custom",
     }
 }

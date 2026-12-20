@@ -4,6 +4,7 @@ use nsh_base::button;
 use nsh_core::prelude::*;
 
 use crate::engine::config::CloseBehavior;
+use crate::engine::{ControllerStatus, DeviceStatusSnapshot};
 use crate::i18n::{Language, TextKey, tr};
 use crate::store;
 use crate::ui::controls::{action_button, card, section_title, status_badge, styled_switch};
@@ -355,8 +356,31 @@ fn rendering_card() -> impl IntoElement {
 // Card 3 — Hardware Diagnostics & Service Guard
 // ---------------------------------------------------------------------------
 
+fn effective_controllers(st: &DeviceStatusSnapshot) -> Vec<ControllerStatus> {
+    if !st.controllers.is_empty() {
+        st.controllers.clone()
+    } else {
+        vec![ControllerStatus {
+            controller_id: String::new(),
+            display_name: st.display_name.clone(),
+            vendor: st.vendor.clone(),
+            connected: st.connected,
+            is_virtual: st.is_virtual,
+            diagnostics: st.diagnostics.clone(),
+            last_error: st.last_error.clone(),
+            zones_count: st.zones_count,
+        }]
+    }
+}
+
 fn diagnostics_and_guard_card() -> impl IntoElement {
     let status_sig = computed(|| store::state().with(|s| s.status.get()));
+    let controllers_sig = computed(move || {
+        effective_controllers(&status_sig.get())
+            .into_iter()
+            .enumerate()
+            .collect::<Vec<(usize, ControllerStatus)>>()
+    });
     let conflict_sig = computed(|| store::state().with(|s| s.asus_conflict.get()));
 
     card()
@@ -377,62 +401,12 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                 )),
         )
         .child(
-            // Clean Key-Value Technical Diagnostics Table
-            view()
-                .rounded(px(10.0))
-                .bg(rgb(theme::BG_SURFACE))
-                .border_1()
-                .border_color(rgb(theme::BORDER_SUBTLE))
-                .overflow_hidden()
-                .child(diag_row(
-                    TextKey::SectionController,
-                    move || {
-                        let st = status_sig.get();
-                        if st.vendor.is_empty() {
-                            st.display_name
-                        } else {
-                            format!("{} ({})", st.display_name, st.vendor)
-                        }
-                    },
-                    false,
-                ))
-                .child(diag_row(
-                    TextKey::DiagVendorProduct,
-                    move || {
-                        let d = status_sig.get().diagnostics;
-                        if d.vid == 0 && d.pid == 0 {
-                            "Virtual".to_string()
-                        } else {
-                            d.vid_pid_hex()
-                        }
-                    },
-                    true,
-                ))
-                .child(diag_row(
-                    TextKey::DiagFirmware,
-                    move || non_empty_or_dash(&status_sig.get().diagnostics.firmware),
-                    true,
-                ))
-                .child(diag_row(
-                    TextKey::DiagProtocol,
-                    move || non_empty_or_dash(&status_sig.get().diagnostics.protocol),
-                    true,
-                ))
-                .child(diag_row(
-                    TextKey::DiagChannels,
-                    move || non_empty_or_dash(&status_sig.get().diagnostics.channel_summary),
-                    true,
-                ))
-                .child(when(
-                    move || !status_sig.get().diagnostics.device_path.is_empty(),
-                    move || {
-                        diag_row(
-                            TextKey::DiagDevicePath,
-                            move || status_sig.get().diagnostics.device_path,
-                            true,
-                        )
-                    },
-                )),
+            // Clean per-controller Key-Value Technical Diagnostics Groups
+            view().gap_3().child(each(
+                move || controllers_sig.get(),
+                |(idx, c)| format!("{idx}:{}", c.controller_id),
+                |entry_sig, _| controller_diagnostics_table(entry_sig),
+            )),
         )
         .child(
             // ASUS LightingService Conflict Guard
@@ -542,6 +516,66 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                     )
             }),
         )
+}
+
+fn controller_diagnostics_table(
+    entry_sig: ReadSignal<(usize, ControllerStatus)>,
+) -> impl IntoElement {
+    view()
+        .rounded(px(10.0))
+        .bg(rgb(theme::BG_SURFACE))
+        .border_1()
+        .border_color(rgb(theme::BORDER_SUBTLE))
+        .overflow_hidden()
+        .child(diag_row(
+            TextKey::SectionController,
+            move || {
+                let (_, ctrl) = entry_sig.get();
+                if ctrl.vendor.is_empty() {
+                    ctrl.display_name
+                } else {
+                    format!("{} ({})", ctrl.display_name, ctrl.vendor)
+                }
+            },
+            false,
+        ))
+        .child(diag_row(
+            TextKey::DiagVendorProduct,
+            move || {
+                let d = entry_sig.get().1.diagnostics;
+                if d.vid == 0 && d.pid == 0 {
+                    "Virtual".to_string()
+                } else {
+                    d.vid_pid_hex()
+                }
+            },
+            true,
+        ))
+        .child(diag_row(
+            TextKey::DiagFirmware,
+            move || non_empty_or_dash(&entry_sig.get().1.diagnostics.firmware),
+            true,
+        ))
+        .child(diag_row(
+            TextKey::DiagProtocol,
+            move || non_empty_or_dash(&entry_sig.get().1.diagnostics.protocol),
+            true,
+        ))
+        .child(diag_row(
+            TextKey::DiagChannels,
+            move || non_empty_or_dash(&entry_sig.get().1.diagnostics.channel_summary),
+            true,
+        ))
+        .child(when(
+            move || !entry_sig.get().1.diagnostics.device_path.is_empty(),
+            move || {
+                diag_row(
+                    TextKey::DiagDevicePath,
+                    move || entry_sig.get().1.diagnostics.device_path,
+                    true,
+                )
+            },
+        ))
 }
 
 fn diag_row(

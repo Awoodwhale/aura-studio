@@ -109,3 +109,86 @@ impl RgbController for VirtualDemoController {
         Ok(())
     }
 }
+
+/// Software-emulated NVIDIA GPU RGB controller (`Virtual RTX 5070 Ti`) paired with
+/// `VirtualDemoController` in Demo Mode so multi-controller UI and GPU previews can be
+/// explored without attached physical hardware.
+pub struct VirtualDemoGpuController {
+    topology: DeviceTopology,
+    zone_buffer: Vec<[u8; 3]>,
+}
+
+impl VirtualDemoGpuController {
+    pub fn new() -> Self {
+        let zones = vec![ZoneDescriptor {
+            id: "demo-gpu-rgb".to_string(),
+            hw_channel: 0,
+            default_name: "RTX 5070 Ti".to_string(),
+            kind: ZoneKind::Gpu,
+            capability: ZoneCapability::FixedMultiLed {
+                led_count: 1,
+                rgb_12v_headers: 0,
+            },
+        }];
+
+        let topology = DeviceTopology {
+            controller_id: "virtual-demo-gpu".to_string(),
+            display_name: "Virtual RTX 5070 Ti".to_string(),
+            vendor: "Aura Studio".to_string(),
+            is_virtual: true,
+            diagnostics: DeviceDiagnostics {
+                vid: 0,
+                pid: 0,
+                firmware: "VIRTUAL-GPU-2.0".to_string(),
+                protocol: "Virtual NVAPI I2C Preview".to_string(),
+                device_path: "virtual://gpu-0/i2c-p1-0x51".to_string(),
+                channel_summary: "1 RGB Zone (Virtual GPU Preview)".to_string(),
+            },
+            zones,
+        };
+
+        Self {
+            topology,
+            zone_buffer: vec![[0u8; 3]; 1],
+        }
+    }
+
+    pub fn last_zone_frame(&self, zone_idx: usize) -> Option<&[[u8; 3]]> {
+        (zone_idx == 0).then_some(self.zone_buffer.as_slice())
+    }
+}
+
+impl Default for VirtualDemoGpuController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RgbController for VirtualDemoGpuController {
+    fn topology(&self) -> &DeviceTopology {
+        &self.topology
+    }
+
+    fn is_connected(&self) -> bool {
+        true
+    }
+
+    fn set_zone_frame(&mut self, zone_idx: usize, leds: &[[u8; 3]]) -> Result<(), String> {
+        if zone_idx == 0 {
+            self.zone_buffer.clear();
+            if let Some(&first) = leds.first() {
+                self.zone_buffer.push(first);
+            } else {
+                self.zone_buffer.push([0, 0, 0]);
+            }
+        }
+        Ok(())
+    }
+
+    fn set_all_off(&mut self) -> Result<(), String> {
+        for px in &mut self.zone_buffer {
+            *px = [0, 0, 0];
+        }
+        Ok(())
+    }
+}

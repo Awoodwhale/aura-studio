@@ -1,5 +1,5 @@
-//! Persistent v2 configuration, dynamic multi-zone topology reconciliation,
-//! studio effect settings, 12 curated designer presets, and lossless v1 migration.
+//! Persistent v2 configuration, dynamic multi-controller topology reconciliation,
+//! studio effect settings, 20 curated designer presets, and lossless v1 migration.
 
 use std::fs;
 use std::path::PathBuf;
@@ -319,6 +319,8 @@ impl Default for EffectConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ZoneConfig {
     pub id: String,
+    #[serde(default)]
+    pub controller_id: String,
     pub hw_channel: u8,
     pub name: String,
     #[serde(default)]
@@ -355,7 +357,8 @@ pub struct Preset {
 
 impl Preset {
     pub fn is_builtin(&self) -> bool {
-        BUILTIN_V2_PRESET_IDS.contains(&self.id.as_str())
+        crate::engine::presets_catalog::is_builtin_preset_id(&self.id)
+            || BUILTIN_V1_PRESET_IDS.contains(&self.id.as_str())
     }
 }
 
@@ -388,20 +391,7 @@ const BUILTIN_V1_PRESET_IDS: &[&str] = &[
     "night-off",
 ];
 
-pub const BUILTIN_V2_PRESET_IDS: &[&str] = &[
-    "aurora-borealis",
-    "neon-tokyo",
-    "vaporwave-sunset",
-    "nordic-glacier",
-    "kyoto-warm-desk",
-    "candlelight-hearth",
-    "obsidian-stealth",
-    "emerald-abyss",
-    "solar-flare",
-    "midnight-starlight",
-    "thermal-pulse",
-    "pulse-visualizer",
-];
+pub const BUILTIN_V2_PRESET_IDS: &[&str] = crate::engine::presets_catalog::BUILTIN_PRESET_IDS;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -455,219 +445,9 @@ impl Default for AppConfig {
     }
 }
 
-/// Returns all 12 curated designer presets specified for Aura Studio v2.
+/// Returns all 20 curated designer presets from [`crate::engine::presets_catalog`].
 pub fn builtin_presets() -> Vec<Preset> {
-    #[allow(clippy::too_many_arguments)]
-    fn mk(
-        id: &str,
-        name: &str,
-        vibe_tags: &[&str],
-        mode: EffectMode,
-        p: (u8, u8, u8),
-        s: (u8, u8, u8),
-        t: (u8, u8, u8),
-        brightness: u8,
-        speed: u8,
-        scale: u8,
-        zone_phase: u8,
-        smoothness: u8,
-    ) -> Preset {
-        Preset {
-            id: id.to_string(),
-            name: name.to_string(),
-            vibe_tags: vibe_tags.iter().map(|v| (*v).to_string()).collect(),
-            sync_all: true,
-            global_effect: EffectConfig {
-                mode,
-                primary: Rgb::new(p.0, p.1, p.2),
-                secondary: Rgb::new(s.0, s.1, s.2),
-                tertiary: Rgb::new(t.0, t.1, t.2),
-                brightness,
-                speed,
-                reverse: false,
-                scale,
-                zone_phase,
-                smoothness,
-                temp_source: TempSource::Gpu,
-                cool_c: 38,
-                hot_c: 82,
-                audio_sensitivity: 100,
-            },
-            zone_effects: Vec::new(),
-            channel_effects: Vec::new(),
-        }
-    }
-
-    vec![
-        mk(
-            "aurora-borealis",
-            "Aurora Borealis",
-            &["Nordic", "Nature"],
-            EffectMode::AuroraSilk,
-            (0x00, 0xF5, 0xD4),
-            (0x00, 0xBB, 0xF9),
-            (0x7B, 0x2C, 0xBF),
-            85,
-            32,
-            90,
-            20,
-            80,
-        ),
-        mk(
-            "neon-tokyo",
-            "Neon Tokyo",
-            &["Cyberpunk"],
-            EffectMode::NeonPulse,
-            (0x00, 0xF0, 0xFF),
-            (0xFF, 0x2A, 0x85),
-            (0x1B, 0x0B, 0x2E),
-            92,
-            55,
-            110,
-            25,
-            55,
-        ),
-        mk(
-            "vaporwave-sunset",
-            "Vaporwave Sunset",
-            &["Vaporwave"],
-            EffectMode::GradientFlow,
-            (0xFF, 0x71, 0xCE),
-            (0xB9, 0x67, 0xFF),
-            (0x01, 0xCD, 0xFE),
-            85,
-            38,
-            100,
-            18,
-            75,
-        ),
-        mk(
-            "nordic-glacier",
-            "Nordic Glacier",
-            &["Nordic", "Minimal"],
-            EffectMode::PlasmaFlow,
-            (0xE0, 0xF7, 0xFF),
-            (0x38, 0xBD, 0xF8),
-            (0x1E, 0x3A, 0x8A),
-            75,
-            24,
-            80,
-            15,
-            85,
-        ),
-        mk(
-            "kyoto-warm-desk",
-            "Kyoto Warm Desk",
-            &["Cozy Desk", "Minimal"],
-            EffectMode::Static,
-            (0xFF, 0xD2, 0x9D),
-            (0xFF, 0xB0, 0x67),
-            (0x8C, 0x4A, 0x1C),
-            48,
-            20,
-            100,
-            0,
-            90,
-        ),
-        mk(
-            "candlelight-hearth",
-            "Candlelight Hearth",
-            &["Cozy Desk"],
-            EffectMode::CyberFire,
-            (0xFF, 0xF1, 0xC1),
-            (0xFF, 0x6B, 0x1A),
-            (0x4A, 0x0E, 0x02),
-            78,
-            42,
-            115,
-            22,
-            70,
-        ),
-        mk(
-            "obsidian-stealth",
-            "Obsidian Stealth",
-            &["Stealth"],
-            EffectMode::Breathing,
-            (0x94, 0xA3, 0xB8),
-            (0x1E, 0x29, 0x3B),
-            (0x09, 0x0D, 0x16),
-            28,
-            18,
-            100,
-            10,
-            95,
-        ),
-        mk(
-            "emerald-abyss",
-            "Emerald Abyss",
-            &["Nature"],
-            EffectMode::PlasmaFlow,
-            (0x34, 0xD3, 0x99),
-            (0x06, 0xB6, 0xD4),
-            (0x0F, 0x17, 0x2A),
-            80,
-            30,
-            95,
-            20,
-            80,
-        ),
-        mk(
-            "solar-flare",
-            "Solar Flare",
-            &["Cyberpunk"],
-            EffectMode::Comet,
-            (0xFF, 0xE0, 0x66),
-            (0xFF, 0x4D, 0x00),
-            (0x3B, 0x07, 0x12),
-            90,
-            58,
-            105,
-            30,
-            50,
-        ),
-        mk(
-            "midnight-starlight",
-            "Midnight Starlight",
-            &["Minimal", "Stealth"],
-            EffectMode::Starlight,
-            (0xE2, 0xEE, 0xFF),
-            (0x60, 0xA5, 0xFA),
-            (0x0C, 0x14, 0x2B),
-            68,
-            34,
-            100,
-            15,
-            75,
-        ),
-        mk(
-            "thermal-pulse",
-            "Thermal Pulse",
-            &["Reactive"],
-            EffectMode::TemperatureSync,
-            (0x00, 0xE5, 0xFF),
-            (0xF5, 0x9E, 0x0B),
-            (0xFF, 0x2E, 0x54),
-            82,
-            35,
-            100,
-            0,
-            80,
-        ),
-        mk(
-            "pulse-visualizer",
-            "Pulse Visualizer",
-            &["Reactive", "Cyberpunk"],
-            EffectMode::AudioReactive,
-            (0x00, 0xF5, 0xFF),
-            (0xA8, 0x55, 0xF7),
-            (0xEC, 0x48, 0x99),
-            90,
-            60,
-            100,
-            12,
-            65,
-        ),
-    ]
+    crate::engine::presets_catalog::all_builtin_presets()
 }
 
 impl AppConfig {
@@ -693,6 +473,8 @@ impl AppConfig {
         }
         if id == "mb-fixed" || hw_channel == 0x04 {
             "Motherboard".to_string()
+        } else if id.starts_with("gpu-") || id == "demo-gpu-rgb" {
+            "GPU RGB".to_string()
         } else if id.starts_with("argb-") {
             format!("ARGB {}", hw_channel + 1)
         } else {
@@ -700,7 +482,8 @@ impl AppConfig {
         }
     }
 
-    /// Deserialize a v2 OR legacy v1 `config.json` string with lossless automatic migration.
+    /// Deserialize a v2 OR legacy v1 `config.json` string with lossless automatic migration
+    /// and idempotent built-in preset catalog refresh (12 -> 20 curated presets).
     pub fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
         let clean_raw = raw.trim_start_matches('\u{FEFF}');
         let mut value: serde_json::Value = serde_json::from_str(clean_raw)?;
@@ -721,6 +504,7 @@ impl AppConfig {
                         let clean_name = Self::sanitize_zone_name(&id, ch.direct_channel, &ch.name);
                         ZoneConfig {
                             id,
+                            controller_id: String::new(),
                             hw_channel: ch.direct_channel,
                             name: clean_name,
                             kind: ZoneKind::CaseFan,
@@ -733,38 +517,6 @@ impl AppConfig {
                         }
                     })
                     .collect();
-
-                // Refresh v1 built-in presets to the 12 curated v2 presets while keeping all custom presets.
-                let mut custom_presets: Vec<Preset> = cfg
-                    .presets
-                    .into_iter()
-                    .filter(|p| !BUILTIN_V1_PRESET_IDS.contains(&p.id.as_str()))
-                    .map(|mut p| {
-                        if p.zone_effects.is_empty() && !p.channel_effects.is_empty() {
-                            p.zone_effects = p
-                                .channel_effects
-                                .iter()
-                                .enumerate()
-                                .map(|(i, eff)| (format!("argb-{i}"), eff.clone()))
-                                .collect();
-                        }
-                        p.channel_effects.clear();
-                        if p.vibe_tags.is_empty() {
-                            p.vibe_tags.push("Custom".to_string());
-                        }
-                        p
-                    })
-                    .collect();
-
-                let mut merged = builtin_presets();
-                merged.append(&mut custom_presets);
-                cfg.presets = merged;
-
-                if let Some(ref active_id) = cfg.active_preset_id {
-                    if !cfg.presets.iter().any(|p| p.id == *active_id) {
-                        cfg.active_preset_id = None;
-                    }
-                }
             }
         }
 
@@ -781,8 +533,28 @@ impl AppConfig {
             preset.channel_effects.clear();
         }
 
-        if cfg.presets.is_empty() {
-            cfg.presets = builtin_presets();
+        // Idempotent built-in preset refresh: guarantee all 20 canonical built-in presets
+        // while preserving every user custom preset and keeping `active_preset_id` valid.
+        let mut custom_presets: Vec<Preset> = cfg
+            .presets
+            .into_iter()
+            .filter(|p| !p.is_builtin())
+            .map(|mut p| {
+                if p.vibe_tags.is_empty() {
+                    p.vibe_tags.push("Custom".to_string());
+                }
+                p
+            })
+            .collect();
+
+        let mut merged = builtin_presets();
+        merged.append(&mut custom_presets);
+        cfg.presets = merged;
+
+        if let Some(ref active_id) = cfg.active_preset_id {
+            if !cfg.presets.iter().any(|p| p.id == *active_id) {
+                cfg.active_preset_id = None;
+            }
         }
 
         // Heal any corrupted mojibake names on already-migrated v2 zones & saved profiles
@@ -816,12 +588,14 @@ impl AppConfig {
         fs::write(&path, json).map_err(|e| format!("Failed to write config: {e}"))
     }
 
-    /// Merge dynamically discovered controller zones with saved user preferences by `zone.id`.
+    /// Merge dynamically discovered zones across one or more controllers with saved user
+    /// preferences by `zone.id`.
     ///
-    /// Preserves custom names, LED counts, unit counts, `ZoneKind`, enabled flags, and per-zone
-    /// effects across restarts and Demo Mode toggles while automatically provisioning clean
-    /// defaults for newly discovered headers on any motherboard.
-    pub fn reconcile_with_topology(&mut self, topo: &DeviceTopology) {
+    /// Flattens every controller's zones in order, stamps `zone.controller_id`, preserves custom
+    /// names, LED counts, unit counts, `ZoneKind`, enabled flags, and per-zone effects across
+    /// restarts and Demo Mode toggles, and provisions clean defaults for newly discovered zones
+    /// (including `ZoneKind::Gpu`).
+    pub fn reconcile_with_topologies(&mut self, topologies: &[&DeviceTopology]) {
         // Snapshot current active zones into the saved preference cache so toggling Demo Mode
         // or swapping controllers never discards user customization.
         for existing in &self.zones {
@@ -836,50 +610,77 @@ impl AppConfig {
             }
         }
 
-        let mut next_zones = Vec::with_capacity(topo.zones.len());
-        for desc in &topo.zones {
-            let (cap_max_leds, cap_default_leds, is_fixed) = match desc.capability {
-                ZoneCapability::Addressable {
-                    max_leds,
-                    default_leds,
-                } => (max_leds.max(1), default_leds.clamp(1, max_leds.max(1)), false),
-                ZoneCapability::FixedMultiLed { led_count, .. } => {
-                    let n = led_count.max(1);
-                    (n, n, true)
+        let total_zones: usize = topologies.iter().map(|t| t.zones.len()).sum();
+        let mut next_zones = Vec::with_capacity(total_zones);
+
+        for topo in topologies {
+            for desc in &topo.zones {
+                let (cap_max_leds, cap_default_leds, is_fixed) = match desc.capability {
+                    ZoneCapability::Addressable {
+                        max_leds,
+                        default_leds,
+                    } => (max_leds.max(1), default_leds.clamp(1, max_leds.max(1)), false),
+                    ZoneCapability::FixedMultiLed { led_count, .. } => {
+                        let n = led_count.max(1);
+                        (n, n, true)
+                    }
+                };
+
+                let saved = self
+                    .zones
+                    .iter()
+                    .find(|z| z.id == desc.id)
+                    .or_else(|| self.saved_zone_profiles.iter().find(|z| z.id == desc.id))
+                    .cloned();
+
+                if let Some(mut user_zone) = saved {
+                    user_zone.controller_id = topo.controller_id.clone();
+                    user_zone.hw_channel = desc.hw_channel;
+                    user_zone.max_leds = cap_max_leds;
+                    user_zone.led_count = user_zone.led_count.clamp(1, cap_max_leds);
+                    user_zone.device_count = user_zone.device_count.min(8);
+                    user_zone.name =
+                        Self::sanitize_zone_name(&user_zone.id, user_zone.hw_channel, &user_zone.name);
+                    next_zones.push(user_zone);
+                } else if desc.kind == ZoneKind::Gpu {
+                    next_zones.push(ZoneConfig {
+                        id: desc.id.clone(),
+                        controller_id: topo.controller_id.clone(),
+                        hw_channel: desc.hw_channel,
+                        name: Self::sanitize_zone_name(&desc.id, desc.hw_channel, &desc.default_name),
+                        kind: ZoneKind::Gpu,
+                        enabled: true,
+                        device_count: 1,
+                        led_count: 1,
+                        max_leds: 1,
+                        parallel_units: false,
+                        effect: self.global_effect.clone(),
+                    });
+                } else {
+                    let default_units = if desc.id == "demo-fans" { 3 } else { 1 };
+                    next_zones.push(ZoneConfig {
+                        id: desc.id.clone(),
+                        controller_id: topo.controller_id.clone(),
+                        hw_channel: desc.hw_channel,
+                        name: Self::sanitize_zone_name(&desc.id, desc.hw_channel, &desc.default_name),
+                        kind: desc.kind,
+                        enabled: true,
+                        device_count: default_units,
+                        led_count: cap_default_leds,
+                        max_leds: cap_max_leds,
+                        parallel_units: !is_fixed && matches!(desc.kind, ZoneKind::CaseFan),
+                        effect: self.global_effect.clone(),
+                    });
                 }
-            };
-
-            let saved = self
-                .zones
-                .iter()
-                .find(|z| z.id == desc.id)
-                .or_else(|| self.saved_zone_profiles.iter().find(|z| z.id == desc.id))
-                .cloned();
-
-            if let Some(mut user_zone) = saved {
-                user_zone.hw_channel = desc.hw_channel;
-                user_zone.max_leds = cap_max_leds;
-                user_zone.led_count = user_zone.led_count.clamp(1, cap_max_leds);
-                user_zone.device_count = user_zone.device_count.min(8);
-                next_zones.push(user_zone);
-            } else {
-                let default_units = if desc.id == "demo-fans" { 3 } else { 1 };
-                next_zones.push(ZoneConfig {
-                    id: desc.id.clone(),
-                    hw_channel: desc.hw_channel,
-                    name: desc.default_name.clone(),
-                    kind: desc.kind,
-                    enabled: true,
-                    device_count: default_units,
-                    led_count: cap_default_leds,
-                    max_leds: cap_max_leds,
-                    parallel_units: !is_fixed && matches!(desc.kind, ZoneKind::CaseFan),
-                    effect: self.global_effect.clone(),
-                });
             }
         }
 
         self.zones = next_zones;
+    }
+
+    /// Merge dynamically discovered single-controller zones (delegates to [`reconcile_with_topologies`]).
+    pub fn reconcile_with_topology(&mut self, topo: &DeviceTopology) {
+        self.reconcile_with_topologies(&[topo]);
     }
 
     pub fn effective_effect(&self, zone_idx: usize) -> EffectConfig {
@@ -936,5 +737,159 @@ impl AppConfig {
         (0..self.zones.len()).any(|i| {
             self.zones[i].enabled && self.effective_effect(i).mode == EffectMode::AudioReactive
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::presets_catalog::{LEGACY_V2_PRESET_IDS, PRESET_CATALOG};
+    use crate::hal::{
+        DeviceDiagnostics, DeviceTopology, RgbController, VirtualDemoController,
+        VirtualDemoGpuController, ZoneCapability, ZoneDescriptor,
+    };
+
+    #[test]
+    fn migrate_12_v2_presets_to_20_canonical_presets_idempotently() {
+        // Construct a legacy v2 config snapshot containing only the original 12 built-ins
+        // plus one user custom preset.
+        let mut old_cfg = AppConfig::default();
+        old_cfg.presets = builtin_presets()
+            .into_iter()
+            .filter(|p| LEGACY_V2_PRESET_IDS.contains(&p.id.as_str()))
+            .collect();
+        assert_eq!(old_cfg.presets.len(), 12);
+
+        old_cfg.presets.push(Preset {
+            id: "custom-user-777".to_string(),
+            name: "My Custom Desk".to_string(),
+            vibe_tags: vec!["Custom".to_string()],
+            sync_all: true,
+            global_effect: EffectConfig::default(),
+            zone_effects: Vec::new(),
+            channel_effects: Vec::new(),
+        });
+        old_cfg.active_preset_id = Some("neon-tokyo".to_string());
+
+        let json_v2_12 = serde_json::to_string(&old_cfg).unwrap();
+        let migrated = AppConfig::from_json_str(&json_v2_12).expect("12->20 migration succeeds");
+
+        // All 20 canonical built-ins + 1 preserved custom preset = 21
+        assert_eq!(migrated.presets.len(), 21);
+        for (idx, meta) in PRESET_CATALOG.iter().enumerate() {
+            assert_eq!(migrated.presets[idx].id, meta.id);
+            assert!(migrated.presets[idx].is_builtin());
+        }
+        let custom = migrated.presets.last().unwrap();
+        assert_eq!(custom.id, "custom-user-777");
+        assert_eq!(custom.name, "My Custom Desk");
+        assert!(!custom.is_builtin());
+        assert_eq!(migrated.active_preset_id.as_deref(), Some("neon-tokyo"));
+
+        // Verify custom active_preset_id stays valid, while invalid/obsolete IDs reset to None
+        let mut custom_active = migrated.clone();
+        custom_active.active_preset_id = Some("custom-user-777".to_string());
+        let roundtrip_custom =
+            AppConfig::from_json_str(&serde_json::to_string(&custom_active).unwrap()).unwrap();
+        assert_eq!(roundtrip_custom.presets, migrated.presets); // idempotent!
+        assert_eq!(
+            roundtrip_custom.active_preset_id.as_deref(),
+            Some("custom-user-777")
+        );
+
+        let mut stale_active = migrated.clone();
+        stale_active.active_preset_id = Some("aurora".to_string()); // obsolete v1 built-in ID
+        let roundtrip_stale =
+            AppConfig::from_json_str(&serde_json::to_string(&stale_active).unwrap()).unwrap();
+        assert_eq!(roundtrip_stale.active_preset_id, None);
+    }
+
+    #[test]
+    fn reconcile_with_multiple_topologies_stamps_controller_ids_and_gpu_defaults() {
+        let mb_topo = DeviceTopology {
+            controller_id: "asus-aura-1bed".to_string(),
+            display_name: "ASUS TUF GAMING B850M-PLUS".to_string(),
+            vendor: "ASUS".to_string(),
+            is_virtual: false,
+            diagnostics: DeviceDiagnostics::default(),
+            zones: vec![
+                ZoneDescriptor {
+                    id: "argb-0".to_string(),
+                    hw_channel: 0,
+                    default_name: "ARGB 1".to_string(),
+                    kind: ZoneKind::CaseFan,
+                    capability: ZoneCapability::Addressable {
+                        max_leds: 120,
+                        default_leds: 20,
+                    },
+                },
+                ZoneDescriptor {
+                    id: "mb-fixed".to_string(),
+                    hw_channel: 0x04,
+                    default_name: "Motherboard".to_string(),
+                    kind: ZoneKind::Motherboard,
+                    capability: ZoneCapability::FixedMultiLed {
+                        led_count: 5,
+                        rgb_12v_headers: 1,
+                    },
+                },
+            ],
+        };
+
+        let gpu_topo = DeviceTopology {
+            controller_id: "nvapi-gpu-0".to_string(),
+            display_name: "Gainward GeForce RTX 5070 Ti".to_string(),
+            vendor: "Gainward".to_string(),
+            is_virtual: false,
+            diagnostics: DeviceDiagnostics::default(),
+            zones: vec![ZoneDescriptor {
+                id: "gpu-0-rgb".to_string(),
+                hw_channel: 0,
+                default_name: "RTX 5070 Ti".to_string(),
+                kind: ZoneKind::Gpu,
+                capability: ZoneCapability::FixedMultiLed {
+                    led_count: 1,
+                    rgb_12v_headers: 0,
+                },
+            }],
+        };
+
+        let mut cfg = AppConfig::default();
+        cfg.reconcile_with_topologies(&[&mb_topo, &gpu_topo]);
+
+        assert_eq!(cfg.zones.len(), 3);
+        assert_eq!(cfg.zones[0].id, "argb-0");
+        assert_eq!(cfg.zones[0].controller_id, "asus-aura-1bed");
+        assert_eq!(cfg.zones[1].id, "mb-fixed");
+        assert_eq!(cfg.zones[1].controller_id, "asus-aura-1bed");
+
+        let gpu_zone = &cfg.zones[2];
+        assert_eq!(gpu_zone.id, "gpu-0-rgb");
+        assert_eq!(gpu_zone.controller_id, "nvapi-gpu-0");
+        assert_eq!(gpu_zone.name, "RTX 5070 Ti");
+        assert_eq!(gpu_zone.kind, ZoneKind::Gpu);
+        assert!(gpu_zone.enabled);
+        assert_eq!(gpu_zone.device_count, 1);
+        assert_eq!(gpu_zone.led_count, 1);
+        assert_eq!(gpu_zone.max_leds, 1);
+        assert!(!gpu_zone.parallel_units);
+        assert_eq!(gpu_zone.effect, cfg.global_effect);
+
+        // Customize GPU zone name & swap to virtual demo (2 controllers), then back
+        cfg.zones[2].name = "RTX 5070 Ti Phantom".to_string();
+        let demo_mb = VirtualDemoController::new();
+        let demo_gpu = VirtualDemoGpuController::new();
+        cfg.reconcile_with_topologies(&[demo_mb.topology(), demo_gpu.topology()]);
+        assert_eq!(cfg.zones.len(), 4);
+        assert_eq!(cfg.zones[0].controller_id, "virtual-demo-studio");
+        assert_eq!(cfg.zones[3].id, "demo-gpu-rgb");
+        assert_eq!(cfg.zones[3].controller_id, "virtual-demo-gpu");
+        assert_eq!(cfg.zones[3].name, "RTX 5070 Ti");
+        assert_eq!(cfg.zones[3].kind, ZoneKind::Gpu);
+
+        // Swap back to physical topologies — custom GPU zone name is restored!
+        cfg.reconcile_with_topologies(&[&mb_topo, &gpu_topo]);
+        assert_eq!(cfg.zones[2].name, "RTX 5070 Ti Phantom");
+        assert_eq!(cfg.zones[2].controller_id, "nvapi-gpu-0");
     }
 }

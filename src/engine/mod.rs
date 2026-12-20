@@ -1,8 +1,11 @@
-//! Background lighting engine thread, HAL controller orchestration, and split live snapshots.
+//! Background lighting engine thread, multi-controller HAL orchestration, and split live snapshots.
 //!
 //! - Uses 0% CPU when Static / Off (blocks on Condvar until config changes or system wakes).
 //! - Streams smooth 30 FPS Direct frames when animated, applying perceptual Gamma 2.2 ONLY
 //!   to physical hardware frames (never to sRGB UI previews).
+//! - Orchestrates multiple heterogeneous controllers simultaneously (e.g. ASUS Aura USB
+//!   motherboard + native NVIDIA NVAPI I2C GPU RGB) with per-zone dirty-frame deduplication
+//!   and per-controller error isolation.
 //! - Separates low-frequency `DeviceStatusSnapshot` from 30 FPS `LiveFrameSnapshot` so UI
 //!   components never trigger unnecessary Direct3D/DXGI `Present1()` calls while idle or collapsed.
 //! - Coordinates `TelemetryService` (1 Hz GPU/CPU/RAM) and `AudioPeakMeter` (WASAPI peak).
@@ -11,6 +14,7 @@ pub mod asus_guard;
 pub mod autostart;
 pub mod config;
 pub mod effects;
+pub mod presets_catalog;
 
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
@@ -18,15 +22,32 @@ use std::time::{Duration, Instant};
 
 use crate::engine::config::{AppConfig, EffectMode, Preset, ZoneConfig};
 use crate::engine::effects::{RenderContext, apply_gamma_22, render_effect};
-use crate::hal::{DeviceDiagnostics, RgbController, discover_controller_with_notice};
+use crate::hal::{
+    DeviceDiagnostics, DeviceTopology, RgbController, ZoneCapability, ZoneDescriptor,
+    discover_all_controllers,
+};
 use crate::telemetry::{AudioPeakMeter, TelemetryService};
 
 const TARGET_FPS: u64 = 30;
 const FRAME_INTERVAL: Duration = Duration::from_millis(1000 / TARGET_FPS);
 const HARDWARE_PAD_MAX: usize = 120;
 const TEMP_EMA_TAU_SECS: f32 = 0.6;
+const SAVE_DEBOUNCE: Duration = Duration::from_millis(300);
 
-/// Low-frequency controller & connection status snapshot.
+/// Per-controller connection, topology, and diagnostics status.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ControllerStatus {
+    pub controller_id: String,
+    pub display_name: String,
+    pub vendor: String,
+    pub connected: bool,
+    pub is_virtual: bool,
+    pub diagnostics: DeviceDiagnostics,
+    pub last_error: Option<String>,
+    pub zones_count: usize,
+}
+
+/// Low-frequency controller & connection status snapshot (aggregate + per-controller breakdown).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceStatusSnapshot {
     pub connected: bool,
@@ -36,6 +57,7 @@ pub struct DeviceStatusSnapshot {
     pub diagnostics: DeviceDiagnostics,
     pub last_error: Option<String>,
     pub zones_count: usize,
+    pub controllers: Vec<ControllerStatus>,
 }
 
 impl Default for DeviceStatusSnapshot {
@@ -48,6 +70,7 @@ impl Default for DeviceStatusSnapshot {
             diagnostics: DeviceDiagnostics::default(),
             last_error: None,
             zones_count: 0,
+            controllers: Vec::new(),
         }
     }
 }
@@ -73,13 +96,30 @@ impl Default for LiveFrameSnapshot {
     }
 }
 
+struct ManagedController {
+    driver: Box<dyn RgbController>,
+    last_error: Option<String>,
+    last_sent_frames: Vec<Vec<[u8; 3]>>,
+}
+
+impl ManagedController {
+    fn new(driver: Box<dyn RgbController>) -> Self {
+        let zones_len = driver.topology().zones.len();
+        Self {
+            driver,
+            last_error: None,
+            last_sent_frames: vec![Vec::new(); zones_len],
+        }
+    }
+}
+
 struct EngineState {
     config: AppConfig,
     ui_visible: bool,
     dirty: bool,
     reconnect_requested: bool,
     shutdown: bool,
-    /// When true, pads the next physical HID write to wipe trailing higher-index LEDs.
+    /// When true, pads the next physical Addressable HID write to wipe trailing higher-index LEDs.
     pad_next_frame: bool,
     /// Pending debounced disk save timestamp (flushed asynchronously on worker thread so UI drags never stall).
     save_dirty_since: Option<Instant>,
@@ -95,24 +135,161 @@ pub struct AuraEngine {
 static GLOBAL_ENGINE: OnceLock<Arc<AuraEngine>> = OnceLock::new();
 
 fn build_status_snapshot(
-    ctrl: &dyn RgbController,
+    controllers: &[ManagedController],
     demo_mode: bool,
-    notice: Option<String>,
+    notices: &[String],
 ) -> DeviceStatusSnapshot {
-    let topo = ctrl.topology();
-    let connected = if topo.is_virtual {
-        demo_mode
+    let mut ctrl_statuses = Vec::with_capacity(controllers.len());
+    for mc in controllers {
+        let topo = mc.driver.topology();
+        let connected = if topo.is_virtual {
+            demo_mode
+        } else {
+            mc.driver.is_connected()
+        };
+        ctrl_statuses.push(ControllerStatus {
+            controller_id: topo.controller_id.clone(),
+            display_name: topo.display_name.clone(),
+            vendor: topo.vendor.clone(),
+            connected,
+            is_virtual: topo.is_virtual,
+            diagnostics: topo.diagnostics.clone(),
+            last_error: if demo_mode {
+                None
+            } else {
+                mc.last_error.clone()
+            },
+            zones_count: topo.zones.len(),
+        });
+    }
+
+    let primary = ctrl_statuses
+        .iter()
+        .find(|c| !c.is_virtual)
+        .or_else(|| ctrl_statuses.first());
+
+    let connected = ctrl_statuses.iter().any(|c| c.connected);
+    let is_virtual = ctrl_statuses.is_empty() || ctrl_statuses.iter().all(|c| c.is_virtual);
+    let zones_count: usize = ctrl_statuses.iter().map(|c| c.zones_count).sum();
+    let last_error = if demo_mode {
+        None
     } else {
-        ctrl.is_connected()
+        ctrl_statuses
+            .iter()
+            .find_map(|c| c.last_error.clone())
+            .or_else(|| {
+                if is_virtual {
+                    notices.first().cloned()
+                } else {
+                    None
+                }
+            })
     };
+
     DeviceStatusSnapshot {
         connected,
-        is_virtual: topo.is_virtual,
-        display_name: topo.display_name.clone(),
-        vendor: topo.vendor.clone(),
-        diagnostics: topo.diagnostics.clone(),
-        last_error: if demo_mode { None } else { notice },
-        zones_count: topo.zones.len(),
+        is_virtual,
+        display_name: primary
+            .map(|c| c.display_name.clone())
+            .unwrap_or_else(|| "Virtual Studio PC".to_string()),
+        vendor: primary
+            .map(|c| c.vendor.clone())
+            .unwrap_or_else(|| "Aura Studio".to_string()),
+        diagnostics: primary.map(|c| c.diagnostics.clone()).unwrap_or_default(),
+        last_error,
+        zones_count,
+        controllers: ctrl_statuses,
+    }
+}
+
+fn build_zone_routes(
+    zones: &[ZoneConfig],
+    controllers: &[ManagedController],
+) -> Vec<Option<(usize, usize)>> {
+    let mut routes = Vec::with_capacity(zones.len());
+    for zone_cfg in zones {
+        // 1. Prefer exact (controller_id, zone.id) match when controller_id is populated.
+        let mut matched = None;
+        if !zone_cfg.controller_id.is_empty() {
+            for (c_idx, mc) in controllers.iter().enumerate() {
+                let topo = mc.driver.topology();
+                if topo.controller_id == zone_cfg.controller_id {
+                    if let Some(local_idx) = topo.zones.iter().position(|d| d.id == zone_cfg.id) {
+                        matched = Some((c_idx, local_idx));
+                        break;
+                    }
+                }
+            }
+        }
+        // 2. Fallback: match by stable zone.id across all active controllers.
+        if matched.is_none() {
+            for (c_idx, mc) in controllers.iter().enumerate() {
+                if let Some(local_idx) = mc
+                    .driver
+                    .topology()
+                    .zones
+                    .iter()
+                    .position(|d| d.id == zone_cfg.id)
+                {
+                    matched = Some((c_idx, local_idx));
+                    break;
+                }
+            }
+        }
+        routes.push(matched);
+    }
+    routes
+}
+
+fn topology_signature(controllers: &[ManagedController]) -> Vec<(String, Vec<ZoneDescriptor>)> {
+    controllers
+        .iter()
+        .map(|mc| {
+            let topo = mc.driver.topology();
+            (topo.controller_id.clone(), topo.zones.clone())
+        })
+        .collect()
+}
+
+/// Build the hardware output pixel buffer for a physical zone.
+///
+/// - Applies perceptual Gamma 2.2 ONLY on physical hardware output (when enabled).
+/// - Applies `HARDWARE_PAD_MAX` zero-padding ONLY on `ZoneCapability::Addressable` zones
+///   with `max_leds > 1` — NEVER on `FixedMultiLed` / GPU zones.
+fn build_physical_hw_frame(
+    zone_cfg: &ZoneConfig,
+    zone_cap: Option<&ZoneCapability>,
+    srgb_frame: &[[u8; 3]],
+    gamma_correction: bool,
+    master_power: bool,
+    pad_frame: bool,
+) -> Vec<[u8; 3]> {
+    let led_count = (zone_cfg.led_count as usize).clamp(1, zone_cfg.max_leds.max(1) as usize);
+    let hw_pixels = if !zone_cfg.enabled || !master_power {
+        vec![[0u8; 3]; led_count]
+    } else if gamma_correction {
+        apply_gamma_22(srgb_frame)
+    } else {
+        srgb_frame.to_vec()
+    };
+
+    let is_addressable_multi = matches!(
+        zone_cap,
+        Some(ZoneCapability::Addressable { max_leds, .. }) if *max_leds > 1
+    );
+
+    if is_addressable_multi && (pad_frame || !zone_cfg.enabled || !master_power) {
+        let pad_len = (zone_cfg.max_leds as usize)
+            .min(HARDWARE_PAD_MAX)
+            .max(hw_pixels.len());
+        let mut padded = vec![[0u8; 3]; pad_len];
+        if zone_cfg.enabled && master_power {
+            let copy_n = hw_pixels.len().min(pad_len);
+            padded[..copy_n].copy_from_slice(&hw_pixels[..copy_n]);
+        }
+        padded
+    } else {
+        hw_pixels
     }
 }
 
@@ -121,12 +298,24 @@ impl AuraEngine {
         GLOBAL_ENGINE
             .get_or_init(|| {
                 let mut initial_cfg = AppConfig::load();
-                let (initial_ctrl, initial_notice) =
-                    discover_controller_with_notice(initial_cfg.demo_mode);
-                initial_cfg.reconcile_with_topology(initial_ctrl.topology());
+                let discovered = discover_all_controllers(initial_cfg.demo_mode);
+                let initial_controllers: Vec<ManagedController> = discovered
+                    .controllers
+                    .into_iter()
+                    .map(ManagedController::new)
+                    .collect();
 
-                let initial_status =
-                    build_status_snapshot(initial_ctrl.as_ref(), initial_cfg.demo_mode, initial_notice);
+                let topo_refs: Vec<&DeviceTopology> = initial_controllers
+                    .iter()
+                    .map(|mc| mc.driver.topology())
+                    .collect();
+                initial_cfg.reconcile_with_topologies(&topo_refs);
+
+                let initial_status = build_status_snapshot(
+                    &initial_controllers,
+                    initial_cfg.demo_mode,
+                    &discovered.notices,
+                );
                 let initial_zone_leds: Vec<Vec<[u8; 3]>> = initial_cfg
                     .zones
                     .iter()
@@ -159,7 +348,7 @@ impl AuraEngine {
                         audio_peak: 0.0,
                     }),
                 });
-                Self::spawn_worker(Arc::clone(&engine), initial_ctrl);
+                Self::spawn_worker(Arc::clone(&engine), initial_controllers, discovered.notices);
                 engine
             })
             .clone()
@@ -298,6 +487,33 @@ impl AuraEngine {
         })
     }
 
+    /// Apply a one-click lighting recipe across all zones simultaneously, optionally linking
+    /// a curated preset ID and toggling perceptual Gamma 2.2 correction.
+    ///
+    /// Accepts either `Option<&str>` or a bare `&str` for `linked_preset_id`.
+    pub fn apply_recipe<'a>(
+        &self,
+        eff: config::EffectConfig,
+        linked_preset_id: impl Into<Option<&'a str>>,
+        enable_gamma: Option<bool>,
+    ) -> AppConfig {
+        let linked = linked_preset_id.into();
+        self.update_config(|cfg| {
+            cfg.master_power = eff.mode != EffectMode::Off;
+            cfg.sync_all = true;
+            cfg.global_effect = eff.clone();
+            for z in &mut cfg.zones {
+                z.effect = eff.clone();
+            }
+            cfg.active_preset_id = linked
+                .filter(|id| !id.is_empty() && cfg.presets.iter().any(|p| p.id == *id))
+                .map(|id| id.to_string());
+            if let Some(gamma) = enable_gamma {
+                cfg.gamma_correction = gamma;
+            }
+        })
+    }
+
     pub fn save_custom_preset(&self, name: String, vibe_tags: Vec<String>) -> AppConfig {
         let trimmed = name.trim();
         let label = if trimmed.is_empty() {
@@ -383,57 +599,92 @@ impl AuraEngine {
         TelemetryService::global().shutdown();
     }
 
-    fn spawn_worker(engine: Arc<Self>, initial_controller: Box<dyn RgbController>) {
+    fn spawn_worker(
+        engine: Arc<Self>,
+        initial_controllers: Vec<ManagedController>,
+        initial_notices: Vec<String>,
+    ) {
         thread::Builder::new()
             .name("aura-hid-engine".to_string())
             .spawn(move || {
                 let start = Instant::now();
                 let mut last_frame_tick = Instant::now();
-                let mut controller: Box<dyn RgbController> = initial_controller;
+                let mut controllers = initial_controllers;
+                let mut discovery_notices = initial_notices;
+                let mut zone_routes = {
+                    let st = engine.state.lock().unwrap();
+                    build_zone_routes(&st.config.zones, &controllers)
+                };
                 let mut last_reconnect_try = Instant::now();
                 let mut audio_meter = AudioPeakMeter::new();
                 let mut ema_temp_c: Option<f32> = None;
 
                 loop {
+                    let min_retry_delay = controllers
+                        .iter()
+                        .filter_map(|mc| mc.driver.pending_retry_after())
+                        .min();
+
                     let (mut cfg, reconnect, pad_frame, shutdown, flush_save) = {
                         let mut st = engine.state.lock().unwrap();
                         if st.shutdown {
                             break;
                         }
-                        let hw_ready = !controller.topology().is_virtual && controller.is_connected();
-                        let idle_can_sleep_forever = hw_ready || st.config.demo_mode;
+                        let all_physical_healthy = !controllers.is_empty()
+                            && controllers.iter().any(|mc| !mc.driver.topology().is_virtual)
+                            && controllers.iter().all(|mc| {
+                                mc.driver.topology().is_virtual || mc.driver.is_connected()
+                            });
+                        let idle_can_sleep_forever = all_physical_healthy || st.config.demo_mode;
                         let save_ready = st
                             .save_dirty_since
-                            .is_some_and(|t| t.elapsed() >= Duration::from_millis(300));
+                            .is_some_and(|t| t.elapsed() >= SAVE_DEBOUNCE);
+
                         if !st.dirty
                             && !st.reconnect_requested
                             && !st.config.needs_animation()
                             && !save_ready
+                            && min_retry_delay != Some(Duration::ZERO)
                         {
+                            let mut wait_timeout: Option<Duration> = None;
+                            if let Some(retry) = min_retry_delay {
+                                wait_timeout = Some(retry.max(Duration::from_millis(5)));
+                            }
                             if let Some(since) = st.save_dirty_since {
-                                let wait_for = Duration::from_millis(300)
+                                let save_wait = SAVE_DEBOUNCE
                                     .saturating_sub(since.elapsed())
                                     .max(Duration::from_millis(20));
-                                let (guard, _) = engine.wake_cv.wait_timeout(st, wait_for).unwrap();
-                                st = guard;
-                            } else if idle_can_sleep_forever {
-                                st = engine.wake_cv.wait(st).unwrap();
-                            } else {
-                                let (guard, _) = engine
-                                    .wake_cv
-                                    .wait_timeout(st, Duration::from_secs(3))
-                                    .unwrap();
-                                st = guard;
+                                wait_timeout = Some(match wait_timeout {
+                                    Some(cur) => cur.min(save_wait),
+                                    None => save_wait,
+                                });
                             }
+                            if !idle_can_sleep_forever {
+                                let retry_wait = Duration::from_secs(3);
+                                wait_timeout = Some(match wait_timeout {
+                                    Some(cur) => cur.min(retry_wait),
+                                    None => retry_wait,
+                                });
+                            }
+
+                            if let Some(timeout) = wait_timeout {
+                                let (guard, _) =
+                                    engine.wake_cv.wait_timeout(st, timeout).unwrap();
+                                st = guard;
+                            } else {
+                                st = engine.wake_cv.wait(st).unwrap();
+                            }
+
                             if st.shutdown {
                                 break;
                             }
                         }
+
                         let reconnect = st.reconnect_requested;
                         let pad = st.pad_next_frame;
                         let do_save = st
                             .save_dirty_since
-                            .is_some_and(|t| t.elapsed() >= Duration::from_millis(300));
+                            .is_some_and(|t| t.elapsed() >= SAVE_DEBOUNCE);
                         if do_save {
                             st.save_dirty_since = None;
                         }
@@ -450,34 +701,57 @@ impl AuraEngine {
                         let _ = cfg.save();
                     }
 
-                    // Re-discover hardware controller if requested, if demo_mode changed, or
-                    // periodically when physical hardware is absent and demo_mode is off.
+                    // Re-discover hardware controllers if requested, if demo_mode changed, or
+                    // periodically when all controllers are virtual or any physical device dropped.
+                    let any_physical_disconnected = controllers
+                        .iter()
+                        .any(|mc| !mc.driver.topology().is_virtual && !mc.driver.is_connected());
+                    let all_virtual = controllers
+                        .iter()
+                        .all(|mc| mc.driver.topology().is_virtual);
                     let needs_hw_retry = !cfg.demo_mode
-                        && (controller.topology().is_virtual || !controller.is_connected())
+                        && (all_virtual || any_physical_disconnected)
                         && last_reconnect_try.elapsed() >= Duration::from_secs(3);
 
                     if reconnect || needs_hw_retry {
                         last_reconnect_try = Instant::now();
-                        let (new_ctrl, notice) = discover_controller_with_notice(cfg.demo_mode);
-                        let new_status =
-                            build_status_snapshot(new_ctrl.as_ref(), cfg.demo_mode, notice);
-                        let topo_changed = new_ctrl.topology().controller_id
-                            != controller.topology().controller_id
-                            || new_ctrl.topology().zones != controller.topology().zones;
+                        let old_sig = topology_signature(&controllers);
+                        let discovered = discover_all_controllers(cfg.demo_mode);
+                        let new_controllers: Vec<ManagedController> = discovered
+                            .controllers
+                            .into_iter()
+                            .map(ManagedController::new)
+                            .collect();
+                        let new_sig = topology_signature(&new_controllers);
+                        let topo_changed = new_sig != old_sig;
 
-                        controller = new_ctrl;
+                        controllers = new_controllers;
+                        discovery_notices = discovered.notices;
 
                         if topo_changed {
+                            let topo_refs: Vec<&DeviceTopology> = controllers
+                                .iter()
+                                .map(|mc| mc.driver.topology())
+                                .collect();
                             let mut st = engine.state.lock().unwrap();
-                            st.config.reconcile_with_topology(controller.topology());
+                            st.config.reconcile_with_topologies(&topo_refs);
                             cfg = st.config.clone();
                             let _ = cfg.save();
                         }
 
+                        zone_routes = build_zone_routes(&cfg.zones, &controllers);
+
+                        let new_status = build_status_snapshot(
+                            &controllers,
+                            cfg.demo_mode,
+                            &discovery_notices,
+                        );
                         {
                             let mut status = engine.status_snapshot.lock().unwrap();
                             *status = new_status;
                         }
+                    } else if zone_routes.len() != cfg.zones.len() {
+                        zone_routes = build_zone_routes(&cfg.zones, &controllers);
                     }
 
                     let now = Instant::now();
@@ -497,7 +771,8 @@ impl AuraEngine {
                         let telem = TelemetryService::global().snapshot();
                         if let Some(raw_t) = telem.gpu.as_ref().and_then(|g| g.temp_c) {
                             let raw_f = raw_t as f32;
-                            let alpha = (1.0 - (-dt_secs / TEMP_EMA_TAU_SECS).exp()).clamp(0.0, 1.0);
+                            let alpha =
+                                (1.0 - (-dt_secs / TEMP_EMA_TAU_SECS).exp()).clamp(0.0, 1.0);
                             ema_temp_c = Some(match ema_temp_c {
                                 Some(prev) => prev + (raw_f - prev) * alpha,
                                 None => raw_f,
@@ -522,11 +797,13 @@ impl AuraEngine {
                     };
 
                     let mut preview_zones: Vec<Vec<[u8; 3]>> = Vec::with_capacity(cfg.zones.len());
-                    let mut write_failed = false;
-                    let is_virtual = controller.topology().is_virtual;
+                    let mut any_write_failed = false;
+                    let mut status_dirty = false;
+                    let mut touched_controllers = vec![false; controllers.len()];
 
                     for (z_idx, zone_cfg) in cfg.zones.iter().enumerate() {
-                        let led_count = (zone_cfg.led_count as usize).clamp(1, zone_cfg.max_leds.max(1) as usize);
+                        let led_count = (zone_cfg.led_count as usize)
+                            .clamp(1, zone_cfg.max_leds.max(1) as usize);
                         let eff = cfg.effective_effect(z_idx);
                         let ctx = RenderContext {
                             time_s,
@@ -538,51 +815,103 @@ impl AuraEngine {
                         // sRGB frame for live UI preview (NO gamma correction)
                         let srgb_frame = render_effect(&eff, led_count, &ctx);
 
-                        if is_virtual {
-                            let _ = controller.set_zone_frame(z_idx, &srgb_frame);
-                        } else if controller.is_connected() {
-                            // Apply perceptual Gamma 2.2 ONLY on hardware output
-                            let hw_pixels = if cfg.gamma_correction {
-                                apply_gamma_22(&srgb_frame)
-                            } else {
-                                srgb_frame.clone()
+                        if let Some((ctrl_idx, local_zone_idx)) =
+                            zone_routes.get(z_idx).copied().flatten()
+                        {
+                            let mc = &mut controllers[ctrl_idx];
+                            let (is_virtual, zone_cap) = {
+                                let topo = mc.driver.topology();
+                                (
+                                    topo.is_virtual,
+                                    topo.zones
+                                        .get(local_zone_idx)
+                                        .map(|z| z.capability.clone()),
+                                )
                             };
 
-                            let res = if pad_frame || !zone_cfg.enabled || !cfg.master_power {
-                                let pad_len = (zone_cfg.max_leds as usize)
-                                    .min(HARDWARE_PAD_MAX)
-                                    .max(hw_pixels.len());
-                                let mut padded = vec![[0u8; 3]; pad_len];
-                                if zone_cfg.enabled && cfg.master_power {
-                                    let copy_n = hw_pixels.len().min(pad_len);
-                                    padded[..copy_n].copy_from_slice(&hw_pixels[..copy_n]);
+                            if is_virtual {
+                                let _ = mc.driver.set_zone_frame(local_zone_idx, &srgb_frame);
+                            } else if mc.driver.is_connected() {
+                                let final_hw_frame = build_physical_hw_frame(
+                                    zone_cfg,
+                                    zone_cap.as_ref(),
+                                    &srgb_frame,
+                                    cfg.gamma_correction,
+                                    cfg.master_power,
+                                    pad_frame,
+                                );
+
+                                // Per-zone dirty-frame dedup: skip identical frames unless
+                                // `pad_frame` is set or a rate-limited write is still pending,
+                                // ensuring a static GPU receives 0 I2C writes/sec while fans animate.
+                                let has_pending_retry =
+                                    mc.driver.pending_retry_after().is_some();
+                                let frame_unchanged = !pad_frame
+                                    && !has_pending_retry
+                                    && mc
+                                        .last_sent_frames
+                                        .get(local_zone_idx)
+                                        .is_some_and(|prev| {
+                                            prev.as_slice() == final_hw_frame.as_slice()
+                                        });
+
+                                if !frame_unchanged {
+                                    match mc
+                                        .driver
+                                        .set_zone_frame(local_zone_idx, &final_hw_frame)
+                                    {
+                                        Ok(()) => {
+                                            touched_controllers[ctrl_idx] = true;
+                                            if mc.driver.pending_retry_after().is_none() {
+                                                if let Some(slot) =
+                                                    mc.last_sent_frames.get_mut(local_zone_idx)
+                                                {
+                                                    *slot = final_hw_frame;
+                                                }
+                                            }
+                                            if mc.last_error.take().is_some() {
+                                                status_dirty = true;
+                                            }
+                                        }
+                                        Err(err) => {
+                                            any_write_failed = true;
+                                            status_dirty = true;
+                                            mc.last_error =
+                                                Some(format!("I/O error (reconnecting): {err}"));
+                                        }
+                                    }
                                 }
-                                controller.set_zone_frame(z_idx, &padded)
-                            } else {
-                                controller.set_zone_frame(z_idx, &hw_pixels)
-                            };
-
-                            if let Err(err) = res {
-                                write_failed = true;
-                                let mut status = engine.status_snapshot.lock().unwrap();
-                                status.connected = false;
-                                status.last_error = Some(format!("HID I/O error (reconnecting): {err}"));
                             }
                         }
 
                         preview_zones.push(srgb_frame);
                     }
 
-                    if !write_failed && !is_virtual && controller.is_connected() {
-                        if let Err(err) = controller.commit_frame() {
-                            write_failed = true;
-                            let mut status = engine.status_snapshot.lock().unwrap();
-                            status.connected = false;
-                            status.last_error = Some(format!("HID commit error: {err}"));
+                    // Per-controller commit with isolated error tracking
+                    for (ctrl_idx, mc) in controllers.iter_mut().enumerate() {
+                        if touched_controllers[ctrl_idx]
+                            && !mc.driver.topology().is_virtual
+                            && mc.driver.is_connected()
+                        {
+                            if let Err(err) = mc.driver.commit_frame() {
+                                any_write_failed = true;
+                                status_dirty = true;
+                                mc.last_error = Some(format!("Commit error: {err}"));
+                            }
                         }
                     }
 
-                    if write_failed {
+                    if status_dirty {
+                        let next_status = build_status_snapshot(
+                            &controllers,
+                            cfg.demo_mode,
+                            &discovery_notices,
+                        );
+                        let mut status = engine.status_snapshot.lock().unwrap();
+                        *status = next_status;
+                    }
+
+                    if any_write_failed {
                         last_reconnect_try = Instant::now() - Duration::from_secs(1);
                     }
 
@@ -603,5 +932,147 @@ impl AuraEngine {
                 }
             })
             .expect("spawn aura-hid-engine thread");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::config::EffectConfig;
+    use crate::hal::{VirtualDemoController, VirtualDemoGpuController, ZoneKind};
+
+    #[test]
+    fn zone_routes_and_status_snapshot_support_multiple_controllers() {
+        let controllers = vec![
+            ManagedController::new(Box::new(VirtualDemoController::new())),
+            ManagedController::new(Box::new(VirtualDemoGpuController::new())),
+        ];
+        let topo_refs: Vec<&DeviceTopology> = controllers
+            .iter()
+            .map(|mc| mc.driver.topology())
+            .collect();
+
+        let mut cfg = AppConfig::default();
+        cfg.reconcile_with_topologies(&topo_refs);
+        let routes = build_zone_routes(&cfg.zones, &controllers);
+
+        assert_eq!(
+            routes,
+            vec![Some((0, 0)), Some((0, 1)), Some((0, 2)), Some((1, 0))]
+        );
+
+        let snap = build_status_snapshot(&controllers, true, &[]);
+        assert!(snap.connected);
+        assert!(snap.is_virtual);
+        assert_eq!(snap.zones_count, 4);
+        assert_eq!(snap.controllers.len(), 2);
+        assert_eq!(snap.controllers[0].controller_id, "virtual-demo-studio");
+        assert_eq!(snap.controllers[0].zones_count, 3);
+        assert_eq!(snap.controllers[1].controller_id, "virtual-demo-gpu");
+        assert_eq!(snap.controllers[1].zones_count, 1);
+    }
+
+    #[test]
+    fn physical_hw_frame_pads_addressable_zones_but_never_pads_fixed_gpu_zones() {
+        let fan_zone = ZoneConfig {
+            id: "argb-0".to_string(),
+            controller_id: "asus-aura".to_string(),
+            hw_channel: 0,
+            name: "Case Fans".to_string(),
+            kind: ZoneKind::CaseFan,
+            enabled: true,
+            device_count: 3,
+            led_count: 20,
+            max_leds: 120,
+            parallel_units: true,
+            effect: EffectConfig::default(),
+        };
+        let fan_cap = ZoneCapability::Addressable {
+            max_leds: 120,
+            default_leds: 20,
+        };
+        let srgb_fan = vec![[255, 128, 0]; 20];
+        let padded_fan =
+            build_physical_hw_frame(&fan_zone, Some(&fan_cap), &srgb_fan, false, true, true);
+        assert_eq!(padded_fan.len(), HARDWARE_PAD_MAX);
+        assert_eq!(padded_fan[0], [255, 128, 0]);
+        assert_eq!(padded_fan[20], [0, 0, 0]);
+
+        let gpu_zone = ZoneConfig {
+            id: "gpu-0-rgb".to_string(),
+            controller_id: "nvapi-gpu-0".to_string(),
+            hw_channel: 0,
+            name: "RTX 5070 Ti".to_string(),
+            kind: ZoneKind::Gpu,
+            enabled: true,
+            device_count: 1,
+            led_count: 1,
+            max_leds: 1,
+            parallel_units: false,
+            effect: EffectConfig::default(),
+        };
+        let gpu_cap = ZoneCapability::FixedMultiLed {
+            led_count: 1,
+            rgb_12v_headers: 0,
+        };
+        let srgb_gpu = vec![[0, 245, 212]];
+        let gpu_frame_padded_flag =
+            build_physical_hw_frame(&gpu_zone, Some(&gpu_cap), &srgb_gpu, false, true, true);
+        assert_eq!(gpu_frame_padded_flag, vec![[0, 245, 212]]);
+
+        let gpu_frame_off =
+            build_physical_hw_frame(&gpu_zone, Some(&gpu_cap), &srgb_gpu, false, false, true);
+        assert_eq!(gpu_frame_off, vec![[0, 0, 0]]);
+    }
+
+    #[test]
+    fn apply_recipe_syncs_all_zones_and_accepts_option_or_str() {
+        let demo_mb = VirtualDemoController::new();
+        let demo_gpu = VirtualDemoGpuController::new();
+        let mut cfg = AppConfig::default();
+        cfg.reconcile_with_topologies(&[demo_mb.topology(), demo_gpu.topology()]);
+        cfg.sync_all = false;
+        cfg.gamma_correction = false;
+
+        let engine = AuraEngine {
+            state: Mutex::new(EngineState {
+                config: cfg,
+                ui_visible: true,
+                dirty: false,
+                reconnect_requested: false,
+                shutdown: false,
+                pad_next_frame: false,
+                save_dirty_since: None,
+            }),
+            wake_cv: Condvar::new(),
+            status_snapshot: Mutex::new(DeviceStatusSnapshot::default()),
+            frame_snapshot: Mutex::new(LiveFrameSnapshot::default()),
+        };
+
+        let recipe = presets_catalog::find_setup_recipe("night-eye-care").unwrap();
+        let eff = recipe.effect_config();
+        let updated = engine.apply_recipe(eff.clone(), Some(recipe.preset_id), Some(true));
+        assert!(updated.master_power);
+        assert!(updated.sync_all);
+        assert!(updated.gamma_correction);
+        assert_eq!(updated.global_effect, eff);
+        assert_eq!(updated.active_preset_id.as_deref(), Some(recipe.preset_id));
+        assert!(updated.zones.iter().all(|z| z.effect == eff));
+
+        // Also accepts bare `&str` (used by `store::apply_recipe`)
+        let updated_str = engine.apply_recipe(eff.clone(), "aurora-borealis", None);
+        assert_eq!(
+            updated_str.active_preset_id.as_deref(),
+            Some("aurora-borealis")
+        );
+        assert!(updated_str.gamma_correction);
+
+        // And `None` with Off mode powers off cleanly
+        let mut off_eff = eff;
+        off_eff.mode = EffectMode::Off;
+        let updated_off = engine.apply_recipe(off_eff, None, Some(false));
+        assert!(!updated_off.master_power);
+        assert!(!updated_off.gamma_correction);
+        assert_eq!(updated_off.active_preset_id, None);
     }
 }

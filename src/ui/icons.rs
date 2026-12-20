@@ -66,6 +66,11 @@ pub fn icon_for_zone_kind(kind_id: &str) -> &'static str {
         ICON_MOTHERBOARD
     } else if kind_id.eq_ignore_ascii_case("ram") || kind_id.eq_ignore_ascii_case("memory") {
         ICON_RAM
+    } else if kind_id.eq_ignore_ascii_case("gpu")
+        || kind_id.eq_ignore_ascii_case("graphics")
+        || kind_id.eq_ignore_ascii_case("vga")
+    {
+        ICON_GPU
     } else {
         ICON_CUSTOM_ZONE
     }
@@ -167,6 +172,15 @@ pub const ICON_MOTHERBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" vi
 /// RAM DIMM module icon.
 pub const ICON_RAM: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="10" rx="2"/><path d="M6 16v3"/><path d="M10 16v3"/><path d="M14 16v3"/><path d="M18 16v3"/><path d="M7 10v2"/><path d="M12 10v2"/><path d="M17 10v2"/></svg>"#;
 
+/// Graphics card / GPU shroud icon (dual-fan silhouette + PCIe edge connector).
+pub const ICON_GPU: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5v14"/><rect x="4" y="6" width="18" height="11" rx="2"/><circle cx="9.5" cy="11.5" r="2.6"/><circle cx="16.5" cy="11.5" r="2.6"/><path d="M7 17v2.5h7V17"/></svg>"#;
+
+/// Lighting guide / recipe book icon.
+pub const ICON_BOOK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>"#;
+
+/// Subtle right arrow icon.
+pub const ICON_ARROW_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>"#;
+
 /// Custom lighting zone icon (stacked layers).
 pub const ICON_CUSTOM_ZONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7l9 5 9-5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>"#;
 
@@ -222,6 +236,9 @@ pub const ALL_ICONS: &[(&str, &str)] = &[
     ("ICON_AIO_PUMP", ICON_AIO_PUMP),
     ("ICON_MOTHERBOARD", ICON_MOTHERBOARD),
     ("ICON_RAM", ICON_RAM),
+    ("ICON_GPU", ICON_GPU),
+    ("ICON_BOOK", ICON_BOOK),
+    ("ICON_ARROW_RIGHT", ICON_ARROW_RIGHT),
     ("ICON_CUSTOM_ZONE", ICON_CUSTOM_ZONE),
     ("ICON_THERMOMETER", ICON_THERMOMETER),
     ("ICON_GAUGE", ICON_GAUGE),
@@ -270,6 +287,7 @@ mod tests {
         assert_eq!(icon_for_zone_kind("aio_pump"), ICON_AIO_PUMP);
         assert_eq!(icon_for_zone_kind("motherboard"), ICON_MOTHERBOARD);
         assert_eq!(icon_for_zone_kind("ram"), ICON_RAM);
+        assert_eq!(icon_for_zone_kind("gpu"), ICON_GPU);
         assert_eq!(icon_for_zone_kind("custom"), ICON_CUSTOM_ZONE);
     }
 }

@@ -24,6 +24,13 @@ pub enum AppPage {
     Settings,
 }
 
+/// Sub-view inside the Presets page: curated theme gallery or interactive lighting guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresetsSubView {
+    Gallery,
+    Guide,
+}
+
 /// Active lighting edit scope in Lighting Studio: either all zones synced or one specific zone ID.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EditTarget {
@@ -34,6 +41,7 @@ pub enum EditTarget {
 #[derive(Clone, PartialEq)]
 pub struct AppStore {
     pub page: Signal<AppPage>,
+    pub presets_tab: Signal<PresetsSubView>,
     pub config: Signal<AppConfig>,
     pub status: Signal<DeviceStatusSnapshot>,
     pub frame: Signal<LiveFrameSnapshot>,
@@ -102,6 +110,7 @@ impl Default for AppStore {
 
         Self {
             page: signal(AppPage::Studio),
+            presets_tab: signal(PresetsSubView::Gallery),
             config: signal(cfg),
             status: signal(status),
             frame: signal(frame),
@@ -255,9 +264,27 @@ pub fn toggle_power() {
     force_refresh_frame();
 }
 
+/// Transition `AppConfig` from global sync (`sync_all == true`) to independent per-zone
+/// control (`sync_all == false`), snapshotting `global_effect` into every zone first so
+/// unmodified zones continue displaying the exact current synced lighting instead of
+/// jumping back to stale per-zone values.
+fn enter_per_zone_mode(c: &mut AppConfig) {
+    if c.sync_all {
+        let snapshot = c.global_effect.clone();
+        for z in &mut c.zones {
+            z.effect = snapshot.clone();
+        }
+        c.sync_all = false;
+    }
+}
+
 pub fn toggle_sync() {
     let cfg = AuraEngine::global().update_config(|c| {
-        c.sync_all = !c.sync_all;
+        if c.sync_all {
+            enter_per_zone_mode(c);
+        } else {
+            c.sync_all = true;
+        }
         c.active_preset_id = None;
     });
     state().with(|s| {
@@ -274,7 +301,11 @@ pub fn toggle_sync() {
 pub fn set_target(target: EditTarget) {
     let is_global = matches!(target, EditTarget::Global);
     let cfg = AuraEngine::global().update_config(|c| {
-        c.sync_all = is_global;
+        if is_global {
+            c.sync_all = true;
+        } else {
+            enter_per_zone_mode(c);
+        }
     });
     state().with(|s| {
         s.target.set(target);
@@ -311,7 +342,7 @@ pub fn mutate_active_effect<F: FnOnce(&mut EffectConfig)>(f: F) {
                 }
             }
             EditTarget::Zone(zone_id) => {
-                c.sync_all = false;
+                enter_per_zone_mode(c);
                 if let Some(zone) = c.zones.iter_mut().find(|z| &z.id == zone_id) {
                     f(&mut zone.effect);
                     if zone.effect.mode != EffectMode::Off {
@@ -359,6 +390,43 @@ pub fn apply_preset(id: &str) {
     state().with(|s| {
         s.target.set(default_target_for_config(&cfg));
         s.config.set(cfg);
+    });
+    force_refresh_frame();
+}
+
+/// Apply one of the Interactive Lighting Guide's curated one-click recipes by ID.
+pub fn apply_recipe(recipe_id: &str) {
+    let Some(recipe) = crate::engine::presets_catalog::find_setup_recipe(recipe_id) else {
+        return;
+    };
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().apply_recipe(
+        recipe.effect_config(),
+        recipe.preset_id,
+        if recipe.recommend_gamma {
+            Some(true)
+        } else {
+            None
+        },
+    );
+    let toast = match cur_lang {
+        ResolvedLang::EnUs => format!(
+            "{}: {}",
+            tr(cur_lang, TextKey::ToastRecipeApplied),
+            recipe.title(cur_lang)
+        ),
+        ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => format!(
+            "{}：{}",
+            tr(cur_lang, TextKey::ToastRecipeApplied),
+            recipe.title(cur_lang)
+        ),
+    };
+    state().with(|s| {
+        s.target.set(EditTarget::Global);
+        s.config.set(cfg);
+        s.toast_msg.set(Some(toast));
     });
     force_refresh_frame();
 }
@@ -553,4 +621,68 @@ pub fn vibe_filter() -> String {
 
 pub fn set_vibe_filter(vibe: impl Into<String>) {
     state().with(|s| s.vibe_filter.set(vibe.into()));
+}
+
+pub fn presets_tab() -> PresetsSubView {
+    state().with(|s| s.presets_tab.get())
+}
+
+pub fn set_presets_tab(tab: PresetsSubView) {
+    state().with(|s| s.presets_tab.set(tab));
+}
+
+pub fn open_presets_guide() {
+    set_presets_tab(PresetsSubView::Guide);
+    set_page(AppPage::Presets);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::config::Rgb;
+    use crate::hal::{RgbController, VirtualDemoController};
+
+    #[test]
+    fn enter_per_zone_mode_snapshots_global_effect_before_zone_override() {
+        let demo = VirtualDemoController::new();
+        let mut cfg = AppConfig::default();
+        cfg.reconcile_with_topology(demo.topology());
+        assert!(cfg.zones.len() >= 2);
+
+        // Give zones stale effects distinct from the current synced global_effect
+        let stale = EffectConfig {
+            mode: EffectMode::Static,
+            primary: Rgb::new(0x11, 0x22, 0x33),
+            brightness: 15,
+            ..EffectConfig::default()
+        };
+        for z in &mut cfg.zones {
+            z.effect = stale.clone();
+        }
+
+        let synced = EffectConfig {
+            mode: EffectMode::NeonPulse,
+            primary: Rgb::new(0x00, 0xF0, 0xFF),
+            secondary: Rgb::new(0xFF, 0x2A, 0x85),
+            brightness: 88,
+            ..EffectConfig::default()
+        };
+        cfg.sync_all = true;
+        cfg.global_effect = synced.clone();
+
+        // Transition sync_all: true -> false snapshots global_effect into every zone
+        enter_per_zone_mode(&mut cfg);
+        assert!(!cfg.sync_all);
+        for z in &cfg.zones {
+            assert_eq!(z.effect, synced);
+        }
+
+        // Independently modify only the last zone (e.g. GPU), then call enter_per_zone_mode again:
+        // existing per-zone overrides must be preserved when sync_all is already false.
+        let gpu_idx = cfg.zones.len() - 1;
+        cfg.zones[gpu_idx].effect.brightness = 30;
+        enter_per_zone_mode(&mut cfg);
+        assert_eq!(cfg.zones[gpu_idx].effect.brightness, 30);
+        assert_eq!(cfg.zones[0].effect, synced);
+    }
 }

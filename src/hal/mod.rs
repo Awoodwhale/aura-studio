@@ -1,10 +1,11 @@
 //! Universal Hardware Abstraction Layer (HAL) for Aura Studio v2.
 //!
 //! Abstracts physical RGB lighting controllers (ASUS Aura USB `0xEC` Gen1–Gen5 & Legacy
-//! Addressable controllers) and the built-in `VirtualDemoController` behind a unified
-//! multi-zone `RgbController` trait.
+//! Addressable controllers, native NVIDIA NVAPI I2C GPUs) and the built-in virtual demo
+//! controllers behind a unified multi-zone `RgbController` trait.
 
 pub mod aura_usb;
+pub mod nvapi_gpu;
 pub mod virtual_demo;
 
 use std::ffi::{OsStr, OsString};
@@ -18,7 +19,8 @@ use windows::Win32::System::Registry::{
 use windows::core::PCWSTR;
 
 pub use aura_usb::AuraUsbController;
-pub use virtual_demo::VirtualDemoController;
+pub use nvapi_gpu::NvApiGpuController;
+pub use virtual_demo::{VirtualDemoController, VirtualDemoGpuController};
 
 /// Semantic lighting zone type rendered in the UI and live case visualizer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -29,6 +31,7 @@ pub enum ZoneKind {
     AioPump,
     Motherboard,
     Ram,
+    Gpu,
     Custom,
 }
 
@@ -39,6 +42,7 @@ impl ZoneKind {
         ZoneKind::AioPump,
         ZoneKind::Motherboard,
         ZoneKind::Ram,
+        ZoneKind::Gpu,
         ZoneKind::Custom,
     ];
 }
@@ -105,32 +109,82 @@ pub trait RgbController: Send {
     fn commit_frame(&mut self) -> Result<(), String> {
         Ok(())
     }
+    /// Returns `Some(delay)` when a rate-limited driver (such as NVAPI I2C GPU RGB) deferred
+    /// a write and asks the engine to retry flushing after `delay`.
+    fn pending_retry_after(&self) -> Option<std::time::Duration> {
+        None
+    }
     fn set_all_off(&mut self) -> Result<(), String>;
 }
 
-/// Discover the active lighting controller.
+/// Multi-controller hardware discovery result.
+pub struct DiscoveredControllers {
+    pub controllers: Vec<Box<dyn RgbController>>,
+    pub notices: Vec<String>,
+}
+
+/// Discover all active lighting controllers simultaneously (ASUS Aura USB + native NVAPI GPU RGB).
 ///
-/// - When `prefer_demo` is `true`, returns `VirtualDemoController` immediately.
-/// - Otherwise probes supported ASUS Aura USB HID controllers and gracefully falls back
-///   to `VirtualDemoController` if no physical controller is available.
+/// - When `prefer_demo` is `true`, returns `[VirtualDemoController, VirtualDemoGpuController]`.
+/// - Otherwise probes ASUS Aura USB HID controllers and NVAPI I2C GPU controllers, falling back
+///   to `[VirtualDemoController]` only when zero physical controllers are available.
+pub fn discover_all_controllers(prefer_demo: bool) -> DiscoveredControllers {
+    if prefer_demo {
+        return DiscoveredControllers {
+            controllers: vec![
+                Box::new(VirtualDemoController::new()),
+                Box::new(VirtualDemoGpuController::new()),
+            ],
+            notices: Vec::new(),
+        };
+    }
+
+    let mut controllers: Vec<Box<dyn RgbController>> = Vec::new();
+    let mut notices: Vec<String> = Vec::new();
+
+    match AuraUsbController::open_first() {
+        Ok(ctrl) => controllers.push(Box::new(ctrl)),
+        Err(err) => {
+            log::info!("Aura USB controller not available ({err})");
+            notices.push(err);
+        }
+    }
+
+    let (gpu_ctrls, gpu_notices) = nvapi_gpu::open_all();
+    controllers.extend(gpu_ctrls);
+    notices.extend(gpu_notices);
+
+    if controllers.is_empty() {
+        log::info!("No physical RGB controllers detected; falling back to Virtual Studio PC");
+        controllers.push(Box::new(VirtualDemoController::new()));
+    }
+
+    DiscoveredControllers {
+        controllers,
+        notices,
+    }
+}
+
+/// Discover the primary active lighting controller (backward-compatible wrapper).
 pub fn discover_controller(prefer_demo: bool) -> Box<dyn RgbController> {
     discover_controller_with_notice(prefer_demo).0
 }
 
-/// Discover the active lighting controller while also returning any hardware probe error
-/// message when physical detection fell back to `VirtualDemoController`.
+/// Discover the primary active lighting controller along with any fallback probe notice
+/// (backward-compatible wrapper around [`discover_all_controllers`]).
 pub fn discover_controller_with_notice(prefer_demo: bool) -> (Box<dyn RgbController>, Option<String>) {
-    if prefer_demo {
-        return (Box::new(VirtualDemoController::new()), None);
-    }
-
-    match AuraUsbController::open_first() {
-        Ok(ctrl) => (Box::new(ctrl), None),
-        Err(err) => {
-            log::info!("Aura USB controller not available ({err}); falling back to Virtual Studio PC");
-            (Box::new(VirtualDemoController::new()), Some(err))
-        }
-    }
+    let mut discovered = discover_all_controllers(prefer_demo);
+    let primary = if discovered.controllers.is_empty() {
+        Box::new(VirtualDemoController::new()) as Box<dyn RgbController>
+    } else {
+        discovered.controllers.remove(0)
+    };
+    let notice = if primary.topology().is_virtual && !prefer_demo {
+        discovered.notices.into_iter().next()
+    } else {
+        None
+    };
+    (primary, notice)
 }
 
 fn to_wide(s: &str) -> Vec<u16> {

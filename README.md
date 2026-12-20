@@ -7,16 +7,17 @@ A fast, lightweight, native Windows ARGB lighting studio written in **Rust + NSH
 ## Highlights
 
 - **Zero Motherboard Bloatware & Zero Ring-0 Drivers**: Communicates directly with onboard ASUS Aura USB HID controllers using standard Windows inbox `HidUsb.sys` — no `LightingService`, no `ArmouryCrateService`, no `AsIO3.sys`, no `WinRing0`.
-- **Universal Hardware Abstraction & Auto-Discovery**:
-  - Automatically discovers ASUS Aura USB Gen1–Gen5 motherboards (`VID 0x0B05`: `0x18F3`, `0x1939`, `0x19AF`, `0x1AA6`, `0x1BED`, `0x1B29`, legacy `0x1867`/`0x1872`/`0x18A3`/`0x18A5`/`0x1889`, plus heuristic discovery for newer chipsets) across AMD (AM4 / AM5) and Intel platforms.
-  - Dynamically reads `EC B0` / `EC 31` firmware tables and SMBIOS motherboard names (`BaseBoardProduct`).
-  - Built-in **Virtual Demo Mode** so anyone can explore and test the full studio without compatible RGB hardware attached.
-  - Per-zone universal topology editor (`Case Fan`, `LED Strip`, `AIO Pump`, `Motherboard`, `RAM`, `Custom`) with live LED count calibration and visual fan count.
-- **14 Studio Lighting Effects & 12 Designer Themes**:
+- **Universal Multi-Controller Hardware Abstraction**:
+  - **Motherboard ARGB**: Automatically discovers ASUS Aura USB Gen1–Gen5 motherboards (`VID 0x0B05`: `0x18F3`, `0x1939`, `0x19AF`, `0x1AA6`, `0x1BED`, `0x1B29`, legacy `0x1867`/`0x1872`/`0x18A3`/`0x18A5`/`0x1889`, plus heuristic discovery) across AMD (AM4 / AM5) and Intel platforms.
+  - **NVIDIA GPU RGB (Zero-Bloat `nvapi64.dll` I2C)**: Native user-mode I2C control (`100 kHz`) for Gainward / GALAX (`0x51`) and Palit / Gainward Phoenix (`0x49`) RTX GPUs (live-verified on Gainward GeForce RTX 5070 Ti `10B0:205C`) — sync seamlessly with motherboard fans or tune GPU lighting independently.
+  - Built-in **Virtual Demo Mode** (Motherboard + Virtual GPU) so anyone can explore and test the full studio without compatible RGB hardware attached.
+  - Per-zone universal topology editor (`Case Fan`, `LED Strip`, `AIO Pump`, `Motherboard`, `RAM`, `GPU`, `Custom`) with live LED count calibration and visual fan count.
+- **14 Studio Lighting Effects, 20 Designer Presets & Interactive Lighting Guide**:
   - **Essential**: Static, Breathing, Color Cycle, Off
   - **Ambient**: Aurora Silk, Gradient Flow, Plasma Flow, Starlight
   - **Dynamic**: Rainbow Wave, Neon Pulse, Comet, Cyber Fire
   - **Reactive**: Temperature Sync (GPU temp / CPU load), Audio Reactive (native WASAPI hardware peak meter)
+  - **20 Curated Scenario Presets** across Gaming, Work & Focus, Cinema, Ambient, Minimal, and Reactive — plus **6 One-Click Setup Recipes** and a **5-Parameter Sweet-Spot Guide** teaching users how to dial in zero-glare, high-harmony lighting.
   - 3-stop palette interpolation, interactive 2D HSB Color Picker + Hue bar + Hex input, Wave Density, Zone Phase stagger, Smoothness, and Perceptual **Gamma 2.2** hardware LUT correction.
 - **Native Multi-Vendor Cooling Telemetry**:
   - **NVIDIA GPUs** (via official driver `nvml.dll`): real-time temperature, **per-fan independent RPM & duty %**, GPU load, power draw, VRAM usage.

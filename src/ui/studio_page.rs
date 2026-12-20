@@ -18,7 +18,8 @@ use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, EditTarget};
 use crate::ui::controls::{card, labeled_slider, section_title, status_badge, styled_switch};
 use crate::ui::icons::{
-    self, ICON_CHECK, ICON_LINK, ICON_PALETTE, ICON_THERMOMETER, ICON_VOLUME,
+    self, ICON_ARROW_RIGHT, ICON_CHECK, ICON_INFO, ICON_LINK, ICON_PALETTE, ICON_THERMOMETER,
+    ICON_VOLUME,
 };
 use crate::ui::preview::collapsible_preview_card;
 use crate::ui::theme::{self, COLOR_SWATCHES, rgb_u8, rgba_u8};
@@ -40,6 +41,7 @@ pub fn studio_page() -> impl IntoElement {
                 .child(color_studio_card())
                 .child(motion_tuning_card()),
         )
+        .child(contextual_tip_strip())
 }
 
 // ===========================================================================
@@ -53,6 +55,7 @@ fn zone_kind_id(kind: ZoneKind) -> &'static str {
         ZoneKind::AioPump => "aio_pump",
         ZoneKind::Motherboard => "motherboard",
         ZoneKind::Ram => "ram",
+        ZoneKind::Gpu => "gpu",
         ZoneKind::Custom => "custom",
     }
 }
@@ -1232,4 +1235,101 @@ fn draw_audio_level_bar(
     }
 
     p
+}
+
+// ===========================================================================
+// 5. Slim Contextual Lighting Tip Strip (Never Reads `s.frame`!)
+// ===========================================================================
+
+fn contextual_tip_strip() -> impl IntoElement {
+    view()
+        .w_full()
+        .px_3p5()
+        .py_2p5()
+        .rounded(px(10.0))
+        .bg(rgb(theme::BG_SURFACE))
+        .border_1()
+        .border_color(rgb(theme::BORDER_SUBTLE))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_row()
+                .items_center()
+                .gap_2p5()
+                .child(
+                    view()
+                        .flex_shrink(0.0)
+                        .child(icons::svg_icon(ICON_INFO, 14.0, theme::ACCENT_CYAN)),
+                )
+                .child(
+                    text(move || {
+                        let lang = store::lang();
+                        let (cfg, tgt) =
+                            store::state().with(|s| (s.config.get(), s.target.get()));
+                        let key = match tgt {
+                            EditTarget::Zone(_) => TextKey::TipPerZoneOverride,
+                            EditTarget::Global => {
+                                let has_gpu = cfg.zones.iter().any(|z| z.kind == ZoneKind::Gpu);
+                                match cfg.global_effect.mode {
+                                    EffectMode::Static | EffectMode::Off => TextKey::TipStaticIdle,
+                                    EffectMode::TemperatureSync => TextKey::TipReactiveTemp,
+                                    EffectMode::AudioReactive => TextKey::TipReactiveAudio,
+                                    EffectMode::AuroraSilk
+                                    | EffectMode::GradientFlow
+                                    | EffectMode::PlasmaFlow
+                                    | EffectMode::RainbowWave
+                                    | EffectMode::Breathing
+                                    | EffectMode::ColorCycle => {
+                                        if has_gpu {
+                                            TextKey::TipGpuSync
+                                        } else {
+                                            TextKey::TipFlowPhase
+                                        }
+                                    }
+                                    EffectMode::Starlight
+                                    | EffectMode::NeonPulse
+                                    | EffectMode::Comet
+                                    | EffectMode::CyberFire => TextKey::TipFlowPhase,
+                                }
+                            }
+                        };
+                        tr(lang, key)
+                    })
+                    .truncate()
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_SECONDARY)),
+                ),
+        )
+        .child(
+            button()
+                .on_press(|| store::open_presets_guide())
+                .cursor_pointer()
+                .flex_shrink(0.0)
+                .h(px(26.0))
+                .px_2p5()
+                .rounded(px(7.0))
+                .bg(rgba(0x00000000))
+                .border_1()
+                .border_color(rgb(theme::BORDER_DEFAULT))
+                .hover(|s| {
+                    s.bg(rgb(theme::ACCENT_CYAN_DIM))
+                        .border_color(rgb(theme::ACCENT_CYAN))
+                })
+                .active(|s| s.opacity(0.8))
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .child(
+                    text(move || tr(store::lang(), TextKey::StudioGuideLink))
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(theme::ACCENT_CYAN)),
+                )
+                .child(icons::svg_icon(ICON_ARROW_RIGHT, 12.0, theme::ACCENT_CYAN)),
+        )
 }

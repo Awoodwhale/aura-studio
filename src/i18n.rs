@@ -348,8 +348,26 @@ pub enum TextKey {
     ScopeAllZones,
     ScopeSyncAll,
     EditingGlobal,
+    StudioGuideLink,
+    TipPerZoneOverride,
+    TipStaticIdle,
+    TipFlowPhase,
+    TipReactiveTemp,
+    TipReactiveAudio,
+    TipGpuSync,
 
-    // Presets Gallery & Vibe Tags
+    // Presets Gallery, Interactive Guide & Vibe Tags
+    PresetsTabGallery,
+    PresetsTabGuide,
+    GuideRecipesTitle,
+    GuideRecipesSubtitle,
+    GuideParamsTitle,
+    GuideParamsSubtitle,
+    BtnApplyRecipe,
+    ToastRecipeApplied,
+    LabelSweetSpot,
+    ScenarioAll,
+    ScenarioCustom,
     VibeAll,
     VibeCyberpunk,
     VibeNordic,
@@ -392,6 +410,7 @@ pub enum TextKey {
     ZoneKindAioPump,
     ZoneKindMotherboard,
     ZoneKindRam,
+    ZoneKindGpu,
     ZoneKindCustom,
     LabelZoneName,
     LabelZoneKind,
@@ -499,6 +518,24 @@ impl TextKey {
         TextKey::ScopeAllZones,
         TextKey::ScopeSyncAll,
         TextKey::EditingGlobal,
+        TextKey::StudioGuideLink,
+        TextKey::TipPerZoneOverride,
+        TextKey::TipStaticIdle,
+        TextKey::TipFlowPhase,
+        TextKey::TipReactiveTemp,
+        TextKey::TipReactiveAudio,
+        TextKey::TipGpuSync,
+        TextKey::PresetsTabGallery,
+        TextKey::PresetsTabGuide,
+        TextKey::GuideRecipesTitle,
+        TextKey::GuideRecipesSubtitle,
+        TextKey::GuideParamsTitle,
+        TextKey::GuideParamsSubtitle,
+        TextKey::BtnApplyRecipe,
+        TextKey::ToastRecipeApplied,
+        TextKey::LabelSweetSpot,
+        TextKey::ScenarioAll,
+        TextKey::ScenarioCustom,
         TextKey::VibeAll,
         TextKey::VibeCyberpunk,
         TextKey::VibeNordic,
@@ -539,6 +576,7 @@ impl TextKey {
         TextKey::ZoneKindAioPump,
         TextKey::ZoneKindMotherboard,
         TextKey::ZoneKindRam,
+        TextKey::ZoneKindGpu,
         TextKey::ZoneKindCustom,
         TextKey::LabelZoneName,
         TextKey::LabelZoneKind,
@@ -856,7 +894,153 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, EditingGlobal) => "目前作用域：全部區域同步",
         (JaJp, EditingGlobal) => "編集中：全ゾーン同期",
 
-        // Presets Gallery & Vibe Tags
+        (ZhCn, StudioGuideLink) => "调光指南",
+        (EnUs, StudioGuideLink) => "Lighting Guide",
+        (ZhTw, StudioGuideLink) => "調光指南",
+        (JaJp, StudioGuideLink) => "調光ガイド",
+
+        (ZhCn, TipPerZoneOverride) => {
+            "当前为独立区域模式：可单独为显卡或风扇设定专属灯效与亮度，点左侧「全区域同步」可一键联动。"
+        }
+        (EnUs, TipPerZoneOverride) => {
+            "Per-zone mode active: customize GPU or fan lighting independently, or click Sync All to unify everything."
+        }
+        (ZhTw, TipPerZoneOverride) => {
+            "目前為獨立區域模式：可單獨為顯示卡或風扇設定專屬燈效與亮度，點左側「全區域同步」可一鍵聯動。"
+        }
+        (JaJp, TipPerZoneOverride) => {
+            "ゾーン個別モード中：GPU やファンごとに独立設定でき、「全ゾーン同期」で一括連動に戻せます。"
+        }
+
+        (ZhCn, TipStaticIdle) => {
+            "小贴士：静态常亮在 40%–60% 亮度下色彩最饱和不发白；开启「设置 → Gamma 2.2」可让灯珠色彩更贴近屏幕预览。"
+        }
+        (EnUs, TipStaticIdle) => {
+            "Tip: Static colors look richest at 40%–60% brightness without glare; keep Gamma 2.2 on in Settings for true-to-screen LED tones."
+        }
+        (ZhTw, TipStaticIdle) => {
+            "小提示：靜態常亮在 40%–60% 亮度下色彩最飽和不發白；開啟「設定 → Gamma 2.2」可讓燈珠色彩更貼近螢幕預覽。"
+        }
+        (JaJp, TipStaticIdle) => {
+            "ヒント：単色点灯は輝度 40%–60% が最も発色が良く、Gamma 2.2 オンで実機とプレビューが近づきます。"
+        }
+
+        (ZhCn, TipFlowPhase) => {
+            "小贴士：将「区域相位差」调至 18%–30%、「过渡柔和度」调至 75%+，多组风扇与显卡会产生丝滑的机箱流动波浪感。"
+        }
+        (EnUs, TipFlowPhase) => {
+            "Tip: Set Zone Phase to 18%–30% and Smoothness to 75%+ to create a silky cascading wave across fans and GPU."
+        }
+        (ZhTw, TipFlowPhase) => {
+            "小提示：將「區域相位差」調至 18%–30%、「過渡柔和度」調至 75%+，多組風扇與顯示卡會產生絲滑的機殼流動波浪感。"
+        }
+        (JaJp, TipFlowPhase) => {
+            "ヒント：ゾーン位相差 18%–30%、滑らかさ 75%+ にするとファンと GPU 間で流れるような波状演出になります。"
+        }
+
+        (ZhCn, TipReactiveTemp) => {
+            "小贴士：温控光谱推荐 38°C（冷静蓝）→ 82°C（高温红），无需切出游戏即可通过机箱颜色一眼感知显卡温度。"
+        }
+        (EnUs, TipReactiveTemp) => {
+            "Tip: Temperature Sync works best from 38°C (cool) to 82°C (hot) so you can read GPU thermals at a glance."
+        }
+        (ZhTw, TipReactiveTemp) => {
+            "小提示：溫控光譜推薦 38°C（冷靜藍）→ 82°C（高溫紅），無需切出遊戲即可透過機殼顏色一眼感知顯示卡溫度。"
+        }
+        (JaJp, TipReactiveTemp) => {
+            "ヒント：温度連動は 38°C〜82°C 設定がおすすめ。ゲーム中でも筐体の色で GPU 温度を直感的に把握できます。"
+        }
+
+        (ZhCn, TipReactiveAudio) => {
+            "小贴士：声波律动建议将灵敏度调至 100%–130%，在低音量音乐下也能保持自然灵动的节奏感。"
+        }
+        (EnUs, TipReactiveAudio) => {
+            "Tip: Set Audio Sensitivity to 100%–130% for lively rhythm response even at comfortable listening volumes."
+        }
+        (ZhTw, TipReactiveAudio) => {
+            "小提示：聲波律動建議將靈敏度調至 100%–130%，在低音量音樂下也能保持自然靈動的節奏感。"
+        }
+        (JaJp, TipReactiveAudio) => {
+            "ヒント：オーディオ感度を 100%–130% にすると、控えめな音量でも心地よいリズム反応が得られます。"
+        }
+
+        (ZhCn, TipGpuSync) => {
+            "已连接独立显卡灯光：支持与机箱风扇一键同步流光，或在上方点击显卡胶囊单独调节亮度与呼吸/常亮效果。"
+        }
+        (EnUs, TipGpuSync) => {
+            "GPU lighting connected: sync smoothly with case fans via Sync All, or select the GPU pill above for independent control."
+        }
+        (ZhTw, TipGpuSync) => {
+            "已連接獨立顯示卡燈光：支援與機殼風扇一鍵同步流光，或在上方點擊顯示卡膠囊單獨調節亮度與呼吸/常亮效果。"
+        }
+        (JaJp, TipGpuSync) => {
+            "GPU ライティング接続中：全ゾーン同期でファンと連動、または上部の GPU タグから個別に輝度やモードを調整できます。"
+        }
+
+        // Presets Gallery, Interactive Guide & Vibe Tags
+        (ZhCn, PresetsTabGallery) => "精选主题",
+        (EnUs, PresetsTabGallery) => "Curated Themes",
+        (ZhTw, PresetsTabGallery) => "精選主題",
+        (JaJp, PresetsTabGallery) => "テーマ一覧",
+
+        (ZhCn, PresetsTabGuide) => "调光指南与最佳搭配",
+        (EnUs, PresetsTabGuide) => "Lighting Guide & Recipes",
+        (ZhTw, PresetsTabGuide) => "調光指南與最佳搭配",
+        (JaJp, PresetsTabGuide) => "調光ガイド＆おすすめ配合",
+
+        (ZhCn, GuideRecipesTitle) => "场景最佳搭配方案",
+        (EnUs, GuideRecipesTitle) => "Recommended Scene Recipes",
+        (ZhTw, GuideRecipesTitle) => "場景最佳搭配方案",
+        (JaJp, GuideRecipesTitle) => "シーン別おすすめ設定",
+
+        (ZhCn, GuideRecipesSubtitle) => "点击即可一键套用经过实测的灯光参数，零门槛获得高级氛围",
+        (EnUs, GuideRecipesSubtitle) => {
+            "One-click tuned lighting setups tested for balanced brightness, color harmony, and zero glare"
+        }
+        (ZhTw, GuideRecipesSubtitle) => "點擊即可一鍵套用經過實測的燈光參數，零門檻獲得高級氛圍",
+        (JaJp, GuideRecipesSubtitle) => {
+            "ワンクリックでプロ調整済みのライティング設定を適用できます"
+        }
+
+        (ZhCn, GuideParamsTitle) => "核心调光参数甜点指南",
+        (EnUs, GuideParamsTitle) => "Parameter Sweet-Spot Guide",
+        (ZhTw, GuideParamsTitle) => "核心調光參數甜點指南",
+        (JaJp, GuideParamsTitle) => "主要パラメーター調整ガイド",
+
+        (ZhCn, GuideParamsSubtitle) => "了解每项参数的真实物理效果，轻松微调出最耐看的机箱光效",
+        (EnUs, GuideParamsSubtitle) => {
+            "Understand what each slider changes on physical LEDs to fine-tune your ideal look"
+        }
+        (ZhTw, GuideParamsSubtitle) => "了解每項參數的真實物理效果，輕鬆微調出最耐看的機殼光效",
+        (JaJp, GuideParamsSubtitle) => {
+            "各スライダーの物理的な効果を理解して理想の光表現に仕上げましょう"
+        }
+
+        (ZhCn, BtnApplyRecipe) => "一键应用推荐",
+        (EnUs, BtnApplyRecipe) => "Apply Recipe",
+        (ZhTw, BtnApplyRecipe) => "一鍵套用推薦",
+        (JaJp, BtnApplyRecipe) => "おすすめを適用",
+
+        (ZhCn, ToastRecipeApplied) => "已套用推荐调光搭配",
+        (EnUs, ToastRecipeApplied) => "Applied recommended lighting recipe",
+        (ZhTw, ToastRecipeApplied) => "已套用推薦調光搭配",
+        (JaJp, ToastRecipeApplied) => "おすすめ設定を適用しました",
+
+        (ZhCn, LabelSweetSpot) => "推荐区间",
+        (EnUs, LabelSweetSpot) => "Sweet Spot",
+        (ZhTw, LabelSweetSpot) => "推薦區間",
+        (JaJp, LabelSweetSpot) => "推奨レンジ",
+
+        (ZhCn, ScenarioAll) => "全部场景",
+        (EnUs, ScenarioAll) => "All Scenes",
+        (ZhTw, ScenarioAll) => "全部場景",
+        (JaJp, ScenarioAll) => "すべて",
+
+        (ZhCn, ScenarioCustom) => "自定义",
+        (EnUs, ScenarioCustom) => "Custom",
+        (ZhTw, ScenarioCustom) => "自訂",
+        (JaJp, ScenarioCustom) => "カスタム",
+
         (ZhCn, VibeAll) => "全部风格",
         (EnUs, VibeAll) => "All",
         (ZhTw, VibeAll) => "全部風格",
@@ -1069,6 +1253,11 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, ZoneKindRam) => "Memory / RAM",
         (ZhTw, ZoneKindRam) => "記憶體燈條",
         (JaJp, ZoneKindRam) => "メモリ / RAM",
+
+        (ZhCn, ZoneKindGpu) => "显卡灯光",
+        (EnUs, ZoneKindGpu) => "GPU Lighting",
+        (ZhTw, ZoneKindGpu) => "顯示卡燈光",
+        (JaJp, ZoneKindGpu) => "GPU ライティング",
 
         (ZhCn, ZoneKindCustom) => "自定义区域",
         (EnUs, ZoneKindCustom) => "Custom Zone",
@@ -1504,7 +1693,7 @@ pub fn effect_category_label(lang: ResolvedLang, category_id: &str) -> &'static 
 }
 
 // ---------------------------------------------------------------------------
-// Vibe Tags, Built-In Presets (All 12 Curated Presets) & Zone Kinds
+// Vibe Tags, Built-In Presets (All 20 Curated Presets) & Zone Kinds
 // ---------------------------------------------------------------------------
 
 /// Localized label for a preset gallery vibe tag (`"All"`, `"Cyberpunk"`, `"Nordic"`,
@@ -1541,7 +1730,7 @@ pub fn vibe_tag_label(lang: ResolvedLang, tag: &str) -> &'static str {
 }
 
 /// Localized label for a `ZoneKind` identifier (`"case_fan"` / `"CaseFan"`, `"led_strip"`,
-/// `"aio_pump"`, `"motherboard"`, `"ram"`, `"custom"`).
+/// `"aio_pump"`, `"motherboard"`, `"ram"`, `"gpu"`, `"custom"`).
 pub fn zone_kind_label(lang: ResolvedLang, kind_id: &str) -> &'static str {
     let trimmed = kind_id.trim();
     let key = if trimmed.eq_ignore_ascii_case("case_fan")
@@ -1569,6 +1758,11 @@ pub fn zone_kind_label(lang: ResolvedLang, kind_id: &str) -> &'static str {
         TextKey::ZoneKindMotherboard
     } else if trimmed.eq_ignore_ascii_case("ram") || trimmed.eq_ignore_ascii_case("memory") {
         TextKey::ZoneKindRam
+    } else if trimmed.eq_ignore_ascii_case("gpu")
+        || trimmed.eq_ignore_ascii_case("graphics")
+        || trimmed.eq_ignore_ascii_case("vga")
+    {
+        TextKey::ZoneKindGpu
     } else {
         TextKey::ZoneKindCustom
     };
@@ -1588,73 +1782,12 @@ pub fn temp_source_label(lang: ResolvedLang, source_id: &str) -> &'static str {
     }
 }
 
-/// Localized display name for all 12 curated v2 built-in preset IDs (plus graceful v1
+/// Localized display name for all 20 curated v2 built-in preset IDs (plus graceful v1
 /// legacy ID fallback), falling back to `fallback` for user-created custom presets.
 pub fn preset_name<'a>(lang: ResolvedLang, preset_id: &str, fallback: &'a str) -> &'a str {
     use ResolvedLang::*;
 
-    match (lang, preset_id) {
-        // 12 Curated Aura Studio v2 Presets
-        (ZhCn, "aurora-borealis") => "极地极光",
-        (EnUs, "aurora-borealis") => "Aurora Borealis",
-        (ZhTw, "aurora-borealis") => "極地極光",
-        (JaJp, "aurora-borealis") => "オーロラ・ボレアリス",
-
-        (ZhCn, "neon-tokyo") => "赛博东京",
-        (EnUs, "neon-tokyo") => "Neon Tokyo",
-        (ZhTw, "neon-tokyo") => "賽博東京",
-        (JaJp, "neon-tokyo") => "ネオン東京",
-
-        (ZhCn, "vaporwave-sunset") => "蒸汽波日落",
-        (EnUs, "vaporwave-sunset") => "Vaporwave Sunset",
-        (ZhTw, "vaporwave-sunset") => "蒸汽波日落",
-        (JaJp, "vaporwave-sunset") => "ヴェイパーサンセット",
-
-        (ZhCn, "nordic-glacier") => "北欧冰川",
-        (EnUs, "nordic-glacier") => "Nordic Glacier",
-        (ZhTw, "nordic-glacier") => "北歐冰川",
-        (JaJp, "nordic-glacier") => "ノルディック氷河",
-
-        (ZhCn, "kyoto-warm-desk") => "暖木书桌",
-        (EnUs, "kyoto-warm-desk") => "Kyoto Warm Desk",
-        (ZhTw, "kyoto-warm-desk") => "暖木書桌",
-        (JaJp, "kyoto-warm-desk") => "京都ウォームデスク",
-
-        (ZhCn, "candlelight-hearth") => "炉火微醺",
-        (EnUs, "candlelight-hearth") => "Candlelight Hearth",
-        (ZhTw, "candlelight-hearth") => "爐火微醺",
-        (JaJp, "candlelight-hearth") => "暖炉キャンドル",
-
-        (ZhCn, "obsidian-stealth") => "黑曜隐匿",
-        (EnUs, "obsidian-stealth") => "Obsidian Stealth",
-        (ZhTw, "obsidian-stealth") => "黑曜隱匿",
-        (JaJp, "obsidian-stealth") => "オブシディアン隠密",
-
-        (ZhCn, "emerald-abyss") => "翡翠深海",
-        (EnUs, "emerald-abyss") => "Emerald Abyss",
-        (ZhTw, "emerald-abyss") => "翡翠深海",
-        (JaJp, "emerald-abyss") => "エメラルド深海",
-
-        (ZhCn, "solar-flare") => "日冕耀斑",
-        (EnUs, "solar-flare") => "Solar Flare",
-        (ZhTw, "solar-flare") => "日冕耀斑",
-        (JaJp, "solar-flare") => "ソーラーフレア",
-
-        (ZhCn, "midnight-starlight") => "午夜星尘",
-        (EnUs, "midnight-starlight") => "Midnight Starlight",
-        (ZhTw, "midnight-starlight") => "午夜星塵",
-        (JaJp, "midnight-starlight") => "ミッドナイト星屑",
-
-        (ZhCn, "thermal-pulse") => "温控光谱",
-        (EnUs, "thermal-pulse") => "Thermal Pulse",
-        (ZhTw, "thermal-pulse") => "溫控光譜",
-        (JaJp, "thermal-pulse") => "サーマルパルス",
-
-        (ZhCn, "pulse-visualizer") => "声波律动",
-        (EnUs, "pulse-visualizer") => "Pulse Visualizer",
-        (ZhTw, "pulse-visualizer") => "聲波律動",
-        (JaJp, "pulse-visualizer") => "パルスビジュアライザ",
-
+    let legacy_or_fallback = match (lang, preset_id) {
         // Legacy v1 preset IDs (graceful compatibility for migrated config.json)
         (ZhCn, "aurora") => "极光流光",
         (EnUs, "aurora") => "Aurora Flow",
@@ -1692,7 +1825,9 @@ pub fn preset_name<'a>(lang: ResolvedLang, preset_id: &str, fallback: &'a str) -
         (JaJp, "night-off") => "夜間消灯",
 
         _ => fallback,
-    }
+    };
+
+    crate::engine::presets_catalog::localized_preset_name(lang, preset_id, legacy_or_fallback)
 }
 
 /// Localized name for the 12 curated designer color swatches in `ui::theme::COLOR_SWATCHES`.
@@ -1856,6 +1991,19 @@ pub fn gpu_fan_fmt(
     }
 }
 
+/// Format multi-controller readiness badge: e.g. `"2/2 台设备已就绪"` / `"2/2 Devices Ready"`.
+pub fn multi_device_ready_fmt(lang: ResolvedLang, connected: usize, total: usize) -> String {
+    match lang {
+        ResolvedLang::ZhCn => format!("{connected}/{total} 台设备已就绪"),
+        ResolvedLang::EnUs => {
+            let unit = if total == 1 { "Device" } else { "Devices" };
+            format!("{connected}/{total} {unit} Ready")
+        }
+        ResolvedLang::ZhTw => format!("{connected}/{total} 台裝置已就緒"),
+        ResolvedLang::JaJp => format!("{connected}/{total} デバイス準備完了"),
+    }
+}
+
 /// Format toast notification after changing interface language.
 pub fn language_switched_fmt(lang: ResolvedLang, selected: Language) -> String {
     match selected {
@@ -1878,23 +2026,22 @@ pub fn language_switched_fmt(lang: ResolvedLang, selected: Language) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::engine::config::builtin_presets;
+    use crate::engine::presets_catalog::BUILTIN_PRESET_IDS;
+    use crate::hal::ZoneKind;
     use crate::ui::theme::COLOR_SWATCHES;
 
-    const V2_PRESET_IDS: &[&str] = &[
-        "aurora-borealis",
-        "neon-tokyo",
-        "vaporwave-sunset",
-        "nordic-glacier",
-        "kyoto-warm-desk",
-        "candlelight-hearth",
-        "obsidian-stealth",
-        "emerald-abyss",
-        "solar-flare",
-        "midnight-starlight",
-        "thermal-pulse",
-        "pulse-visualizer",
+    const LEGACY_V1_PRESET_IDS: &[&str] = &[
+        "aurora",
+        "rainbow",
+        "cyber-cyan",
+        "crimson-comet",
+        "warm-desk",
+        "starlight",
+        "night-off",
     ];
 
     const VIBE_TAGS: &[&str] = &[
@@ -1916,11 +2063,48 @@ mod tests {
         "AioPump",
         "Motherboard",
         "Ram",
+        "Gpu",
         "Custom",
+    ];
+
+    const NEW_GUIDE_AND_GPU_KEYS: &[TextKey] = &[
+        TextKey::ZoneKindGpu,
+        TextKey::PresetsTabGallery,
+        TextKey::PresetsTabGuide,
+        TextKey::GuideRecipesTitle,
+        TextKey::GuideRecipesSubtitle,
+        TextKey::GuideParamsTitle,
+        TextKey::GuideParamsSubtitle,
+        TextKey::BtnApplyRecipe,
+        TextKey::ToastRecipeApplied,
+        TextKey::LabelSweetSpot,
+        TextKey::StudioGuideLink,
+        TextKey::ScenarioAll,
+        TextKey::ScenarioCustom,
+        TextKey::TipPerZoneOverride,
+        TextKey::TipStaticIdle,
+        TextKey::TipFlowPhase,
+        TextKey::TipReactiveTemp,
+        TextKey::TipReactiveAudio,
+        TextKey::TipGpuSync,
     ];
 
     #[test]
     fn brand_name_is_proper_title_case_and_no_zero_bloat_tagline() {
+        let mut unique_keys = HashSet::new();
+        for &key in TextKey::ALL {
+            assert!(
+                unique_keys.insert(key),
+                "Duplicate TextKey in TextKey::ALL: {key:?}"
+            );
+        }
+        for &key in NEW_GUIDE_AND_GPU_KEYS {
+            assert!(
+                unique_keys.contains(&key),
+                "New TextKey missing from TextKey::ALL: {key:?}"
+            );
+        }
+
         for &lang in ResolvedLang::ALL {
             assert_eq!(tr(lang, TextKey::BrandName), "Aura Studio");
             for &key in TextKey::ALL {
@@ -1983,14 +2167,26 @@ mod tests {
     }
 
     #[test]
-    fn all_12_presets_vibe_tags_zone_kinds_and_swatches_localized() {
+    fn all_20_presets_vibe_tags_zone_kinds_and_swatches_localized() {
+        assert_eq!(BUILTIN_PRESET_IDS.len(), 20);
         let presets = builtin_presets();
+        assert_eq!(presets.len(), 20);
+        let gpu_kind_name = format!("{:?}", ZoneKind::Gpu);
+
         for &lang in ResolvedLang::ALL {
-            for &id in V2_PRESET_IDS {
+            for &id in BUILTIN_PRESET_IDS {
                 let name = preset_name(lang, id, "__FALLBACK__");
                 assert_ne!(
                     name, "__FALLBACK__",
-                    "Missing localized v2 preset name for ({lang:?}, {id})"
+                    "Missing localized 20-catalog preset name for ({lang:?}, {id})"
+                );
+                assert!(!name.trim().is_empty());
+            }
+            for &id in LEGACY_V1_PRESET_IDS {
+                let name = preset_name(lang, id, "__FALLBACK__");
+                assert_ne!(
+                    name, "__FALLBACK__",
+                    "Missing localized legacy v1 preset name for ({lang:?}, {id})"
                 );
                 assert!(!name.trim().is_empty());
             }
@@ -2010,6 +2206,12 @@ mod tests {
             for &kind in ZONE_KINDS {
                 assert!(!zone_kind_label(lang, kind).trim().is_empty());
             }
+            let expected_gpu = tr(lang, TextKey::ZoneKindGpu);
+            assert_eq!(zone_kind_label(lang, &gpu_kind_name), expected_gpu);
+            assert_eq!(zone_kind_label(lang, "gpu"), expected_gpu);
+            assert_eq!(zone_kind_label(lang, "graphics"), expected_gpu);
+            assert_eq!(zone_kind_label(lang, "vga"), expected_gpu);
+
             for idx in 0..COLOR_SWATCHES.len() {
                 assert!(
                     !swatch_name(lang, idx).trim().is_empty(),
@@ -2072,6 +2274,8 @@ mod tests {
             assert!(!effect_category_label(lang, "ambient").is_empty());
             assert!(!temp_source_label(lang, "gpu").is_empty());
             assert!(!temp_source_label(lang, "cpu_load").is_empty());
+            assert!(multi_device_ready_fmt(lang, 2, 2).contains("2/2"));
+            assert!(multi_device_ready_fmt(lang, 1, 1).contains("1/1"));
         }
     }
 }

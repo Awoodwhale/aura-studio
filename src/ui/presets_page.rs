@@ -1,50 +1,54 @@
-//! Curated Presets Gallery page: Save Current bar, Vibe Tag filter pills, and a 3-column
-//! aesthetic card grid with rich 3-stop smooth Direct2D gradient banners.
+//! Curated 20-Preset Gallery & Interactive Lighting Configuration Guide page for Aura Studio v2.
+//!
+//! Performance architecture:
+//! - Strictly `SourceOver` fast path in Direct2D banners (zero additive blending, zero drop shadows).
+//! - Single shared `grid_w: Signal<f32>` on the gallery container instead of 20 per-card layout
+//!   signals.
+//! - Guide & Recipes sub-view uses 100% pure native NSH `view()` layout with zero extra canvases.
+//! - Never reads `s.frame` — zero 30 FPS redraw wakeups on this page.
 
 use std::f32::consts::TAU;
 
 use nsh_base::{button, input};
-use nsh_core::canvas::{CanvasGradient, Composite};
+use nsh_core::canvas::CanvasGradient;
 use nsh_core::prelude::*;
 
 use crate::engine::config::{EffectMode, Preset};
 use crate::engine::effects::sample_palette3;
+use crate::engine::presets_catalog::{
+    PARAMETER_TIPS, ParameterTip, PresetScenario, SETUP_RECIPES, SetupRecipe, find_preset_meta,
+};
 use crate::i18n::{self, TextKey, tr};
-use crate::store;
-use crate::ui::icons::{self, ICON_CHECK, ICON_PLUS, ICON_TRASH};
+use crate::store::{self, PresetsSubView};
+use crate::ui::controls::{card, status_badge};
+use crate::ui::icons::{
+    self, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_PLUS, ICON_PRESETS, ICON_SUN, ICON_TRASH,
+};
 use crate::ui::theme::{self, rgb_u8, rgba_u8};
 
-/// Canonical vibe filter list `(filter_id, i18n_tag_label_key)`.
-const VIBE_FILTERS: &[(&str, &str)] = &[
-    ("all", "All"),
-    ("cyberpunk", "Cyberpunk"),
-    ("nordic", "Nordic"),
-    ("cozy", "Cozy Desk"),
-    ("vaporwave", "Vaporwave"),
-    ("stealth", "Stealth"),
-    ("nature", "Nature"),
-    ("reactive", "Reactive"),
-    ("minimal", "Minimal"),
-    ("custom", "Custom"),
-];
+const BANNER_H: f32 = 76.0;
 
-/// Main Presets Gallery page.
+/// Main Presets Gallery + Interactive Lighting Configuration Guide page.
 pub fn presets_page() -> impl IntoElement {
     let draft_name = signal(String::new());
+    let is_gallery = move || store::presets_tab() == PresetsSubView::Gallery;
 
     view()
         .w_full()
         .gap_4()
-        .child(header_and_save_bar(draft_name))
-        .child(vibe_filter_bar())
-        .child(preset_cards_grid())
+        .child(header_and_save_bar(draft_name, is_gallery))
+        .child(subview_switcher_bar())
+        .child(when(is_gallery, gallery_section).otherwise(guide_section))
 }
 
 // ===========================================================================
-// 1. Page Header + Inline `+ Save Current` Bar
+// 1. Page Header + Inline `+ Save Current` Bar (hidden on Guide tab)
 // ===========================================================================
 
-fn header_and_save_bar(draft_name: Signal<String>) -> impl IntoElement {
+fn header_and_save_bar(
+    draft_name: Signal<String>,
+    is_gallery: impl Fn() -> bool + Copy + 'static,
+) -> impl IntoElement {
     let save_action = move || {
         let name = draft_name.get_untracked();
         store::save_custom_preset(name, vec!["Custom".to_string()]);
@@ -74,7 +78,7 @@ fn header_and_save_bar(draft_name: Signal<String>) -> impl IntoElement {
                         .text_color(rgb(theme::TEXT_SECONDARY)),
                 ),
         )
-        .child(
+        .child(when(is_gallery, move || {
             view()
                 .flex_row()
                 .items_center()
@@ -129,73 +133,249 @@ fn header_and_save_bar(draft_name: Signal<String>) -> impl IntoElement {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme::ACCENT_CYAN)),
                         ),
-                ),
-        )
-}
-
-// ===========================================================================
-// 2. Vibe Tag Filter Pills
-// ===========================================================================
-
-fn vibe_filter_bar() -> impl IntoElement {
-    view()
-        .w_full()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap_1p5()
-        .children(VIBE_FILTERS.iter().copied().map(|(filter_id, tag_label)| {
-            let selected = move || store::vibe_filter().eq_ignore_ascii_case(filter_id);
-
-            button()
-                .on_press(move || store::set_vibe_filter(filter_id))
-                .cursor_pointer()
-                .h(px(28.0))
-                .px_3()
-                .rounded_full()
-                .border_1()
-                .border_color(move || {
-                    if selected() {
-                        rgb(theme::ACCENT_CYAN)
-                    } else {
-                        rgb(theme::BORDER_SUBTLE)
-                    }
-                })
-                .bg(move || {
-                    if selected() {
-                        rgb(theme::ACCENT_CYAN_DIM)
-                    } else {
-                        rgb(theme::BG_CARD)
-                    }
-                })
-                .hover(move |s| {
-                    if selected() {
-                        s.bg(rgb(0x14354F))
-                    } else {
-                        s.bg(rgb(theme::BG_HOVER))
-                            .border_color(rgb(theme::BORDER_DEFAULT))
-                    }
-                })
-                .items_center()
-                .justify_center()
-                .child(
-                    text(move || i18n::vibe_tag_label(store::lang(), tag_label))
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(move || {
-                            if selected() {
-                                rgb(theme::ACCENT_CYAN)
-                            } else {
-                                rgb(theme::TEXT_SECONDARY)
-                            }
-                        }),
                 )
         }))
 }
 
 // ===========================================================================
-// 3. 3-Column Aesthetic Preset Card Grid
+// 2. Segmented Top Sub-View Switcher (`Gallery (N)` | `Lighting Guide`)
 // ===========================================================================
+
+fn subview_switcher_bar() -> impl IntoElement {
+    let is_gallery = move || store::presets_tab() == PresetsSubView::Gallery;
+    let is_guide = move || store::presets_tab() == PresetsSubView::Guide;
+
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .p(px(4.0))
+                .rounded(px(10.0))
+                .bg(rgb(theme::BG_CARD))
+                .border_1()
+                .border_color(rgb(theme::BORDER_SUBTLE))
+                .child(
+                    button()
+                        .on_press(|| store::set_presets_tab(PresetsSubView::Gallery))
+                        .cursor_pointer()
+                        .h(px(30.0))
+                        .px_3p5()
+                        .rounded(px(7.0))
+                        .border_1()
+                        .border_color(move || {
+                            if is_gallery() {
+                                rgb(theme::ACCENT_CYAN)
+                            } else {
+                                rgba(0x00000000)
+                            }
+                        })
+                        .bg(move || {
+                            if is_gallery() {
+                                rgb(theme::ACCENT_CYAN_DIM)
+                            } else {
+                                rgba(0x00000000)
+                            }
+                        })
+                        .hover(move |s| {
+                            if is_gallery() {
+                                s.bg(rgb(0x14354F))
+                            } else {
+                                s.bg(rgb(theme::BG_HOVER))
+                            }
+                        })
+                        .active(|s| s.opacity(0.84))
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(icons::svg_icon_reactive(ICON_PRESETS, 13.0, move || {
+                            if is_gallery() {
+                                rgb(theme::ACCENT_CYAN)
+                            } else {
+                                rgb(theme::TEXT_SECONDARY)
+                            }
+                        }))
+                        .child(
+                            text(move || {
+                                let count = store::state().with(|s| s.config.get().presets.len());
+                                format!(
+                                    "{} ({})",
+                                    tr(store::lang(), TextKey::PresetsTabGallery),
+                                    count
+                                )
+                            })
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .tabular_nums()
+                            .text_color(move || {
+                                if is_gallery() {
+                                    rgb(theme::ACCENT_CYAN)
+                                } else {
+                                    rgb(theme::TEXT_SECONDARY)
+                                }
+                            }),
+                        ),
+                )
+                .child(
+                    button()
+                        .on_press(|| store::set_presets_tab(PresetsSubView::Guide))
+                        .cursor_pointer()
+                        .h(px(30.0))
+                        .px_3p5()
+                        .rounded(px(7.0))
+                        .border_1()
+                        .border_color(move || {
+                            if is_guide() {
+                                rgb(theme::ACCENT_CYAN)
+                            } else {
+                                rgba(0x00000000)
+                            }
+                        })
+                        .bg(move || {
+                            if is_guide() {
+                                rgb(theme::ACCENT_CYAN_DIM)
+                            } else {
+                                rgba(0x00000000)
+                            }
+                        })
+                        .hover(move |s| {
+                            if is_guide() {
+                                s.bg(rgb(0x14354F))
+                            } else {
+                                s.bg(rgb(theme::BG_HOVER))
+                            }
+                        })
+                        .active(|s| s.opacity(0.84))
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(icons::svg_icon_reactive(ICON_BOOK, 13.0, move || {
+                            if is_guide() {
+                                rgb(theme::ACCENT_CYAN)
+                            } else {
+                                rgb(theme::TEXT_SECONDARY)
+                            }
+                        }))
+                        .child(
+                            text(move || tr(store::lang(), TextKey::PresetsTabGuide))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || {
+                                    if is_guide() {
+                                        rgb(theme::ACCENT_CYAN)
+                                    } else {
+                                        rgb(theme::TEXT_SECONDARY)
+                                    }
+                                }),
+                        ),
+                ),
+        )
+}
+
+// ===========================================================================
+// 3. Gallery Sub-View: Scenario Filter Pills + 3-Column Card Grid
+// ===========================================================================
+
+fn gallery_section() -> impl IntoElement {
+    view()
+        .w_full()
+        .gap_3p5()
+        .child(scenario_filter_bar())
+        .child(preset_cards_grid())
+}
+
+fn scenario_filter_pill(
+    filter_id: &'static str,
+    label_fn: impl Fn() -> &'static str + 'static,
+) -> impl IntoElement {
+    let selected = move || store::vibe_filter().eq_ignore_ascii_case(filter_id);
+
+    button()
+        .on_press(move || store::set_vibe_filter(filter_id))
+        .cursor_pointer()
+        .h(px(28.0))
+        .px_3()
+        .rounded_full()
+        .border_1()
+        .border_color(move || {
+            if selected() {
+                rgb(theme::ACCENT_CYAN)
+            } else {
+                rgb(theme::BORDER_SUBTLE)
+            }
+        })
+        .bg(move || {
+            if selected() {
+                rgb(theme::ACCENT_CYAN_DIM)
+            } else {
+                rgb(theme::BG_CARD)
+            }
+        })
+        .hover(move |s| {
+            if selected() {
+                s.bg(rgb(0x14354F))
+            } else {
+                s.bg(rgb(theme::BG_HOVER))
+                    .border_color(rgb(theme::BORDER_DEFAULT))
+            }
+        })
+        .items_center()
+        .justify_center()
+        .child(
+            text(label_fn)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || {
+                    if selected() {
+                        rgb(theme::ACCENT_CYAN)
+                    } else {
+                        rgb(theme::TEXT_SECONDARY)
+                    }
+                }),
+        )
+}
+
+fn scenario_filter_bar() -> impl IntoElement {
+    let active_scenario = move || PresetScenario::from_id(&store::vibe_filter());
+
+    view()
+        .w_full()
+        .gap_2()
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(scenario_filter_pill("all", || {
+                    tr(store::lang(), TextKey::ScenarioAll)
+                }))
+                .children(PresetScenario::ALL.iter().copied().map(|scenario| {
+                    scenario_filter_pill(scenario.id(), move || scenario.label(store::lang()))
+                }))
+                .child(scenario_filter_pill("custom", || {
+                    tr(store::lang(), TextKey::ScenarioCustom)
+                })),
+        )
+        .child(when(
+            move || active_scenario().is_some(),
+            move || {
+                text(move || {
+                    active_scenario()
+                        .map(|sc| sc.description(store::lang()))
+                        .unwrap_or("")
+                })
+                .text_xs()
+                .text_color(rgb(theme::TEXT_MUTED))
+            },
+        ))
+}
 
 fn preset_matches_filter(preset: &Preset, filter: &str) -> bool {
     let f = filter.trim();
@@ -203,20 +383,19 @@ fn preset_matches_filter(preset: &Preset, filter: &str) -> bool {
         return true;
     }
     if f.eq_ignore_ascii_case("custom") {
-        return !preset.is_builtin()
-            || preset
-                .vibe_tags
-                .iter()
-                .any(|t| t.eq_ignore_ascii_case("custom"));
+        return !preset.is_builtin();
     }
-    preset.vibe_tags.iter().any(|tag| {
-        let t = tag.trim();
-        t.eq_ignore_ascii_case(f)
-            || (f.eq_ignore_ascii_case("cozy")
-                && (t.eq_ignore_ascii_case("cozy desk")
-                    || t.eq_ignore_ascii_case("cozy-desk")
-                    || t.eq_ignore_ascii_case("cozy_desk")))
-    })
+    if let Some(scenario) = PresetScenario::from_id(f) {
+        return find_preset_meta(&preset.id).is_some_and(|meta| meta.scenario == scenario);
+    }
+    // Graceful fallback if a legacy vibe filter ID was active
+    find_preset_meta(&preset.id)
+        .map(|meta| meta.scenario.id().eq_ignore_ascii_case(f))
+        .unwrap_or(false)
+        || preset
+            .vibe_tags
+            .iter()
+            .any(|tag| tag.trim().eq_ignore_ascii_case(f))
 }
 
 fn filtered_preset_rows() -> Vec<Vec<Preset>> {
@@ -229,45 +408,72 @@ fn filtered_preset_rows() -> Vec<Vec<Preset>> {
 }
 
 fn preset_cards_grid() -> impl IntoElement {
-    view().w_full().gap_3p5().child(each(
-        filtered_preset_rows,
-        |row| {
-            row.iter()
-                .map(|p| p.id.as_str())
-                .collect::<Vec<_>>()
-                .join("|")
-        },
-        |row_sig, _| {
-            let row = row_sig.get_untracked();
-            let pad_slots = 3usize.saturating_sub(row.len());
-            view()
-                .w_full()
-                .flex_row()
-                .items_stretch()
-                .gap_3p5()
-                .children(row.into_iter().map(preset_card))
-                .children((0..pad_slots).map(|_| view().flex_1().min_w(px(0.0))))
-        },
-    ))
+    let grid_w = signal(880.0_f32);
+
+    view()
+        .w_full()
+        .gap_3p5()
+        .on_layout(move |ev: &Bounds<Points>| {
+            let w = ev.size.width.0;
+            if w > 120.0 && (w - grid_w.get_untracked()).abs() > 1.0 {
+                grid_w.set(w);
+            }
+        })
+        .child(each(
+            filtered_preset_rows,
+            |row| {
+                row.iter()
+                    .map(|p| p.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join("|")
+            },
+            move |row_sig, _| {
+                let row = row_sig.get_untracked();
+                let pad_slots = 3usize.saturating_sub(row.len());
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_stretch()
+                    .gap_3p5()
+                    .children(row.into_iter().map(|preset| preset_card(preset, grid_w)))
+                    .children((0..pad_slots).map(|_| view().flex_1().min_w(px(0.0))))
+            },
+        ))
 }
 
-fn preset_card(preset: Preset) -> impl IntoElement {
+fn scenario_badge_colors(scenario: PresetScenario) -> (u32, u32) {
+    match scenario {
+        PresetScenario::Gaming => (theme::ACCENT_PINK, theme::ACCENT_DANGER_DIM),
+        PresetScenario::WorkFocus => (theme::ACCENT_CYAN, theme::ACCENT_CYAN_DIM),
+        PresetScenario::Cinema => (theme::ACCENT_VIOLET, theme::ACCENT_VIOLET_DIM),
+        PresetScenario::Ambient => (theme::ACCENT_EMERALD, theme::ACCENT_EMERALD_DIM),
+        PresetScenario::Minimal => (theme::TEXT_SECONDARY, theme::BG_SURFACE),
+        PresetScenario::Reactive => (theme::ACCENT_AMBER, theme::ACCENT_WARN_DIM),
+    }
+}
+
+fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
     let id_apply = preset.id.clone();
     let id_active = preset.id.clone();
     let id_title = preset.id.clone();
+    let id_desc = preset.id.clone();
+    let id_badge = preset.id.clone();
     let id_delete = preset.id.clone();
     let fallback_name = preset.name.clone();
     let is_custom = !preset.is_builtin();
     let eff = preset.global_effect.clone();
     let eff_for_canvas = eff.clone();
     let mode = eff.mode;
-    let tags = preset.vibe_tags.clone();
-    let banner_w = signal(280.0_f32);
+    let brightness = eff.brightness;
 
     let is_active = computed(move || {
         store::state()
             .with(|s| s.config.get().active_preset_id.as_deref() == Some(id_active.as_str()))
     });
+
+    let (scen_fg, scen_bg) = find_preset_meta(&preset.id)
+        .map(|m| scenario_badge_colors(m.scenario))
+        .unwrap_or((theme::TEXT_SECONDARY, theme::BG_SURFACE));
 
     view()
         .flex_1()
@@ -286,7 +492,7 @@ fn preset_card(preset: Preset) -> impl IntoElement {
         .flex_col()
         .justify_between()
         .child(
-            // Clickable Banner + Title + Swatch Info
+            // Clickable Banner + Title + Swatches + 1-Line Scenario Description
             button()
                 .on_press(move || store::apply_preset(&id_apply))
                 .w_full()
@@ -295,24 +501,18 @@ fn preset_card(preset: Preset) -> impl IntoElement {
                 .active(|s| s.opacity(0.88))
                 .flex_col()
                 .child(
-                    // Rich 3-Stop Smooth Gradient Canvas Banner with floating mode/active overlays
+                    // Rich 3-Stop Smooth SourceOver Gradient Banner (76pt)
                     view()
                         .w_full()
-                        .h(px(88.0))
+                        .h(px(BANNER_H))
                         .relative()
                         .child(
                             canvas(move || {
-                                let w = banner_w.get().max(160.0);
-                                draw_preset_banner(w, 88.0, &eff_for_canvas)
+                                let card_w = ((grid_w.get() - 28.0) / 3.0).max(160.0);
+                                draw_preset_banner(card_w, BANNER_H, &eff_for_canvas)
                             })
                             .w_full()
-                            .h(px(88.0))
-                            .on_layout(move |ev: &Bounds<Points>| {
-                                let w = ev.size.width.0;
-                                if w > 80.0 && (w - banner_w.get_untracked()).abs() > 1.0 {
-                                    banner_w.set(w);
-                                }
-                            }),
+                            .h(px(BANNER_H)),
                         )
                         .child(
                             // Floating Top Overlay Row (Mode Pill left, Active Checkmark Pill right)
@@ -321,7 +521,7 @@ fn preset_card(preset: Preset) -> impl IntoElement {
                                 .left(px(0.0))
                                 .right(px(0.0))
                                 .top(px(0.0))
-                                .p_2p5()
+                                .p_2()
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
@@ -348,7 +548,7 @@ fn preset_card(preset: Preset) -> impl IntoElement {
                                         .px_2()
                                         .py_0p5()
                                         .rounded_full()
-                                        .bg(rgba_u8(16, 40, 59, 230))
+                                        .bg(rgba_u8(16, 40, 59, 232))
                                         .border_1()
                                         .border_color(rgb(theme::ACCENT_CYAN))
                                         .flex_row()
@@ -365,13 +565,13 @@ fn preset_card(preset: Preset) -> impl IntoElement {
                         ),
                 )
                 .child(
-                    // Card Title & 3-Stop Swatch Dots
+                    // Card Title + 3-Color Swatches + 1-Line Recommended-For Description
                     view()
                         .w_full()
                         .px_3p5()
-                        .pt_3()
+                        .pt_2p5()
                         .pb_2()
-                        .gap_1p5()
+                        .gap_1()
                         .child(
                             view()
                                 .flex_row()
@@ -398,16 +598,27 @@ fn preset_card(preset: Preset) -> impl IntoElement {
                                         .child(swatch_pip(eff.secondary))
                                         .child(swatch_pip(eff.tertiary)),
                                 ),
+                        )
+                        .child(
+                            text(move || {
+                                let lang = store::lang();
+                                find_preset_meta(&id_desc)
+                                    .map(|m| m.recommended_for(lang))
+                                    .unwrap_or_else(|| tr(lang, TextKey::ScenarioCustom))
+                            })
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgb(theme::TEXT_SECONDARY)),
                         ),
                 ),
         )
         .child(
-            // Card Footer: Vibe Tag Pills + Delete Button for Custom Presets (isolated from Apply click!)
+            // Card Footer: Brightness Chip + Scenario Badge + Isolated Delete Icon (custom only)
             view()
                 .w_full()
                 .px_3p5()
-                .pb_3()
-                .pt_1()
+                .pb_2p5()
+                .pt_0p5()
                 .flex_row()
                 .items_center()
                 .justify_between()
@@ -417,10 +628,10 @@ fn preset_card(preset: Preset) -> impl IntoElement {
                         .flex_1()
                         .min_w(px(0.0))
                         .flex_row()
-                        .flex_wrap()
                         .items_center()
-                        .gap_1()
-                        .children(tags.into_iter().take(3).map(|tag| {
+                        .gap_1p5()
+                        .child(
+                            // Brightness chip (`48%`)
                             view()
                                 .px_2()
                                 .py_0p5()
@@ -428,12 +639,28 @@ fn preset_card(preset: Preset) -> impl IntoElement {
                                 .bg(rgb(theme::BG_SURFACE))
                                 .border_1()
                                 .border_color(rgb(theme::BORDER_SUBTLE))
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(icons::svg_icon(ICON_SUN, 10.5, theme::TEXT_MUTED))
                                 .child(
-                                    text(move || i18n::vibe_tag_label(store::lang(), &tag))
+                                    text(format!("{brightness}%"))
                                         .text_xs()
-                                        .text_color(rgb(theme::TEXT_MUTED)),
-                                )
-                        })),
+                                        .tabular_nums()
+                                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                                ),
+                        )
+                        .child(status_badge(
+                            move || {
+                                let lang = store::lang();
+                                find_preset_meta(&id_badge)
+                                    .map(|m| m.scenario.label(lang))
+                                    .unwrap_or_else(|| tr(lang, TextKey::ScenarioCustom))
+                                    .to_string()
+                            },
+                            scen_fg,
+                            scen_bg,
+                        )),
                 )
                 .child(when(
                     move || is_custom,
@@ -443,6 +670,7 @@ fn preset_card(preset: Preset) -> impl IntoElement {
                             .on_press(move || store::delete_preset(&del_id))
                             .cursor_pointer()
                             .size(px(26.0))
+                            .flex_shrink(0.0)
                             .rounded(px(7.0))
                             .bg(rgb(theme::BG_SURFACE))
                             .border_1()
@@ -468,8 +696,8 @@ fn swatch_pip(c: crate::engine::config::Rgb) -> impl IntoElement {
         .bg(rgb_u8(c.r, c.g, c.b))
 }
 
-/// Renders a lush 3-stop smooth gradient artwork banner reflecting the preset's exact palette
-/// and lighting character.
+/// Renders a lush 3-stop smooth gradient artwork banner strictly using the `SourceOver`
+/// Direct2D fast path (no additive blending or drop shadows).
 fn draw_preset_banner(w: f32, h: f32, eff: &crate::engine::config::EffectConfig) -> Painter {
     let mut p = Painter::new();
     let smooth = eff.smoothness as f32 / 100.0;
@@ -498,7 +726,7 @@ fn draw_preset_banner(w: f32, h: f32, eff: &crate::engine::config::EffectConfig)
     }
     p = p.fill_style(base).fill_rect(0.0, 0.0, w, h);
 
-    // 2. Soft overlapping studio light orbs (additive blend) for rich depth
+    // 2. Pure SourceOver translucent radial studio light orbs (alpha 82)
     let orb1 = CanvasGradient::radial(
         point(px(w * 0.22), px(h * 0.30)),
         px(4.0),
@@ -507,7 +735,7 @@ fn draw_preset_banner(w: f32, h: f32, eff: &crate::engine::config::EffectConfig)
     )
     .add_color_stop(
         percentage(0.0),
-        rgba_u8(eff.primary.r, eff.primary.g, eff.primary.b, 118),
+        rgba_u8(eff.primary.r, eff.primary.g, eff.primary.b, 82),
     )
     .add_color_stop(
         percentage(1.0),
@@ -522,7 +750,7 @@ fn draw_preset_banner(w: f32, h: f32, eff: &crate::engine::config::EffectConfig)
     )
     .add_color_stop(
         percentage(0.0),
-        rgba_u8(eff.secondary.r, eff.secondary.g, eff.secondary.b, 108),
+        rgba_u8(eff.secondary.r, eff.secondary.g, eff.secondary.b, 82),
     )
     .add_color_stop(
         percentage(1.0),
@@ -530,15 +758,12 @@ fn draw_preset_banner(w: f32, h: f32, eff: &crate::engine::config::EffectConfig)
     );
 
     p = p
-        .save()
-        .composite(Composite::Lighter)
         .fill_style(orb1)
         .fill_rect(0.0, 0.0, w, h)
         .fill_style(orb2)
-        .fill_rect(0.0, 0.0, w, h)
-        .restore();
+        .fill_rect(0.0, 0.0, w, h);
 
-    // 3. Subtle effect-character accent geometry (stars for Starlight, comet streak for Comet)
+    // 3. Subtle effect-character accent geometry (pure SourceOver)
     if eff.mode == EffectMode::Starlight {
         p = p.fill_color(rgba_u8(255, 255, 255, 195));
         for &(fx, fy, r) in &[
@@ -557,25 +782,338 @@ fn draw_preset_banner(w: f32, h: f32, eff: &crate::engine::config::EffectConfig)
             point(px(w * 0.85), px(h * 0.38)),
         )
         .add_color_stop(percentage(0.0), rgba_u8(255, 255, 255, 0))
-        .add_color_stop(percentage(0.72), rgba_u8(255, 255, 255, 90))
-        .add_color_stop(percentage(1.0), rgba_u8(255, 255, 255, 210));
+        .add_color_stop(percentage(0.72), rgba_u8(255, 255, 255, 78))
+        .add_color_stop(percentage(1.0), rgba_u8(255, 255, 255, 185));
         p = p
-            .save()
-            .composite(Composite::Lighter)
             .stroke_style(streak)
-            .line_width(3.0)
+            .line_width(2.8)
             .begin_path()
             .move_to(w * 0.15, h * 0.62)
             .line_to(w * 0.85, h * 0.38)
-            .stroke()
-            .restore();
+            .stroke();
     }
 
-    // 4. Soft dark bottom vignette so the banner flows cleanly into the obsidian card surface
+    // 4. Soft dark bottom vignette flowing cleanly into the obsidian card surface
     let vignette = CanvasGradient::linear(point(px(0.0), px(h * 0.45)), point(px(0.0), px(h)))
         .add_color_stop(percentage(0.0), rgba_u8(19, 24, 35, 0))
         .add_color_stop(percentage(1.0), rgba_u8(19, 24, 35, 225));
     p = p.fill_style(vignette).fill_rect(0.0, h * 0.45, w, h * 0.55);
 
     p
+}
+
+// ===========================================================================
+// 4. Interactive Lighting Guide & Best-Practice Recipes Sub-View (ZERO Canvases)
+// ===========================================================================
+
+fn guide_section() -> impl IntoElement {
+    view()
+        .w_full()
+        .gap_6()
+        .child(recipes_guide_section())
+        .child(parameter_tips_section())
+}
+
+fn recipes_guide_section() -> impl IntoElement {
+    view()
+        .w_full()
+        .gap_3p5()
+        .child(
+            view()
+                .gap_1()
+                .child(
+                    text(move || tr(store::lang(), TextKey::GuideRecipesTitle))
+                        .text_base()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                )
+                .child(
+                    text(move || tr(store::lang(), TextKey::GuideRecipesSubtitle))
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .gap_3p5()
+                .children(SETUP_RECIPES.chunks(2).map(|pair| {
+                    let pad = 2usize.saturating_sub(pair.len());
+                    view()
+                        .w_full()
+                        .flex_row()
+                        .items_stretch()
+                        .gap_3p5()
+                        .children(pair.iter().map(recipe_card))
+                        .children((0..pad).map(|_| view().flex_1().min_w(px(0.0))))
+                })),
+        )
+}
+
+fn recipe_card(recipe: &'static SetupRecipe) -> impl IntoElement {
+    let [c0, c1, c2] = recipe.preview_colors;
+    let (scen_fg, scen_bg) = scenario_badge_colors(recipe.scenario);
+
+    card()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_3()
+        .justify_between()
+        .child(
+            view()
+                .w_full()
+                .gap_2p5()
+                .child(
+                    // Pure native 6pt full-width 3-color rounded preview bar (zero canvas!)
+                    view()
+                        .w_full()
+                        .h(px(6.0))
+                        .rounded_full()
+                        .overflow_hidden()
+                        .flex_row()
+                        .child(view().flex_1().h_full().bg(rgb_u8(c0.r, c0.g, c0.b)))
+                        .child(view().flex_1().h_full().bg(rgb_u8(c1.r, c1.g, c1.b)))
+                        .child(view().flex_1().h_full().bg(rgb_u8(c2.r, c2.g, c2.b))),
+                )
+                .child(
+                    // Title + Mode badge + Scenario pill + Recipe highlight pill
+                    view()
+                        .w_full()
+                        .gap_1p5()
+                        .child(
+                            text(move || recipe.title(store::lang()))
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::TEXT_PRIMARY)),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1p5()
+                                .child(status_badge(
+                                    move || {
+                                        i18n::effect_mode_label(store::lang(), recipe.mode)
+                                            .to_string()
+                                    },
+                                    theme::ACCENT_CYAN,
+                                    theme::ACCENT_CYAN_DIM,
+                                ))
+                                .child(status_badge(
+                                    move || recipe.scenario.label(store::lang()).to_string(),
+                                    scen_fg,
+                                    scen_bg,
+                                ))
+                                .child(status_badge(
+                                    move || recipe.badge(store::lang()).to_string(),
+                                    theme::TEXT_SECONDARY,
+                                    theme::BG_SURFACE,
+                                )),
+                        ),
+                )
+                .child(
+                    text(move || recipe.why_it_works(store::lang()))
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .gap_2p5()
+                .child(
+                    // Recommended parameters summary pill strip
+                    view()
+                        .w_full()
+                        .px_3()
+                        .py_2()
+                        .rounded(px(8.0))
+                        .bg(rgb(theme::BG_SURFACE))
+                        .border_1()
+                        .border_color(rgb(theme::BORDER_SUBTLE))
+                        .child(
+                            text(move || recipe.recommended_params_summary(store::lang()))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .tabular_nums()
+                                .text_color(rgb(theme::TEXT_PRIMARY)),
+                        ),
+                )
+                .child(
+                    // Primary 1-click Apply Recommended Recipe CTA
+                    button()
+                        .on_press(move || store::apply_recipe(recipe.id))
+                        .w_full()
+                        .h(px(32.0))
+                        .px_3()
+                        .rounded(px(8.0))
+                        .cursor_pointer()
+                        .bg(rgb(theme::ACCENT_CYAN_DIM))
+                        .border_1()
+                        .border_color(rgb(theme::ACCENT_CYAN))
+                        .hover(|s| {
+                            s.bg(rgb(0x14354F))
+                                .border_color(rgb(theme::ACCENT_CYAN_BRIGHT))
+                        })
+                        .active(|s| s.opacity(0.82))
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap_1p5()
+                        .child(
+                            text(move || tr(store::lang(), TextKey::BtnApplyRecipe))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(theme::ACCENT_CYAN)),
+                        )
+                        .child(icons::svg_icon(ICON_ARROW_RIGHT, 13.0, theme::ACCENT_CYAN)),
+                ),
+        )
+}
+
+fn parameter_tips_section() -> impl IntoElement {
+    let top_row = &PARAMETER_TIPS[..PARAMETER_TIPS.len().min(3)];
+    let bottom_row = if PARAMETER_TIPS.len() > 3 {
+        &PARAMETER_TIPS[3..]
+    } else {
+        &[]
+    };
+
+    view()
+        .w_full()
+        .gap_3p5()
+        .child(
+            view()
+                .gap_1()
+                .child(
+                    text(move || tr(store::lang(), TextKey::GuideParamsTitle))
+                        .text_base()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                )
+                .child(
+                    text(move || tr(store::lang(), TextKey::GuideParamsSubtitle))
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .gap_3p5()
+                .child(
+                    view()
+                        .w_full()
+                        .flex_row()
+                        .items_stretch()
+                        .gap_3p5()
+                        .children(top_row.iter().map(param_tip_card)),
+                )
+                .child(
+                    view()
+                        .w_full()
+                        .flex_row()
+                        .items_stretch()
+                        .gap_3p5()
+                        .children(bottom_row.iter().map(param_tip_card)),
+                ),
+        )
+}
+
+fn param_tip_card(tip: &'static ParameterTip) -> impl IntoElement {
+    let is_gamma = tip.key == "gamma_correction";
+
+    card()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_2p5()
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(move || tip.name(store::lang()))
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT_PRIMARY)),
+                )
+                .child(when(
+                    move || is_gamma,
+                    || {
+                        let gamma_on =
+                            move || store::state().with(|s| s.config.get().gamma_correction);
+                        view()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(move || {
+                                if gamma_on() {
+                                    rgba_u8(16, 185, 129, 110)
+                                } else {
+                                    rgba_u8(245, 158, 11, 110)
+                                }
+                            })
+                            .bg(move || {
+                                if gamma_on() {
+                                    rgb(theme::ACCENT_EMERALD_DIM)
+                                } else {
+                                    rgb(theme::ACCENT_WARN_DIM)
+                                }
+                            })
+                            .child(
+                                text(move || if gamma_on() { "ON" } else { "OFF" })
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .tabular_nums()
+                                    .text_color(move || {
+                                        if gamma_on() {
+                                            rgb(theme::ACCENT_EMERALD)
+                                        } else {
+                                            rgb(theme::ACCENT_AMBER)
+                                        }
+                                    }),
+                            )
+                    },
+                )),
+        )
+        .child(
+            // Cyan Sweet-Spot recommended range badge
+            view()
+                .w_full()
+                .px_2p5()
+                .py_1p5()
+                .rounded(px(7.0))
+                .bg(rgb(theme::ACCENT_CYAN_DIM))
+                .border_1()
+                .border_color(rgba_u8(56, 189, 248, 72))
+                .gap_0p5()
+                .child(
+                    text(move || tr(store::lang(), TextKey::LabelSweetSpot))
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_SECONDARY)),
+                )
+                .child(
+                    text(move || tip.sweet_spot(store::lang()))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .tabular_nums()
+                        .text_color(rgb(theme::ACCENT_CYAN)),
+                ),
+        )
+        .child(
+            text(move || tip.summary(store::lang()))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::TEXT_PRIMARY)),
+        )
+        .child(
+            text(move || tip.detail(store::lang()))
+                .text_xs()
+                .text_color(rgb(theme::TEXT_SECONDARY)),
+        )
 }

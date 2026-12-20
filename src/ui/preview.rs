@@ -1,9 +1,9 @@
 //! Studio-grade collapsible Direct2D hardware lighting visualizer for Aura Studio v2.
 //!
 //! - Dynamically renders ANY discovered controller topology (`CaseFan`, `LedStrip`, `AioPump`,
-//!   `Motherboard`, `Ram`, `Custom`) with smooth optical bloom, aerodynamic 7-blade swept curved
-//!   turbines, continuous interpolated ARGB diffuser rings, infinity-mirror AIO blocks, and
-//!   frosted silicone neon tubes.
+//!   `Motherboard`, `Ram`, `Gpu`, `Custom`) with smooth optical bloom, aerodynamic 7-blade swept
+//!   curved turbines, continuous interpolated ARGB diffuser rings, infinity-mirror AIO blocks,
+//!   sculpted triple-fan GPUs, and frosted silicone neon tubes.
 //! - Collapses cleanly via `nsh_base::collapsible()` into a sleek 44pt ambient light ribbon bar,
 //!   halting continuous 30 FPS canvas redraws for 0% idle GPU overhead.
 
@@ -462,6 +462,9 @@ fn draw_studio_stage(
                 draw_motherboard_zone(p, inner_x, inner_y, inner_w, inner_h, leds, active)
             }
             ZoneKind::Ram => draw_ram_zone(p, inner_x, inner_y, inner_w, inner_h, leds, active),
+            ZoneKind::Gpu => {
+                draw_gpu_zone(p, inner_x, inner_y, inner_w, inner_h, leds, blade_angle, active)
+            }
             ZoneKind::Custom => {
                 draw_custom_zone(p, inner_x, inner_y, inner_w, inner_h, leds, active)
             }
@@ -483,6 +486,7 @@ fn zone_visual_weight(z: &ZoneConfig) -> f32 {
         ZoneKind::LedStrip => 1.65,
         ZoneKind::Motherboard => 1.55,
         ZoneKind::Ram => 1.45,
+        ZoneKind::Gpu => 1.70,
         ZoneKind::Custom => 1.4,
     }
 }
@@ -690,7 +694,7 @@ fn draw_studio_fan(
     let avg = if active { average_rgb(leds) } else { [0, 0, 0] };
     let avg_luma = (avg[0] as u16 + avg[1] as u16 + avg[2] as u16) / 3;
 
-    // 1. Multi-layered soft ambient optical halo behind the fan housing (additive Lighter blend)
+    // 1. Multi-layered soft ambient optical halo behind the fan housing (pure SourceOver)
     if active && avg_luma > 6 {
         let outer_glow_r = radius * 1.52;
         let outer_halo = CanvasGradient::radial(
@@ -1555,7 +1559,330 @@ fn draw_ram_zone(
 }
 
 // ---------------------------------------------------------------------------
-// 6. Custom Zone Frosted Capsule Diffuser Renderer
+// 6. Studio Triple-Fan GPU Shroud Renderer (Ultra-Fast SourceOver, Zero Beziers)
+// ---------------------------------------------------------------------------
+
+#[allow(clippy::too_many_arguments)]
+fn draw_gpu_zone(
+    mut p: Painter,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    leds: &[[u8; 3]],
+    blade_angle: f32,
+    active: bool,
+) -> Painter {
+    let card_w = (w * 0.90).clamp(112.0, 260.0);
+    let max_card_h = (h * 0.66).min(106.0).max(54.0);
+    let card_h = (card_w * 0.44).clamp(54.0, max_card_h);
+
+    let cx = x + w * 0.5;
+    let cy = y + h * 0.50;
+    let gx = cx - card_w * 0.5 + 2.0;
+    let gy = cy - card_h * 0.5 - 2.0;
+
+    let avg = if active { average_rgb(leds) } else { [0, 0, 0] };
+    let avg_luma = (avg[0] as u16 + avg[1] as u16 + avg[2] as u16) / 3;
+    let lit = active && avg_luma > 6;
+
+    let c_left = if lit {
+        sample_led_linear(leds, 0.12)
+    } else {
+        [0, 0, 0]
+    };
+    let c_mid = if lit {
+        sample_led_linear(leds, 0.50)
+    } else {
+        [0, 0, 0]
+    };
+    let c_right = if lit {
+        sample_led_linear(leds, 0.88)
+    } else {
+        [0, 0, 0]
+    };
+
+    // 1. Subtle radial ambient underglow (pure SourceOver, skipped when off/dark)
+    if lit {
+        let glow = CanvasGradient::radial(
+            point(px(cx), px(cy)),
+            px(10.0),
+            point(px(cx), px(cy)),
+            px(card_w * 0.62),
+        )
+        .add_color_stop(percentage(0.0), rgba_u8(avg[0], avg[1], avg[2], 62))
+        .add_color_stop(percentage(0.60), rgba_u8(avg[0], avg[1], avg[2], 18))
+        .add_color_stop(percentage(1.0), rgba_u8(avg[0], avg[1], avg[2], 0));
+        p = p.fill_style(glow).fill_rect(x, y, w, h);
+    }
+
+    // 2. Left brushed-steel I/O mounting bracket flange
+    let flange_w = 5.0;
+    p = p
+        .fill_color(rgb(0x283244))
+        .stroke_color(rgba_u8(148, 163, 184, 62))
+        .line_width(1.0)
+        .begin_path()
+        .round_rect(
+            bounds(
+                point(px(gx - flange_w + 1.0), px(gy - 4.0)),
+                size(px(flange_w), px(card_h + 12.0)),
+            ),
+            px(2.0),
+        )
+        .fill()
+        .stroke();
+
+    // 3. Bottom PCIe x16 connector tongue + gold-finger contact strip
+    let pcie_x = gx + card_w * 0.14;
+    let pcie_w = card_w * 0.44;
+    let pcie_y = gy + card_h - 1.0;
+    let pcie_h = 6.5;
+    p = p
+        .fill_color(rgb(0x161E2C))
+        .stroke_color(rgba_u8(148, 163, 184, 34))
+        .line_width(0.8)
+        .begin_path()
+        .round_rect(
+            bounds(point(px(pcie_x), px(pcie_y)), size(px(pcie_w), px(pcie_h))),
+            px(1.5),
+        )
+        .fill()
+        .stroke()
+        .fill_color(rgba_u8(217, 170, 72, 185))
+        .fill_rect(pcie_x + 3.0, pcie_y + pcie_h - 2.6, (pcie_w - 6.0).max(8.0), 1.8);
+
+    // 4. Sculpted dark anodized GPU shroud with beveled metallic gradient
+    let shroud_grad = CanvasGradient::linear(
+        point(px(gx), px(gy)),
+        point(px(gx + card_w), px(gy + card_h)),
+    )
+    .add_color_stop(percentage(0.0), rgb(0x202A3D))
+    .add_color_stop(percentage(0.45), rgb(0x121826))
+    .add_color_stop(percentage(1.0), rgb(0x0B0F18));
+
+    p = p
+        .fill_style(shroud_grad)
+        .stroke_color(rgba_u8(148, 163, 184, 58))
+        .line_width(1.1)
+        .begin_path()
+        .round_rect(
+            bounds(point(px(gx), px(gy)), size(px(card_w), px(card_h))),
+            px(7.0),
+        )
+        .fill()
+        .stroke();
+
+    // 5. Recessed dark triple-fan well cavity
+    let well_x = gx + 7.0;
+    let well_y = gy + card_h * 0.28;
+    let well_w = (card_w - 14.0).max(60.0);
+    let well_h = (card_h * 0.64).max(26.0);
+    p = p
+        .fill_color(rgb(0x090D16))
+        .stroke_color(rgba_u8(148, 163, 184, 24))
+        .line_width(0.9)
+        .begin_path()
+        .round_rect(
+            bounds(point(px(well_x), px(well_y)), size(px(well_w), px(well_h))),
+            px(5.0),
+        )
+        .fill()
+        .stroke();
+
+    // 6. Three compact axial fans (batched 5-spoke rotating impellers — zero Bezier curves!)
+    let cell_w = well_w / 3.0;
+    let fan_r = (cell_w * 0.43).min(well_h * 0.45).clamp(8.0, 26.0);
+    let fan_cy = well_y + well_h * 0.50;
+    let hub_r = (fan_r * 0.30).max(3.2);
+    let spoke_in = hub_r * 0.86;
+    let spoke_out = (fan_r - 1.8).max(spoke_in + 2.0);
+    let spoke_col = if lit {
+        rgba_u8(
+            48 + (avg[0] / 4),
+            56 + (avg[1] / 4),
+            72 + (avg[2] / 4),
+            195,
+        )
+    } else {
+        rgba_u8(51, 65, 85, 165)
+    };
+    let spoke_lw = (fan_r * 0.14).clamp(1.5, 2.8);
+
+    for i in 0..3usize {
+        let fan_cx = well_x + cell_w * (i as f32 + 0.5);
+
+        // Circular dark fan cavity
+        p = p
+            .fill_color(rgb(0x05080F))
+            .stroke_color(rgba_u8(148, 163, 184, 34))
+            .line_width(0.9)
+            .begin_path()
+            .arc(fan_cx, fan_cy, fan_r, 0.0, TAU)
+            .fill()
+            .stroke();
+
+        // Single batched 5-spoke rotating impeller stroke
+        let a0 = blade_angle * 1.15 + (i as f32) * 0.55;
+        let mut sp = p
+            .stroke_color(spoke_col)
+            .line_width(spoke_lw)
+            .line_cap(LineCap::Round)
+            .begin_path();
+        for s in 0..5usize {
+            let a = a0 + (s as f32) * (TAU / 5.0);
+            let x0 = fan_cx + spoke_in * a.cos();
+            let y0 = fan_cy + spoke_in * a.sin();
+            let a_tip = a + 0.30;
+            let x1 = fan_cx + spoke_out * a_tip.cos();
+            let y1 = fan_cy + spoke_out * a_tip.sin();
+            sp = sp.move_to(x0, y0).line_to(x1, y1);
+        }
+        p = sp.stroke();
+
+        // Center hub cap
+        p = p
+            .fill_color(rgb(0x1B2436))
+            .stroke_color(rgba_u8(148, 163, 184, 52))
+            .line_width(0.9)
+            .begin_path()
+            .arc(fan_cx, fan_cy, hub_r, 0.0, TAU)
+            .fill()
+            .stroke();
+    }
+
+    // 7. Top Edge RGB Diffuser Strip (SourceOver halo + crisp diffuser bar + hot inner core)
+    let strip_x = gx + 10.0;
+    let strip_w = (card_w - 20.0).max(24.0);
+    let strip_y = gy + 2.6;
+    let strip_h = 4.0;
+
+    if lit {
+        let halo_grad = CanvasGradient::linear(
+            point(px(strip_x), px(strip_y)),
+            point(px(strip_x + strip_w), px(strip_y)),
+        )
+        .add_color_stop(percentage(0.0), rgba_u8(c_left[0], c_left[1], c_left[2], 62))
+        .add_color_stop(percentage(0.5), rgba_u8(c_mid[0], c_mid[1], c_mid[2], 74))
+        .add_color_stop(percentage(1.0), rgba_u8(c_right[0], c_right[1], c_right[2], 62));
+
+        let bar_grad = CanvasGradient::linear(
+            point(px(strip_x), px(strip_y)),
+            point(px(strip_x + strip_w), px(strip_y)),
+        )
+        .add_color_stop(percentage(0.0), rgba_u8(c_left[0], c_left[1], c_left[2], 245))
+        .add_color_stop(percentage(0.5), rgba_u8(c_mid[0], c_mid[1], c_mid[2], 248))
+        .add_color_stop(percentage(1.0), rgba_u8(c_right[0], c_right[1], c_right[2], 245));
+
+        p = p
+            .fill_style(halo_grad)
+            .begin_path()
+            .round_rect(
+                bounds(
+                    point(px(strip_x - 3.0), px(strip_y - 2.4)),
+                    size(px(strip_w + 6.0), px(strip_h + 4.8)),
+                ),
+                px(4.5),
+            )
+            .fill()
+            .fill_style(bar_grad)
+            .begin_path()
+            .round_rect(
+                bounds(point(px(strip_x), px(strip_y)), size(px(strip_w), px(strip_h))),
+                px(strip_h * 0.5),
+            )
+            .fill()
+            .fill_color(rgba_u8(
+                c_mid[0].saturating_add(95),
+                c_mid[1].saturating_add(95),
+                c_mid[2].saturating_add(95),
+                188,
+            ))
+            .begin_path()
+            .round_rect(
+                bounds(
+                    point(px(strip_x + 4.0), px(strip_y + 1.2)),
+                    size(px((strip_w - 8.0).max(8.0)), px(1.6)),
+                ),
+                px(0.8),
+            )
+            .fill();
+    } else {
+        p = p
+            .fill_color(rgb(0x1E2738))
+            .begin_path()
+            .round_rect(
+                bounds(point(px(strip_x), px(strip_y)), size(px(strip_w), px(strip_h))),
+                px(strip_h * 0.5),
+            )
+            .fill();
+    }
+
+    // 8. Illuminated Side RGB Logo Bar + Accent Dash on the upper shroud fascia
+    let logo_x = gx + 12.0;
+    let logo_y = gy + card_h * 0.13;
+    let logo_w = (card_w * 0.34).clamp(34.0, 86.0);
+    let logo_h = (card_h * 0.095).clamp(4.2, 7.6);
+    let dash_w = (card_w * 0.16).clamp(16.0, 40.0);
+    let dash_x = gx + card_w - 12.0 - dash_w;
+    let dash_h = (logo_h * 0.58).max(2.6);
+    let dash_y = logo_y + (logo_h - dash_h) * 0.5;
+
+    if lit {
+        let logo_grad = CanvasGradient::linear(
+            point(px(logo_x), px(logo_y)),
+            point(px(logo_x + logo_w), px(logo_y)),
+        )
+        .add_color_stop(percentage(0.0), rgba_u8(c_left[0], c_left[1], c_left[2], 242))
+        .add_color_stop(percentage(1.0), rgba_u8(c_mid[0], c_mid[1], c_mid[2], 242));
+
+        p = p
+            .fill_color(rgba_u8(c_mid[0], c_mid[1], c_mid[2], 58))
+            .begin_path()
+            .round_rect(
+                bounds(
+                    point(px(logo_x - 2.0), px(logo_y - 1.8)),
+                    size(px(logo_w + 4.0), px(logo_h + 3.6)),
+                ),
+                px(4.0),
+            )
+            .fill()
+            .fill_style(logo_grad)
+            .begin_path()
+            .round_rect(
+                bounds(point(px(logo_x), px(logo_y)), size(px(logo_w), px(logo_h))),
+                px(logo_h * 0.5),
+            )
+            .fill()
+            .fill_color(rgba_u8(c_right[0], c_right[1], c_right[2], 215))
+            .begin_path()
+            .round_rect(
+                bounds(point(px(dash_x), px(dash_y)), size(px(dash_w), px(dash_h))),
+                px(dash_h * 0.5),
+            )
+            .fill();
+    } else {
+        p = p
+            .fill_color(rgb(0x1B2334))
+            .begin_path()
+            .round_rect(
+                bounds(point(px(logo_x), px(logo_y)), size(px(logo_w), px(logo_h))),
+                px(logo_h * 0.5),
+            )
+            .fill()
+            .begin_path()
+            .round_rect(
+                bounds(point(px(dash_x), px(dash_y)), size(px(dash_w), px(dash_h))),
+                px(dash_h * 0.5),
+            )
+            .fill();
+    }
+
+    p
+}
+
+// ---------------------------------------------------------------------------
+// 7. Custom Zone Frosted Capsule Diffuser Renderer
 // ---------------------------------------------------------------------------
 
 fn draw_custom_zone(
