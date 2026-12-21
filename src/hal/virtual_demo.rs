@@ -98,9 +98,7 @@ impl RgbController for VirtualDemoController {
 
     fn set_all_off(&mut self) -> Result<(), String> {
         for buf in &mut self.zone_buffers {
-            for px in buf.iter_mut() {
-                *px = [0, 0, 0];
-            }
+            buf.fill([0, 0, 0]);
         }
         Ok(())
     }
@@ -168,19 +166,13 @@ impl RgbController for VirtualDemoGpuController {
     fn set_zone_frame(&mut self, zone_idx: usize, leds: &[[u8; 3]]) -> Result<(), String> {
         if zone_idx == 0 {
             self.zone_buffer.clear();
-            if let Some(&first) = leds.first() {
-                self.zone_buffer.push(first);
-            } else {
-                self.zone_buffer.push([0, 0, 0]);
-            }
+            self.zone_buffer.push(leds.first().copied().unwrap_or([0, 0, 0]));
         }
         Ok(())
     }
 
     fn set_all_off(&mut self) -> Result<(), String> {
-        for px in &mut self.zone_buffer {
-            *px = [0, 0, 0];
-        }
+        self.zone_buffer.fill([0, 0, 0]);
         Ok(())
     }
 }

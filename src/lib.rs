@@ -1,4 +1,4 @@
-//! Aura Studio v2 — Pure Rust + NSH native Windows ARGB lighting studio.
+//! Aura Studio — Native Windows Rust + NSH ARGB lighting console.
 
 pub mod engine;
 pub mod hal;

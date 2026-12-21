@@ -1,4 +1,4 @@
-//! Aura Studio v3 adaptive Light/Dark SaaS UI shell, 4-page navigation router, smart gated timers,
+//! Adaptive Light/Dark SaaS UI shell, 4-page navigation router, smart gated timers,
 //! dismissible conflict banner, and floating toast overlay.
 
 pub mod controls;

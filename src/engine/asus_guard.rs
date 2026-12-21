@@ -13,7 +13,7 @@ use std::time::Duration;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Core ASUS Aura Sync service that competes for USB HID access (`0B05:1BED`).
+/// Core ASUS Aura Sync service that competes for ASUS Aura USB HID access.
 pub const LIGHTING_SERVICE_NAME: &str = "LightingService";
 /// Main ASUS Armoury Crate background service.
 pub const ARMOURY_SERVICE_NAME: &str = "ArmouryCrateService";

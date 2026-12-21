@@ -37,7 +37,7 @@ if ($CreateStartMenuShortcut) {
     $sc.TargetPath = $destExe
     $sc.WorkingDirectory = $installDir
     $sc.IconLocation = "$destExe,0"
-    $sc.Description = "Aura Studio — Zero-Bloat Native Windows ARGB Lighting Console"
+    $sc.Description = "Aura Studio — Native Windows ARGB Lighting Console"
     $sc.Save()
     Write-Output "START_MENU_SHORTCUT=$lnkPath"
 }

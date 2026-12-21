@@ -55,7 +55,7 @@ fn brand_section() -> impl IntoElement {
                 .flex_shrink(0.0)
                 .items_center()
                 .justify_center()
-                .child(brand_logo_mark()),
+                .child(app_logo_image(24.0)),
         )
         .child(
             view()
@@ -122,11 +122,6 @@ pub fn app_logo_image(size_pt: f32) -> impl IntoElement {
         .object_fit(ResizeMode::Contain)
         .rounded(px((size_pt * 0.24).round()))
         .flex_shrink(0.0)
-}
-
-/// Pixel-exact 24×24 Aura Studio brand emblem matching the Windows app icon (`assets/logo.png`).
-fn brand_logo_mark() -> impl IntoElement {
-    app_logo_image(24.0)
 }
 
 /// Center-left active page heading.

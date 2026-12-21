@@ -1,7 +1,7 @@
 //! Collapsible adaptive Light/Dark SaaS left navigation rail (`220px` expanded ↔ `64px` icon rail)
 //! with quick brightness control and human-friendly controller status footer.
 
-use nsh_base::{SliderValue, button, slider, tooltip};
+use nsh_base::{SliderValue, button, slider};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use nsh_core::{LayoutAnimation, LayoutCurve, LayoutProperty, LayoutTransition};
@@ -9,6 +9,7 @@ use nsh_core::{LayoutAnimation, LayoutCurve, LayoutProperty, LayoutTransition};
 use crate::engine::DeviceStatusSnapshot;
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store::{self, AppPage};
+use crate::ui::controls::styled_tooltip;
 use crate::ui::icons::{
     self, ICON_DEVICES, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_PRESETS, ICON_SETTINGS,
     ICON_STUDIO, ICON_SUN,
@@ -92,21 +93,7 @@ pub fn nav_sidebar() -> impl IntoElement {
 }
 
 fn sidebar_tooltip(label: impl Fn() -> String + 'static) -> nsh_base::TooltipElement {
-    tooltip()
-        .placement(Placement::Right)
-        .delay(220.0)
-        .px_2p5()
-        .py_1()
-        .rounded(px(6.0))
-        .bg(theme::bg_elevated())
-        .border_1()
-        .border_color(theme::border_default())
-        .child(
-            text(label)
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::text_primary()),
-        )
+    styled_tooltip(Placement::Right, 220.0, label)
 }
 
 fn nav_item(
@@ -289,21 +276,24 @@ fn format_controller_ratio(st: &DeviceStatusSnapshot) -> String {
     format!("{connected}/{total}")
 }
 
-fn controller_status_tooltip(lang: ResolvedLang, st: &DeviceStatusSnapshot) -> String {
-    let status_label = if st.controllers.len() >= 2 {
-        let (connected, total) = controller_counts(st);
-        if st.controllers.iter().all(|c| c.is_virtual) {
-            tr(lang, TextKey::StatusDemoMode).to_string()
-        } else {
-            i18n::multi_device_ready_fmt(lang, connected, total)
+fn controller_status_label(lang: ResolvedLang, st: &DeviceStatusSnapshot, check_all_virtual: bool) -> String {
+    if st.controllers.len() >= 2 {
+        if check_all_virtual && st.controllers.iter().all(|c| c.is_virtual) {
+            return tr(lang, TextKey::StatusDemoMode).to_string();
         }
+        let (connected, total) = controller_counts(st);
+        i18n::multi_device_ready_fmt(lang, connected, total)
     } else if st.is_virtual {
         tr(lang, TextKey::StatusDemoMode).to_string()
     } else if st.connected {
         tr(lang, TextKey::StatusReady).to_string()
     } else {
         tr(lang, TextKey::StatusDisconnected).to_string()
-    };
+    }
+}
+
+fn controller_status_tooltip(lang: ResolvedLang, st: &DeviceStatusSnapshot) -> String {
+    let status_label = controller_status_label(lang, st, true);
 
     let names: Vec<&str> = st
         .controllers
@@ -621,18 +611,8 @@ fn controller_status_chip() -> impl IntoElement {
                 )
                 .child(
                     text(move || {
-                        let lang = store::lang();
                         let st = store::state().with(|s| s.status.get());
-                        if st.controllers.len() >= 2 {
-                            let (connected, total) = controller_counts(&st);
-                            i18n::multi_device_ready_fmt(lang, connected, total)
-                        } else if st.is_virtual {
-                            tr(lang, TextKey::StatusDemoMode).to_string()
-                        } else if st.connected {
-                            tr(lang, TextKey::StatusReady).to_string()
-                        } else {
-                            tr(lang, TextKey::StatusDisconnected).to_string()
-                        }
+                        controller_status_label(store::lang(), &st, false)
                     })
                     .text_xs()
                     .text_color(theme::text_muted()),

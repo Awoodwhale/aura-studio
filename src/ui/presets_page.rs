@@ -1,16 +1,15 @@
-//! Curated 86-Preset Gallery & Interactive Lighting Configuration Guide page for Aura Studio v3.
+//! Curated 86-Preset Gallery & Interactive Lighting Configuration Guide page.
 //!
 //! Architecture & performance:
-//! - Native NSH 4-column CSS Grid (`.grid().grid_cols(4).gap_2p5()`) with keyed `each()` rows so
-//!   all 86 built-in presets (plus custom user presets) lay out in exact equal column tracks with
-//!   lazy viewport culling inside the scroll container.
+//! - Native NSH responsive CSS Grid with keyed `each()` rows and lazy viewport culling.
 //! - Strictly `SourceOver` fast path in Direct2D 34px gradient banners (zero additive blending,
 //!   zero drop shadows, single shared `grid_w` layout signal).
-//! - Direct Studio linkage (`Fine-Tune` / `去工作室微调`) applies any preset and opens `AppPage::Studio`.
+//! - Direct Studio linkage (`Fine-Tune`) applies any preset and opens `AppPage::Studio`.
 //! - 100% adaptive Light & Dark theme tokens (`theme::*()` + `icons::svg_icon_adaptive*()`).
 //! - Never reads `s.frame` — zero 30 FPS redraw wakeups on this page.
 
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
 use nsh_base::{button, input};
 use nsh_core::canvas::CanvasGradient;
@@ -23,7 +22,9 @@ use crate::engine::presets_catalog::{
 };
 use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, AppPage, PresetsSubView};
-use crate::ui::controls::card;
+use crate::ui::controls::{
+    TogglePalette, card, cyan_cta_button, pill_badge, toggle_button, track_width,
+};
 use crate::ui::icons::{
     self, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_GPU, ICON_LINK, ICON_PLUS, ICON_PRESETS,
     ICON_STUDIO, ICON_TRASH,
@@ -114,22 +115,8 @@ fn header_and_save_bar(
                         .text_color(theme::text_primary()),
                 )
                 .child(
-                    button()
-                        .on_press(save_action)
-                        .cursor_pointer()
-                        .h(px(30.0))
+                    cyan_cta_button(30.0, 7.0, save_action)
                         .px_3()
-                        .rounded(px(7.0))
-                        .bg(theme::accent_cyan_dim())
-                        .border_1()
-                        .border_color(theme::accent_cyan())
-                        .hover(|s| {
-                            s.bg(theme::accent_cyan_hover())
-                                .border_color(theme::accent_cyan_bright())
-                        })
-                        .active(|s| s.opacity(0.8))
-                        .flex_row()
-                        .items_center()
                         .gap_1p5()
                         .child(icons::svg_icon_adaptive(
                             ICON_PLUS,
@@ -150,9 +137,38 @@ fn header_and_save_bar(
 // 2. Segmented Top Sub-View Switcher (`Gallery (N)` | `Lighting Guide`)
 // ===========================================================================
 
+fn subview_tab_button(
+    tab: PresetsSubView,
+    icon_svg: &'static str,
+    label: impl Fn() -> String + 'static,
+) -> impl IntoElement {
+    let active = move || store::presets_tab() == tab;
+    let color = move || {
+        if active() {
+            theme::accent_cyan()
+        } else {
+            theme::text_secondary()
+        }
+    };
+
+    toggle_button(30.0, 7.0, TogglePalette::cyan_transparent(), active, move || {
+        store::set_presets_tab(tab);
+    })
+    .px_3p5()
+    .active(|s| s.opacity(0.84))
+    .gap_1p5()
+    .child(icons::svg_icon_adaptive_reactive(icon_svg, 13.0, color))
+    .child(
+        text(label)
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .tabular_nums()
+            .text_color(color),
+    )
+}
+
 fn subview_switcher_bar() -> impl IntoElement {
     let is_gallery = move || store::presets_tab() == PresetsSubView::Gallery;
-    let is_guide = move || store::presets_tab() == PresetsSubView::Guide;
 
     view()
         .w_full()
@@ -170,127 +186,22 @@ fn subview_switcher_bar() -> impl IntoElement {
                 .bg(theme::bg_card())
                 .border_1()
                 .border_color(theme::border_subtle())
-                .child(
-                    button()
-                        .on_press(|| store::set_presets_tab(PresetsSubView::Gallery))
-                        .cursor_pointer()
-                        .h(px(30.0))
-                        .px_3p5()
-                        .rounded(px(7.0))
-                        .border_1()
-                        .border_color(move || {
-                            if is_gallery() {
-                                theme::accent_cyan()
-                            } else {
-                                theme::transparent()
-                            }
-                        })
-                        .bg(move || {
-                            if is_gallery() {
-                                theme::accent_cyan_dim()
-                            } else {
-                                theme::transparent()
-                            }
-                        })
-                        .hover(move |s| {
-                            if is_gallery() {
-                                s.bg(theme::accent_cyan_hover())
-                            } else {
-                                s.bg(theme::bg_hover())
-                            }
-                        })
-                        .active(|s| s.opacity(0.84))
-                        .flex_row()
-                        .items_center()
-                        .gap_1p5()
-                        .child(icons::svg_icon_adaptive_reactive(
-                            ICON_PRESETS,
-                            13.0,
-                            move || {
-                                if is_gallery() {
-                                    theme::accent_cyan()
-                                } else {
-                                    theme::text_secondary()
-                                }
-                            },
-                        ))
-                        .child(
-                            text(move || {
-                                let count = store::state().with(|s| s.config.get().presets.len());
-                                format!(
-                                    "{} ({count})",
-                                    tr(store::lang(), TextKey::PresetsTabGallery)
-                                )
-                            })
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .tabular_nums()
-                            .text_color(move || {
-                                if is_gallery() {
-                                    theme::accent_cyan()
-                                } else {
-                                    theme::text_secondary()
-                                }
-                            }),
-                        ),
-                )
-                .child(
-                    button()
-                        .on_press(|| store::set_presets_tab(PresetsSubView::Guide))
-                        .cursor_pointer()
-                        .h(px(30.0))
-                        .px_3p5()
-                        .rounded(px(7.0))
-                        .border_1()
-                        .border_color(move || {
-                            if is_guide() {
-                                theme::accent_cyan()
-                            } else {
-                                theme::transparent()
-                            }
-                        })
-                        .bg(move || {
-                            if is_guide() {
-                                theme::accent_cyan_dim()
-                            } else {
-                                theme::transparent()
-                            }
-                        })
-                        .hover(move |s| {
-                            if is_guide() {
-                                s.bg(theme::accent_cyan_hover())
-                            } else {
-                                s.bg(theme::bg_hover())
-                            }
-                        })
-                        .active(|s| s.opacity(0.84))
-                        .flex_row()
-                        .items_center()
-                        .gap_1p5()
-                        .child(icons::svg_icon_adaptive_reactive(
-                            ICON_BOOK,
-                            13.0,
-                            move || {
-                                if is_guide() {
-                                    theme::accent_cyan()
-                                } else {
-                                    theme::text_secondary()
-                                }
-                            },
-                        ))
-                        .child(
-                            text(move || tr(store::lang(), TextKey::PresetsTabGuide))
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || {
-                                    if is_guide() {
-                                        theme::accent_cyan()
-                                    } else {
-                                        theme::text_secondary()
-                                    }
-                                }),
-                        ),
-                ),
+                .child(subview_tab_button(
+                    PresetsSubView::Gallery,
+                    ICON_PRESETS,
+                    || {
+                        let count = store::state().with(|s| s.config.get().presets.len());
+                        format!(
+                            "{} ({count})",
+                            tr(store::lang(), TextKey::PresetsTabGallery)
+                        )
+                    },
+                ))
+                .child(subview_tab_button(
+                    PresetsSubView::Guide,
+                    ICON_BOOK,
+                    || tr(store::lang(), TextKey::PresetsTabGuide).to_string(),
+                )),
         )
         .child(when(is_gallery, || {
             view()
@@ -358,86 +269,62 @@ fn scenario_filter_pill(
     let gpu_selected_hover = theme::adaptive(0xDDD6FE, 0x2B2050);
     let gpu_selected_fg = theme::adaptive(0x6D28D9, 0xDDD6FE);
 
-    button()
-        .on_press(move || store::set_vibe_filter(filter_id))
-        .cursor_pointer()
-        .h(px(27.0))
-        .px_2p5()
-        .rounded_full()
-        .border_1()
-        .border_color(move || {
-            if selected() {
-                if is_gpu_highlight {
-                    theme::accent_violet()
-                } else {
-                    theme::accent_cyan()
-                }
-            } else if is_gpu_highlight {
-                gpu_soft_border
-            } else {
-                theme::border_subtle()
-            }
-        })
-        .bg(move || {
-            if selected() {
-                if is_gpu_highlight {
-                    theme::accent_violet_dim()
-                } else {
-                    theme::accent_cyan_dim()
-                }
-            } else if is_gpu_highlight {
-                gpu_soft_bg
-            } else {
-                theme::bg_card()
-            }
-        })
-        .hover(move |s| {
-            if selected() {
-                if is_gpu_highlight {
-                    s.bg(gpu_selected_hover)
-                } else {
-                    s.bg(theme::accent_cyan_hover())
-                }
-            } else {
-                s.bg(theme::bg_hover())
-                    .border_color(theme::border_default())
-            }
-        })
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap_1p5()
-        .child(when(
-            move || is_gpu_highlight,
-            move || {
-                icons::svg_icon_adaptive_reactive(ICON_GPU, 11.5, move || {
-                    if selected() {
-                        gpu_selected_fg
-                    } else {
-                        theme::accent_violet()
-                    }
-                })
-            },
-        ))
-        .child(
-            text(label_fn)
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .tabular_nums()
-                .text_color(move || {
-                    if selected() {
-                        if is_gpu_highlight {
-                            gpu_selected_fg
-                        } else {
-                            theme::accent_cyan()
-                        }
-                    } else if is_gpu_highlight {
-                        theme::accent_violet()
-                    } else {
-                        theme::text_secondary()
-                    }
-                }),
-        )
+    let palette = if is_gpu_highlight {
+        TogglePalette {
+            active_bg: theme::accent_violet_dim(),
+            active_border: theme::accent_violet(),
+            active_hover: gpu_selected_hover,
+            inactive_bg: gpu_soft_bg,
+            inactive_border: gpu_soft_border,
+        }
+    } else {
+        TogglePalette {
+            active_bg: theme::accent_cyan_dim(),
+            active_border: theme::accent_cyan(),
+            active_hover: theme::accent_cyan_hover(),
+            inactive_bg: theme::bg_card(),
+            inactive_border: theme::border_subtle(),
+        }
+    };
+    let fg_active = if is_gpu_highlight {
+        gpu_selected_fg
+    } else {
+        theme::accent_cyan()
+    };
+    let fg_inactive = if is_gpu_highlight {
+        theme::accent_violet()
+    } else {
+        theme::text_secondary()
+    };
+
+    toggle_button(27.0, 999.0, palette, selected, move || {
+        store::set_vibe_filter(filter_id);
+    })
+    .px_2p5()
+    .hover(move |s| {
+        if selected() {
+            s.bg(palette.active_hover)
+        } else {
+            s.bg(theme::bg_hover()).border_color(theme::border_default())
+        }
+    })
+    .justify_center()
+    .gap_1p5()
+    .child(when(
+        move || is_gpu_highlight,
+        move || {
+            icons::svg_icon_adaptive_reactive(ICON_GPU, 11.5, move || {
+                if selected() { fg_active } else { fg_inactive }
+            })
+        },
+    ))
+    .child(
+        text(label_fn)
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .tabular_nums()
+            .text_color(move || if selected() { fg_active } else { fg_inactive }),
+    )
 }
 
 fn scenario_filter_bar() -> impl IntoElement {
@@ -549,12 +436,7 @@ fn preset_cards_grid() -> impl IntoElement {
         .grid()
         .grid_cols(move || responsive_preset_cols(store::content_w()))
         .gap_2p5()
-        .on_layout(move |ev: &Bounds<Points>| {
-            let w = ev.size.width.0;
-            if w > 120.0 && (w - grid_w.get_untracked()).abs() > 1.0 {
-                grid_w.set(w);
-            }
-        })
+        .on_layout(track_width(grid_w, 120.0))
         .child(each(
             filtered_presets,
             |p| p.id.clone(),
@@ -563,29 +445,6 @@ fn preset_cards_grid() -> impl IntoElement {
                 preset_card(preset, grid_w)
             },
         ))
-}
-
-fn adaptive_pill_badge(
-    label: impl Fn() -> String + 'static,
-    fg: AdaptiveColor,
-    bg: AdaptiveColor,
-    border: AdaptiveColor,
-) -> impl IntoElement {
-    view()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .items_center()
-        .justify_center()
-        .child(
-            text(label)
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg),
-        )
 }
 
 fn scenario_badge_colors(
@@ -631,13 +490,15 @@ fn scenario_badge_colors(
 }
 
 fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
-    let id_apply = preset.id.clone();
-    let id_active = preset.id.clone();
-    let id_gpu_active = preset.id.clone();
-    let id_title = preset.id.clone();
-    let id_secondary_action = preset.id.clone();
-    let id_tune = preset.id.clone();
-    let id_delete = preset.id.clone();
+    let pid: Arc<str> = Arc::from(preset.id.as_str());
+    let (id_apply, id_active, id_gpu_active, id_title) = (
+        Arc::clone(&pid),
+        Arc::clone(&pid),
+        Arc::clone(&pid),
+        Arc::clone(&pid),
+    );
+    let (id_secondary_action, id_tune, id_delete) =
+        (Arc::clone(&pid), Arc::clone(&pid), Arc::clone(&pid));
     let fallback_name = preset.name.clone();
     let is_custom = !preset.is_builtin();
     let is_gpu_only = preset.gpu_only;
@@ -650,11 +511,11 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
 
     let is_rig_active = computed(move || {
         store::state()
-            .with(|s| s.config.get().active_preset_id.as_deref() == Some(id_active.as_str()))
+            .with(|s| s.config.get().active_preset_id.as_deref() == Some(id_active.as_ref()))
     });
     let is_gpu_active = computed(move || {
         store::state()
-            .with(|s| s.config.get().active_gpu_preset_id.as_deref() == Some(id_gpu_active.as_str()))
+            .with(|s| s.config.get().active_gpu_preset_id.as_deref() == Some(id_gpu_active.as_ref()))
     });
     let has_gpu_zone = computed(|| {
         store::state()
@@ -1244,7 +1105,7 @@ fn recipe_card(recipe: &'static SetupRecipe) -> impl IntoElement {
                                 .flex_wrap()
                                 .items_center()
                                 .gap_1p5()
-                                .child(adaptive_pill_badge(
+                                .child(pill_badge(
                                     move || {
                                         i18n::effect_mode_label(store::lang(), recipe.mode)
                                             .to_string()
@@ -1253,13 +1114,13 @@ fn recipe_card(recipe: &'static SetupRecipe) -> impl IntoElement {
                                     theme::accent_cyan_dim(),
                                     theme::adaptive(0x7DD3FC, 0x1E5476),
                                 ))
-                                .child(adaptive_pill_badge(
+                                .child(pill_badge(
                                     move || recipe.scenario.label(store::lang()).to_string(),
                                     scen_fg,
                                     scen_bg,
                                     scen_border,
                                 ))
-                                .child(adaptive_pill_badge(
+                                .child(pill_badge(
                                     move || recipe.badge(store::lang()).to_string(),
                                     theme::text_secondary(),
                                     theme::bg_surface(),
@@ -1297,23 +1158,9 @@ fn recipe_card(recipe: &'static SetupRecipe) -> impl IntoElement {
                 )
                 .child(
                     // Primary 1-click Apply Recommended Recipe CTA
-                    button()
-                        .on_press(move || store::apply_recipe(recipe.id))
+                    cyan_cta_button(32.0, 8.0, move || store::apply_recipe(recipe.id))
                         .w_full()
-                        .h(px(32.0))
                         .px_3()
-                        .rounded(px(8.0))
-                        .cursor_pointer()
-                        .bg(theme::accent_cyan_dim())
-                        .border_1()
-                        .border_color(theme::accent_cyan())
-                        .hover(|s| {
-                            s.bg(theme::accent_cyan_hover())
-                                .border_color(theme::accent_cyan_bright())
-                        })
-                        .active(|s| s.opacity(0.82))
-                        .flex_row()
-                        .items_center()
                         .justify_center()
                         .gap_1p5()
                         .child(

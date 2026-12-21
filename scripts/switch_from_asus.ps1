@@ -68,105 +68,35 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # ---------------------------------------------------------------------------
-# Exact ASUS inventory discovered on this machine (ASUS TUF B850M-PLUS WIFI7)
+# Known ASUS Aura / Armoury Crate Windows services
 # ---------------------------------------------------------------------------
-# DefaultScStart values correspond to `sc.exe config <name> start= <value>`:
-#   auto         = Automatic (Start=2, DelayedAutostart=0)
-#   delayed-auto = Automatic (Delayed Start) (Start=2, DelayedAutostart=1)
-#   demand       = Manual (Start=3)
-#   disabled     = Disabled (Start=4)
+# DefaultScStart values match `sc.exe config <name> start= <value>`:
+#   auto | delayed-auto | demand | disabled
+function New-SvcDef([string]$Name, [string]$Tier, [string]$DefaultScStart, [bool]$StartOnRestore, [string]$Role) {
+    @{ Name = $Name; Tier = $Tier; DefaultScStart = $DefaultScStart; StartOnRestore = $StartOnRestore; Role = $Role }
+}
+
 $Script:ServiceInventory = @(
-    # Tier 1: Aura lighting conflict services (targeted by DisableLightingOnly AND DisableAllAsus)
-    @{
-        Name           = 'LightingService'
-        Tier           = 'Lighting'
-        DefaultScStart = 'auto'
-        StartOnRestore = $true
-        Role           = 'ASUS AURA SYNC lighting service (direct USB HID conflict with Aura Studio)'
-    }
-    @{
-        Name           = 'GameSDK Service'
-        Tier           = 'Lighting'
-        DefaultScStart = 'auto'
-        StartOnRestore = $true
-        Role           = 'ASUS Aura GameSDK game-lighting sync daemon'
-    }
-    # Tier 2: Full Armoury Crate / ASUS suite (additionally targeted by DisableAllAsus)
-    @{
-        Name           = 'ArmouryCrateService'
-        Tier           = 'FullAsus'
-        DefaultScStart = 'auto'
-        StartOnRestore = $true
-        Role           = 'Armoury Crate main service'
-    }
-    @{
-        Name           = 'ROG Live Service'
-        Tier           = 'FullAsus'
-        DefaultScStart = 'auto'
-        StartOnRestore = $true
-        Role           = 'ROG Live companion service'
-    }
-    @{
-        Name           = 'SONiXDDRService'
-        Tier           = 'FullAsus'
-        DefaultScStart = 'auto'
-        StartOnRestore = $true
-        Role           = 'SONiX AAC DDR light control service (Aac_SnDDR)'
-    }
-    @{
-        Name           = 'AsusFanControlService'
-        Tier           = 'FanControl'
-        DefaultScStart = 'auto'
-        StartOnRestore = $true
-        Role           = 'ASUS FanControl service (BIOS Q-Fan remains active when disabled)'
-    }
-    @{
-        Name           = 'asComSvc'
-        Tier           = 'FanControl'
-        DefaultScStart = 'auto'
-        StartOnRestore = $true
-        Role           = 'ASUS AXSP COM hardware service (atkexComSvc.exe)'
-    }
-    @{
-        Name           = 'AsusCertService'
-        Tier           = 'FullAsus'
-        DefaultScStart = 'auto'
-        StartOnRestore = $true
-        Role           = 'ASUS Certificate Service'
-    }
-    @{
-        Name           = 'AsusUpdateCheck'
-        Tier           = 'FullAsus'
-        DefaultScStart = 'auto'
-        StartOnRestore = $false
-        Role           = 'ASUS motherboard update checker'
-    }
-    @{
-        Name           = 'asus'
-        Tier           = 'FullAsus'
-        DefaultScStart = 'delayed-auto'
-        StartOnRestore = $false
-        Role           = 'ASUS Update Service (asus, Delayed Auto)'
-    }
-    @{
-        Name           = 'asusm'
-        Tier           = 'FullAsus'
-        DefaultScStart = 'demand'
-        StartOnRestore = $false
-        Role           = 'ASUS Update Service (asusm, Manual)'
-    }
+    # Tier 1: Aura lighting conflict services (DisableLightingOnly + DisableAllAsus)
+    (New-SvcDef 'LightingService'       'Lighting'   'auto'         $true  'ASUS AURA SYNC lighting service (USB HID conflict with Aura Studio)')
+    (New-SvcDef 'GameSDK Service'       'Lighting'   'auto'         $true  'ASUS Aura GameSDK game-lighting sync daemon')
+    # Tier 2: Full Armoury Crate / ASUS suite (DisableAllAsus)
+    (New-SvcDef 'ArmouryCrateService'   'FullAsus'   'auto'         $true  'Armoury Crate main service')
+    (New-SvcDef 'ROG Live Service'      'FullAsus'   'auto'         $true  'ROG Live companion service')
+    (New-SvcDef 'SONiXDDRService'       'FullAsus'   'auto'         $true  'SONiX AAC DDR light control service (Aac_SnDDR)')
+    (New-SvcDef 'AsusFanControlService' 'FanControl' 'auto'         $true  'ASUS FanControl service (BIOS Q-Fan remains active when disabled)')
+    (New-SvcDef 'asComSvc'              'FanControl' 'auto'         $true  'ASUS AXSP COM hardware service (atkexComSvc.exe)')
+    (New-SvcDef 'AsusCertService'       'FullAsus'   'auto'         $true  'ASUS Certificate Service')
+    (New-SvcDef 'AsusUpdateCheck'       'FullAsus'   'auto'         $false 'ASUS motherboard update checker')
+    (New-SvcDef 'asus'                  'FullAsus'   'delayed-auto' $false 'ASUS Update Service (asus, Delayed Auto)')
+    (New-SvcDef 'asusm'                 'FullAsus'   'demand'       $false 'ASUS Update Service (asusm, Manual)')
 )
 
-# Exact scheduled tasks discovered under \ASUS\ on this machine.
-# Runtime operations also merge any additional tasks present in \ASUS\ dynamically.
+# Known scheduled tasks under \ASUS\ (merged dynamically with live \ASUS\ tasks at runtime).
 $Script:KnownAsusTasks = @(
-    @{ TaskPath = '\ASUS\'; TaskName = 'AcPowerNotification';                      DefaultEnabled = $true }
-    @{ TaskPath = '\ASUS\'; TaskName = 'ArmourySocketServer';                      DefaultEnabled = $true }
-    @{ TaskPath = '\ASUS\'; TaskName = 'ASUSUpdateTaskMachineCore1dcc3744afc1eda'; DefaultEnabled = $true }
-    @{ TaskPath = '\ASUS\'; TaskName = 'ASUSUpdateTaskMachineUA';                  DefaultEnabled = $true }
-    @{ TaskPath = '\ASUS\'; TaskName = 'NoiseCancelingEngine';                     DefaultEnabled = $true }
-    @{ TaskPath = '\ASUS\'; TaskName = 'P508PowerAgent_sdk';                       DefaultEnabled = $true }
-)
+    'AcPowerNotification', 'ArmourySocketServer', 'ASUSUpdateTaskMachineCore1dcc3744afc1eda',
+    'ASUSUpdateTaskMachineUA', 'NoiseCancelingEngine', 'P508PowerAgent_sdk'
+) | ForEach-Object { @{ TaskPath = '\ASUS\'; TaskName = $_; DefaultEnabled = $true } }
 
 # Known lingering ASUS/Armoury helper processes spawned by ArmouryCrateService or \ASUS\ tasks
 # (only gracefully stopped in DisableAllAsus after services/tasks are disabled).
@@ -687,7 +617,7 @@ function Show-StatusReport {
     Write-Host "[3] ASUS Registry Run Startup Entries (HKLM / HKLM-WOW6432 / HKCU):" -ForegroundColor Yellow
     $runEntries = @(Get-DiscoveredAsusRunEntries)
     if ($runEntries.Count -eq 0) {
-        Write-Host "  (None found - ASUS starts via Windows Services and \ASUS\ Scheduled Tasks on this machine)" -ForegroundColor DarkGray
+        Write-Host "  (None found - ASUS typically starts via Windows Services and \ASUS\ Scheduled Tasks)" -ForegroundColor DarkGray
     } else {
         $runEntries | Select-Object Scope, Name, Disabled, Command | Format-Table -AutoSize
     }
@@ -725,7 +655,7 @@ function Show-StatusReport {
     $lightingLive = Get-ServiceLiveInfo -Name 'LightingService'
     Write-Host ""
     if ($lightingLive.State -eq 'Running') {
-        Write-Host "[CONFLICT] LightingService is RUNNING and will fight Aura Studio for USB HID 0B05:1BED." -ForegroundColor Red
+        Write-Host "[CONFLICT] LightingService is RUNNING and will compete with Aura Studio for ASUS Aura USB HID access." -ForegroundColor Red
         Write-Host "           Run elevated with `-Mode DisableLightingOnly` or `-Mode DisableAllAsus`." -ForegroundColor Yellow
     } elseif ($lightingLive.ScStartType -eq 'auto' -or $lightingLive.ScStartType -eq 'delayed-auto') {
         Write-Host "[ADVISORY] LightingService is Stopped right now, but StartType is '$($lightingLive.ScStartType)' (will auto-start after reboot)." -ForegroundColor Yellow
@@ -832,7 +762,7 @@ switch ($Mode) {
                 foreach ($t in $backup.Tasks) { $backupTaskMap["$($t.TaskPath)$($t.TaskName)"] = $t }
             }
         } else {
-            Write-Host "No backup snapshot found; restoring known-good factory defaults for this machine." -ForegroundColor Yellow
+            Write-Host "No backup snapshot found; restoring known-good factory defaults." -ForegroundColor Yellow
         }
 
         Write-Host ""

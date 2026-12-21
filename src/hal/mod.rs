@@ -1,4 +1,4 @@
-//! Universal Hardware Abstraction Layer (HAL) for Aura Studio v2.
+//! Universal Hardware Abstraction Layer (HAL) for Aura Studio.
 //!
 //! Abstracts physical RGB lighting controllers (ASUS Aura USB `0xEC` Gen1–Gen5 & Legacy
 //! Addressable controllers, native NVIDIA NVAPI I2C GPUs) and the built-in virtual demo
@@ -226,17 +226,16 @@ fn read_hklm_reg_sz(subkey: &str, value_name: &str) -> Option<String> {
             )
             .is_ok()
             {
-                let u16_count = (actual_len as usize) / 2;
-                let mut wide = Vec::with_capacity(u16_count);
-                for chunk in raw[..u16_count * 2].chunks_exact(2) {
-                    wide.push(u16::from_le_bytes([chunk[0], chunk[1]]));
-                }
-                let trim_len = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
-                let text = OsString::from_wide(&wide[..trim_len])
+                let wide: Vec<u16> = raw[..(actual_len as usize) & !1]
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .take_while(|&c| c != 0)
+                    .collect();
+                let text = OsString::from_wide(&wide)
                     .to_string_lossy()
                     .trim()
                     .to_string();
-                if text.is_empty() { None } else { Some(text) }
+                (!text.is_empty()).then_some(text)
             } else {
                 None
             }

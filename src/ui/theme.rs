@@ -1,4 +1,4 @@
-//! Adaptive Light & Dark SaaS design system for Aura Studio v3.
+//! Adaptive Light & Dark SaaS design system for Aura Studio.
 //!
 //! Uses NSH's native `AdaptiveColor` (`light` + `dark` pairs) so every surface,
 //! border, text token, hover state, and inline SVG switches instantaneously with
@@ -136,104 +136,49 @@ pub fn transparent() -> AdaptiveColor {
 // Native Adaptive Theme Accessors (Light + Dark Automatic!)
 // ---------------------------------------------------------------------------
 
-pub fn bg_app() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_app, DARK_PALETTE.bg_app)
-}
-pub fn bg_titlebar() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_titlebar, DARK_PALETTE.bg_titlebar)
-}
-pub fn bg_sidebar() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_sidebar, DARK_PALETTE.bg_sidebar)
-}
-pub fn bg_card() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_card, DARK_PALETTE.bg_card)
-}
-pub fn bg_surface() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_surface, DARK_PALETTE.bg_surface)
-}
-pub fn bg_elevated() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_elevated, DARK_PALETTE.bg_elevated)
-}
-pub fn bg_hover() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_hover, DARK_PALETTE.bg_hover)
-}
-pub fn bg_active() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_active, DARK_PALETTE.bg_active)
-}
-pub fn bg_track() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.bg_track, DARK_PALETTE.bg_track)
+macro_rules! adaptive_tokens {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[inline]
+            pub fn $name() -> AdaptiveColor {
+                adaptive(LIGHT_PALETTE.$name, DARK_PALETTE.$name)
+            }
+        )*
+    };
 }
 
-pub fn border_subtle() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.border_subtle, DARK_PALETTE.border_subtle)
-}
-pub fn border_default() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.border_default, DARK_PALETTE.border_default)
-}
-pub fn border_strong() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.border_strong, DARK_PALETTE.border_strong)
-}
+adaptive_tokens!(
+    bg_app,
+    bg_titlebar,
+    bg_sidebar,
+    bg_card,
+    bg_surface,
+    bg_elevated,
+    bg_hover,
+    bg_active,
+    bg_track,
+    border_subtle,
+    border_default,
+    border_strong,
+    text_primary,
+    text_secondary,
+    text_muted,
+    accent_cyan,
+    accent_cyan_bright,
+    accent_cyan_dim,
+    accent_violet,
+    accent_violet_dim,
+    accent_pink,
+    accent_emerald,
+    accent_emerald_dim,
+    accent_amber,
+    accent_danger,
+    accent_danger_dim,
+    accent_warn_dim,
+);
 
-pub fn text_primary() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.text_primary, DARK_PALETTE.text_primary)
-}
-pub fn text_secondary() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.text_secondary, DARK_PALETTE.text_secondary)
-}
-pub fn text_muted() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.text_muted, DARK_PALETTE.text_muted)
-}
-
-pub fn accent_cyan() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.accent_cyan, DARK_PALETTE.accent_cyan)
-}
-pub fn accent_cyan_bright() -> AdaptiveColor {
-    adaptive(
-        LIGHT_PALETTE.accent_cyan_bright,
-        DARK_PALETTE.accent_cyan_bright,
-    )
-}
-pub fn accent_cyan_dim() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.accent_cyan_dim, DARK_PALETTE.accent_cyan_dim)
-}
 pub fn accent_cyan_hover() -> AdaptiveColor {
     adaptive(0xBAE6FD, 0x13334D)
-}
-pub fn accent_violet() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.accent_violet, DARK_PALETTE.accent_violet)
-}
-pub fn accent_violet_dim() -> AdaptiveColor {
-    adaptive(
-        LIGHT_PALETTE.accent_violet_dim,
-        DARK_PALETTE.accent_violet_dim,
-    )
-}
-pub fn accent_pink() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.accent_pink, DARK_PALETTE.accent_pink)
-}
-pub fn accent_emerald() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.accent_emerald, DARK_PALETTE.accent_emerald)
-}
-pub fn accent_emerald_dim() -> AdaptiveColor {
-    adaptive(
-        LIGHT_PALETTE.accent_emerald_dim,
-        DARK_PALETTE.accent_emerald_dim,
-    )
-}
-pub fn accent_amber() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.accent_amber, DARK_PALETTE.accent_amber)
-}
-pub fn accent_danger() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.accent_danger, DARK_PALETTE.accent_danger)
-}
-pub fn accent_danger_dim() -> AdaptiveColor {
-    adaptive(
-        LIGHT_PALETTE.accent_danger_dim,
-        DARK_PALETTE.accent_danger_dim,
-    )
-}
-pub fn accent_warn_dim() -> AdaptiveColor {
-    adaptive(LIGHT_PALETTE.accent_warn_dim, DARK_PALETTE.accent_warn_dim)
 }
 
 /// Primary button text color (deep ink on cyan in dark mode; crisp white on rich sky-600 in light mode).

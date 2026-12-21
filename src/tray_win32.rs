@@ -15,19 +15,19 @@ use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFY_ICON_MESSAGE,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
     DispatchMessageW, EnumWindows, GetCursorPos, GetMessageW, GetSystemMetrics,
-    GetWindowThreadProcessId, HICON, IDI_APPLICATION, IMAGE_ICON, IsIconic, IsWindowVisible,
-    LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
-    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage, RegisterClassW,
-    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_RESTORE, SW_SHOW, SetForegroundWindow,
-    ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WM_APP, WM_COMMAND, WM_DEVICECHANGE, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_POWERBROADCAST,
-    WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    GetWindowThreadProcessId, HICON, HMENU, IDI_APPLICATION, IMAGE_ICON, IsIconic,
+    IsWindowVisible, LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MF_CHECKED, MF_POPUP, MF_SEPARATOR,
+    MF_STRING, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage,
+    RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_RESTORE, SW_SHOW,
+    SetForegroundWindow, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_APP, WM_COMMAND, WM_DEVICECHANGE, WM_LBUTTONDBLCLK,
+    WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -208,29 +208,28 @@ unsafe fn build_nid(hwnd: HWND, icon: HICON, tooltip: &str) -> NOTIFYICONDATAW {
     nid
 }
 
-unsafe fn add_notify_icon(hwnd: HWND) {
+unsafe fn upsert_notify_icon(
+    hwnd: HWND,
+    primary: NOTIFY_ICON_MESSAGE,
+    fallback: NOTIFY_ICON_MESSAGE,
+) {
     let (icon, owned) = load_app_small_icon();
     let tip = current_tooltip();
     let nid = unsafe { build_nid(hwnd, icon, &tip) };
-    let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &nid) }.as_bool();
-    if !ok {
-        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) };
+    if !unsafe { Shell_NotifyIconW(primary, &nid) }.as_bool() {
+        let _ = unsafe { Shell_NotifyIconW(fallback, &nid) };
     }
     if owned && !icon.is_invalid() && !icon.0.is_null() {
         let _ = unsafe { DestroyIcon(icon) };
     }
 }
 
+unsafe fn add_notify_icon(hwnd: HWND) {
+    unsafe { upsert_notify_icon(hwnd, NIM_ADD, NIM_MODIFY) };
+}
+
 unsafe fn update_notify_icon_tip(hwnd: HWND) {
-    let (icon, owned) = load_app_small_icon();
-    let tip = current_tooltip();
-    let nid = unsafe { build_nid(hwnd, icon, &tip) };
-    if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool() {
-        let _ = unsafe { Shell_NotifyIconW(NIM_ADD, &nid) };
-    }
-    if owned && !icon.is_invalid() && !icon.0.is_null() {
-        let _ = unsafe { DestroyIcon(icon) };
-    }
+    unsafe { upsert_notify_icon(hwnd, NIM_MODIFY, NIM_ADD) };
 }
 
 unsafe fn remove_notify_icon(hwnd: HWND) {
@@ -296,6 +295,45 @@ fn run_tray_loop() {
     }
 }
 
+unsafe fn append_menu_item(hmenu: HMENU, id: usize, label: &str, checked: bool) {
+    let wide = to_wide(label);
+    let flags = if checked {
+        MF_STRING | MF_CHECKED
+    } else {
+        MF_STRING
+    };
+    let _ = unsafe { AppendMenuW(hmenu, flags, id, PCWSTR(wide.as_ptr())) };
+}
+
+unsafe fn append_menu_separator(hmenu: HMENU) {
+    let _ = unsafe { AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null()) };
+}
+
+unsafe fn attach_popup_submenu(parent: HMENU, sub: HMENU, title: &str) {
+    let wide = to_wide(title);
+    if unsafe { AppendMenuW(parent, MF_POPUP, sub.0 as usize, PCWSTR(wide.as_ptr())) }.is_err() {
+        let _ = unsafe { DestroyMenu(sub) };
+    }
+}
+
+fn preset_submenu_title(
+    cfg: &crate::engine::config::AppConfig,
+    lang: i18n::ResolvedLang,
+    active_id: Option<&str>,
+    base_key: TextKey,
+) -> String {
+    let active_label = active_id.and_then(|aid| {
+        cfg.presets
+            .iter()
+            .find(|p| p.id == aid)
+            .map(|p| i18n::preset_name(lang, &p.id, &p.name))
+    });
+    match active_label {
+        Some(name) => format!("{} · {name}", tr(lang, base_key)),
+        None => tr(lang, base_key).to_string(),
+    }
+}
+
 unsafe fn show_context_menu(hwnd: HWND) {
     let cfg = AuraEngine::global().config();
     let lang = cfg.language.resolve();
@@ -304,139 +342,79 @@ unsafe fn show_context_menu(hwnd: HWND) {
         return;
     };
 
-    let append = |id: usize, text: &str, checked: bool| {
-        let wide = to_wide(text);
-        let flags = if checked {
-            MF_STRING | MF_CHECKED
-        } else {
-            MF_STRING
-        };
-        let _ = unsafe { AppendMenuW(hmenu, flags, id, PCWSTR(wide.as_ptr())) };
-    };
-    let append_sep = || {
-        let _ = unsafe { AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null()) };
-    };
-
-    append(CMD_OPEN_CONSOLE, tr(lang, TextKey::TrayOpenConsole), false);
-    append(
-        CMD_TOGGLE_POWER,
-        tr(lang, TextKey::TrayToggleLights),
-        cfg.master_power,
-    );
-    append_sep();
+    unsafe {
+        append_menu_item(hmenu, CMD_OPEN_CONSOLE, tr(lang, TextKey::TrayOpenConsole), false);
+        append_menu_item(
+            hmenu,
+            CMD_TOGGLE_POWER,
+            tr(lang, TextKey::TrayToggleLights),
+            cfg.master_power,
+        );
+        append_menu_separator(hmenu);
+    }
 
     if !cfg.presets.is_empty() {
         // 1. Whole-rig & Custom Presets submenu
         if let Ok(sub_menu) = unsafe { CreatePopupMenu() } {
-            let append_sub = |id: usize, label: &str, checked: bool| {
-                let wide = to_wide(label);
-                let flags = if checked {
-                    MF_STRING | MF_CHECKED
-                } else {
-                    MF_STRING
-                };
-                let _ = unsafe { AppendMenuW(sub_menu, flags, id, PCWSTR(wide.as_ptr())) };
-            };
-
             let mut builtin_count = 0usize;
             for (idx, preset) in cfg.presets.iter().enumerate() {
                 if preset.is_builtin() && !preset.gpu_only {
                     let label = i18n::preset_name(lang, &preset.id, &preset.name);
-                    let is_active =
-                        cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
-                    append_sub(CMD_PRESET_BASE + idx, label, is_active);
+                    let active = cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
+                    unsafe { append_menu_item(sub_menu, CMD_PRESET_BASE + idx, label, active) };
                     builtin_count += 1;
                 }
             }
 
-            let has_custom = cfg.presets.iter().any(|p| !p.is_builtin());
-            if has_custom && builtin_count > 0 {
-                let _ =
-                    unsafe { AppendMenuW(sub_menu, MF_SEPARATOR, 0, PCWSTR::null()) };
+            if builtin_count > 0 && cfg.presets.iter().any(|p| !p.is_builtin()) {
+                unsafe { append_menu_separator(sub_menu) };
             }
 
             for (idx, preset) in cfg.presets.iter().enumerate() {
                 if !preset.is_builtin() {
                     let label = i18n::preset_name(lang, &preset.id, &preset.name);
-                    let is_active =
-                        cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
-                    append_sub(CMD_PRESET_BASE + idx, label, is_active);
+                    let active = cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
+                    unsafe { append_menu_item(sub_menu, CMD_PRESET_BASE + idx, label, active) };
                 }
             }
 
-            let active_label = cfg.active_preset_id.as_deref().and_then(|active_id| {
-                cfg.presets
-                    .iter()
-                    .find(|p| p.id == active_id)
-                    .map(|p| i18n::preset_name(lang, &p.id, &p.name))
-            });
-            let submenu_title = match active_label {
-                Some(name) => format!("{} · {name}", tr(lang, TextKey::NavPresets)),
-                None => tr(lang, TextKey::NavPresets).to_string(),
-            };
-            let wide_title = to_wide(&submenu_title);
-            let attached = unsafe {
-                AppendMenuW(
-                    hmenu,
-                    MF_POPUP,
-                    sub_menu.0 as usize,
-                    PCWSTR(wide_title.as_ptr()),
-                )
-            };
-            if attached.is_err() {
-                let _ = unsafe { DestroyMenu(sub_menu) };
-            }
+            let title = preset_submenu_title(
+                &cfg,
+                lang,
+                cfg.active_preset_id.as_deref(),
+                TextKey::NavPresets,
+            );
+            unsafe { attach_popup_submenu(hmenu, sub_menu, &title) };
         }
 
-        // 2. Dedicated GPU-Exclusive Presets submenu (when GPU-only presets exist)
+        // 2. Dedicated GPU-Exclusive Presets submenu
         if cfg.presets.iter().any(|p| p.gpu_only) {
             if let Ok(gpu_menu) = unsafe { CreatePopupMenu() } {
                 for (idx, preset) in cfg.presets.iter().enumerate() {
                     if preset.gpu_only {
                         let label = i18n::preset_name(lang, &preset.id, &preset.name);
-                        let is_active =
+                        let active =
                             cfg.active_gpu_preset_id.as_deref() == Some(preset.id.as_str());
-                        let wide = to_wide(label);
-                        let flags = if is_active {
-                            MF_STRING | MF_CHECKED
-                        } else {
-                            MF_STRING
-                        };
-                        let _ =
-                            unsafe { AppendMenuW(gpu_menu, flags, CMD_PRESET_BASE + idx, PCWSTR(wide.as_ptr())) };
+                        unsafe { append_menu_item(gpu_menu, CMD_PRESET_BASE + idx, label, active) };
                     }
                 }
 
-                let active_gpu_label =
-                    cfg.active_gpu_preset_id.as_deref().and_then(|active_id| {
-                        cfg.presets
-                            .iter()
-                            .find(|p| p.id == active_id)
-                            .map(|p| i18n::preset_name(lang, &p.id, &p.name))
-                    });
-                let gpu_title = match active_gpu_label {
-                    Some(name) => format!("{} · {name}", tr(lang, TextKey::TrayGpuPresetsMenu)),
-                    None => tr(lang, TextKey::TrayGpuPresetsMenu).to_string(),
-                };
-                let wide_gpu_title = to_wide(&gpu_title);
-                let attached = unsafe {
-                    AppendMenuW(
-                        hmenu,
-                        MF_POPUP,
-                        gpu_menu.0 as usize,
-                        PCWSTR(wide_gpu_title.as_ptr()),
-                    )
-                };
-                if attached.is_err() {
-                    let _ = unsafe { DestroyMenu(gpu_menu) };
-                }
+                let title = preset_submenu_title(
+                    &cfg,
+                    lang,
+                    cfg.active_gpu_preset_id.as_deref(),
+                    TextKey::TrayGpuPresetsMenu,
+                );
+                unsafe { attach_popup_submenu(hmenu, gpu_menu, &title) };
             }
         }
     }
 
-    append_sep();
-    append(CMD_RECONNECT, tr(lang, TextKey::TrayReconnect), false);
-    append(CMD_QUIT, tr(lang, TextKey::TrayQuit), false);
+    unsafe {
+        append_menu_separator(hmenu);
+        append_menu_item(hmenu, CMD_RECONNECT, tr(lang, TextKey::TrayReconnect), false);
+        append_menu_item(hmenu, CMD_QUIT, tr(lang, TextKey::TrayQuit), false);
+    }
 
     let mut pt = POINT::default();
     let _ = unsafe { GetCursorPos(&mut pt) };

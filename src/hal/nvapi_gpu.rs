@@ -1,4 +1,4 @@
-//! Safe, zero-bloat native NVIDIA GPU RGB driver via dynamic `nvapi64.dll` I2C.
+//! Native NVIDIA GPU RGB driver via dynamic `nvapi64.dll` I2C.
 //!
 //! Dynamically loads `nvapi64.dll` via `LoadLibraryW` and resolves `nvapi_QueryInterface`
 //! with zero third-party crates and zero kernel/Ring-0 drivers. Every GPU probe is protected
@@ -303,12 +303,36 @@ type NvApiGpuGetPciIdentifiersFn =
 type NvApiI2cReadExFn = unsafe extern "C" fn(usize, *mut NvI2cInfoV3, *mut u32) -> i32;
 type NvApiI2cWriteExFn = unsafe extern "C" fn(usize, *mut NvI2cInfoV3, *mut u32) -> i32;
 
-unsafe fn query_nvapi_fn<T: Copy>(qi: NvApiQueryInterfaceFn, id: u32) -> Option<T> {
+unsafe fn require_nvapi_fn<T: Copy>(
+    qi: NvApiQueryInterfaceFn,
+    id: u32,
+    name: &str,
+) -> Result<T, String> {
     let ptr = unsafe { qi(id) };
     if ptr.is_null() {
-        return None;
+        return Err(format!("{name} interface not found"));
     }
-    Some(unsafe { std::mem::transmute_copy::<*const c_void, T>(&ptr) })
+    Ok(unsafe { std::mem::transmute_copy::<*const c_void, T>(&ptr) })
+}
+
+struct ModuleGuard(HMODULE);
+
+impl ModuleGuard {
+    fn into_inner(mut self) -> HMODULE {
+        let m = self.0;
+        self.0 = HMODULE::default();
+        m
+    }
+}
+
+impl Drop for ModuleGuard {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() && !self.0.0.is_null() {
+            unsafe {
+                let _ = FreeLibrary(self.0);
+            }
+        }
+    }
 }
 
 /// Shared RAII handle to dynamically loaded `nvapi64.dll`.
@@ -343,64 +367,40 @@ impl Drop for NvApiLibrary {
 impl NvApiLibrary {
     fn load() -> Result<Arc<Self>, String> {
         unsafe {
-            let module = LoadLibraryW(w!("nvapi64.dll"))
-                .map_err(|e| format!("nvapi64.dll unavailable: {e}"))?;
+            let guard = ModuleGuard(
+                LoadLibraryW(w!("nvapi64.dll"))
+                    .map_err(|e| format!("nvapi64.dll unavailable: {e}"))?,
+            );
 
-            let Some(raw_qi) = GetProcAddress(module, PCSTR(b"nvapi_QueryInterface\0".as_ptr()))
-            else {
-                let _ = FreeLibrary(module);
-                return Err("nvapi_QueryInterface export not found in nvapi64.dll".to_string());
-            };
+            let raw_qi = GetProcAddress(guard.0, PCSTR(b"nvapi_QueryInterface\0".as_ptr()))
+                .ok_or_else(|| "nvapi_QueryInterface export not found in nvapi64.dll".to_string())?;
             let qi: NvApiQueryInterfaceFn = std::mem::transmute_copy(&raw_qi);
 
-            let Some(fn_init): Option<NvApiInitializeFn> = query_nvapi_fn(qi, NVAPI_ID_INITIALIZE)
-            else {
-                let _ = FreeLibrary(module);
-                return Err("NvAPI_Initialize interface not found".to_string());
-            };
-            let Some(fn_unload): Option<NvApiUnloadFn> = query_nvapi_fn(qi, NVAPI_ID_UNLOAD) else {
-                let _ = FreeLibrary(module);
-                return Err("NvAPI_Unload interface not found".to_string());
-            };
-            let Some(fn_enum_gpus): Option<NvApiEnumPhysicalGpusFn> =
-                query_nvapi_fn(qi, NVAPI_ID_ENUM_PHYSICAL_GPUS)
-            else {
-                let _ = FreeLibrary(module);
-                return Err("NvAPI_EnumPhysicalGPUs interface not found".to_string());
-            };
-            let Some(fn_get_full_name): Option<NvApiGpuGetFullNameFn> =
-                query_nvapi_fn(qi, NVAPI_ID_GPU_GET_FULL_NAME)
-            else {
-                let _ = FreeLibrary(module);
-                return Err("NvAPI_GPU_GetFullName interface not found".to_string());
-            };
-            let Some(fn_get_pci_ids): Option<NvApiGpuGetPciIdentifiersFn> =
-                query_nvapi_fn(qi, NVAPI_ID_GPU_GET_PCI_IDENTIFIERS)
-            else {
-                let _ = FreeLibrary(module);
-                return Err("NvAPI_GPU_GetPCIIdentifiers interface not found".to_string());
-            };
-            let Some(fn_i2c_read_ex): Option<NvApiI2cReadExFn> =
-                query_nvapi_fn(qi, NVAPI_ID_I2C_READ_EX)
-            else {
-                let _ = FreeLibrary(module);
-                return Err("NvAPI_I2CReadEx interface not found".to_string());
-            };
-            let Some(fn_i2c_write_ex): Option<NvApiI2cWriteExFn> =
-                query_nvapi_fn(qi, NVAPI_ID_I2C_WRITE_EX)
-            else {
-                let _ = FreeLibrary(module);
-                return Err("NvAPI_I2CWriteEx interface not found".to_string());
-            };
+            let fn_init: NvApiInitializeFn =
+                require_nvapi_fn(qi, NVAPI_ID_INITIALIZE, "NvAPI_Initialize")?;
+            let fn_unload: NvApiUnloadFn =
+                require_nvapi_fn(qi, NVAPI_ID_UNLOAD, "NvAPI_Unload")?;
+            let fn_enum_gpus: NvApiEnumPhysicalGpusFn =
+                require_nvapi_fn(qi, NVAPI_ID_ENUM_PHYSICAL_GPUS, "NvAPI_EnumPhysicalGPUs")?;
+            let fn_get_full_name: NvApiGpuGetFullNameFn =
+                require_nvapi_fn(qi, NVAPI_ID_GPU_GET_FULL_NAME, "NvAPI_GPU_GetFullName")?;
+            let fn_get_pci_ids: NvApiGpuGetPciIdentifiersFn = require_nvapi_fn(
+                qi,
+                NVAPI_ID_GPU_GET_PCI_IDENTIFIERS,
+                "NvAPI_GPU_GetPCIIdentifiers",
+            )?;
+            let fn_i2c_read_ex: NvApiI2cReadExFn =
+                require_nvapi_fn(qi, NVAPI_ID_I2C_READ_EX, "NvAPI_I2CReadEx")?;
+            let fn_i2c_write_ex: NvApiI2cWriteExFn =
+                require_nvapi_fn(qi, NVAPI_ID_I2C_WRITE_EX, "NvAPI_I2CWriteEx")?;
 
             let status = fn_init();
             if status != NVAPI_OK {
-                let _ = FreeLibrary(module);
                 return Err(format!("NvAPI_Initialize failed with status {status}"));
             }
 
             Ok(Arc::new(Self {
-                module,
+                module: guard.into_inner(),
                 i2c_lock: Mutex::new(()),
                 fn_unload,
                 fn_enum_gpus,
@@ -569,47 +569,36 @@ impl Drop for NvApiGpuController {
 }
 
 impl GpuI2cSession {
+    fn write_regs(&self, addr7: u8, pairs: &[(u8, u8)]) -> Result<(), String> {
+        for &(reg, val) in pairs {
+            self.lib.i2c_write_reg_u8(self.gpu_handle, addr7, reg, val)?;
+        }
+        Ok(())
+    }
+
     fn init_direct_mode(&mut self) -> Result<(), String> {
         match self.protocol {
             GpuRgbProtocol::GainwardGalaxV2 => {
-                // Explicitly disable external 5V ARGB sync, arm live RAM Static/Direct mode
-                // at max hardware brightness so Aura Studio scales RGB smoothly (0..=100%).
-                // NEVER write 0x40 = 0x5A (MCU flash save).
-                self.lib
-                    .i2c_write_reg_u8(self.gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, GW_REG_SYNC, 0x00)?;
-                self.lib
-                    .i2c_write_reg_u8(self.gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, GW_REG_CTRL_2B, 0x00)?;
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
+                // Disable external 5V ARGB sync and arm live RAM direct mode at full brightness
+                // (never write 0x40 = 0x5A MCU flash save).
+                self.write_regs(
                     I2C_ADDR_GAINWARD_GALAX_V2,
-                    GW_REG_BRIGHTNESS,
-                    GW_BRIGHTNESS_MAX,
-                )?;
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
-                    I2C_ADDR_GAINWARD_GALAX_V2,
-                    GW_REG_MODE,
-                    GW_MODE_STATIC_DIRECT,
+                    &[
+                        (GW_REG_SYNC, 0x00),
+                        (GW_REG_CTRL_2B, 0x00),
+                        (GW_REG_BRIGHTNESS, GW_BRIGHTNESS_MAX),
+                        (GW_REG_MODE, GW_MODE_STATIC_DIRECT),
+                    ],
                 )?;
             }
             GpuRgbProtocol::PalitV2 => {
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
+                self.write_regs(
                     I2C_ADDR_PALIT_V2,
-                    PALIT_V2_REG_MODE,
-                    PALIT_V2_MODE_STATIC,
-                )?;
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
-                    I2C_ADDR_PALIT_V2,
-                    PALIT_V2_REG_CONTROL,
-                    PALIT_V2_CTRL_DIRECT,
-                )?;
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
-                    I2C_ADDR_PALIT_V2,
-                    PALIT_V2_REG_BRIGHTNESS,
-                    0xFF,
+                    &[
+                        (PALIT_V2_REG_MODE, PALIT_V2_MODE_STATIC),
+                        (PALIT_V2_REG_CONTROL, PALIT_V2_CTRL_DIRECT),
+                        (PALIT_V2_REG_BRIGHTNESS, 0xFF),
+                    ],
                 )?;
             }
         }
@@ -621,27 +610,18 @@ impl GpuI2cSession {
     fn write_hw_off(&mut self) -> Result<(), String> {
         match self.protocol {
             GpuRgbProtocol::GainwardGalaxV2 => {
-                self.lib
-                    .i2c_write_reg_u8(self.gpu_handle, I2C_ADDR_GAINWARD_GALAX_V2, GW_REG_SYNC, 0x00)?;
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
+                self.write_regs(
                     I2C_ADDR_GAINWARD_GALAX_V2,
-                    GW_REG_MODE,
-                    GW_MODE_OFF,
+                    &[(GW_REG_SYNC, 0x00), (GW_REG_MODE, GW_MODE_OFF)],
                 )?;
             }
             GpuRgbProtocol::PalitV2 => {
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
+                self.write_regs(
                     I2C_ADDR_PALIT_V2,
-                    PALIT_V2_REG_MODE,
-                    PALIT_V2_MODE_STATIC,
-                )?;
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
-                    I2C_ADDR_PALIT_V2,
-                    PALIT_V2_REG_CONTROL,
-                    PALIT_V2_CTRL_OFF,
+                    &[
+                        (PALIT_V2_REG_MODE, PALIT_V2_MODE_STATIC),
+                        (PALIT_V2_REG_CONTROL, PALIT_V2_CTRL_OFF),
+                    ],
                 )?;
             }
         }
@@ -667,19 +647,13 @@ impl GpuI2cSession {
                 )?;
             }
             GpuRgbProtocol::PalitV2 => {
-                self.lib
-                    .i2c_write_reg_u8(self.gpu_handle, I2C_ADDR_PALIT_V2, PALIT_V2_REG_RED, rgb[0])?;
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
+                self.write_regs(
                     I2C_ADDR_PALIT_V2,
-                    PALIT_V2_REG_GREEN,
-                    rgb[1],
-                )?;
-                self.lib.i2c_write_reg_u8(
-                    self.gpu_handle,
-                    I2C_ADDR_PALIT_V2,
-                    PALIT_V2_REG_BLUE,
-                    rgb[2],
+                    &[
+                        (PALIT_V2_REG_RED, rgb[0]),
+                        (PALIT_V2_REG_GREEN, rgb[1]),
+                        (PALIT_V2_REG_BLUE, rgb[2]),
+                    ],
                 )?;
             }
         }

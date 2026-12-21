@@ -1,6 +1,6 @@
 //! Reusable Light & Dark adaptive SaaS UI controls shared across Studio, Presets, Devices, and Settings.
 
-use nsh_base::{SliderValue, button, slider, switch};
+use nsh_base::{ButtonElement, SliderValue, TooltipElement, button, slider, switch, tooltip};
 use nsh_core::prelude::*;
 
 use crate::i18n::{TextKey, tr};
@@ -267,22 +267,8 @@ pub fn refresh_devices_button() -> impl IntoElement {
         .justify_center()
         .gap_1p5()
         .child(
-            when(store::is_refreshing, || {
-                view()
-                    .size(px(14.0))
-                    .items_center()
-                    .justify_center()
-                    .animate_spin()
-                    .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
-            })
-            .otherwise(|| {
-                view()
-                    .size(px(14.0))
-                    .items_center()
-                    .justify_center()
-                    .animate_none()
-                    .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()))
-            }),
+            when(store::is_refreshing, || refresh_icon_box(true))
+                .otherwise(|| refresh_icon_box(false)),
         )
         .child(
             text(move || tr(store::lang(), TextKey::BtnReconnect))
@@ -290,4 +276,202 @@ pub fn refresh_devices_button() -> impl IntoElement {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::text_primary()),
         )
+}
+
+fn refresh_icon_box(spinning: bool) -> View {
+    let base = view()
+        .size(px(14.0))
+        .items_center()
+        .justify_center()
+        .child(svg_icon_adaptive(ICON_REFRESH, 13.0, theme::accent_cyan()));
+    if spinning {
+        base.animate_spin()
+    } else {
+        base.animate_none()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Internal UI helpers shared across Studio, Presets, Preview, Sidebar, Titlebar
+// ---------------------------------------------------------------------------
+
+/// Color scheme for stateful toggle / tab / pill buttons.
+#[derive(Clone, Copy)]
+pub(crate) struct TogglePalette {
+    pub active_bg: AdaptiveColor,
+    pub active_border: AdaptiveColor,
+    pub active_hover: AdaptiveColor,
+    pub inactive_bg: AdaptiveColor,
+    pub inactive_border: AdaptiveColor,
+}
+
+impl TogglePalette {
+    pub(crate) fn cyan_surface() -> Self {
+        Self {
+            active_bg: theme::accent_cyan_dim(),
+            active_border: theme::accent_cyan(),
+            active_hover: theme::accent_cyan_hover(),
+            inactive_bg: theme::bg_surface(),
+            inactive_border: theme::border_subtle(),
+        }
+    }
+
+    pub(crate) fn cyan_transparent() -> Self {
+        Self {
+            active_bg: theme::accent_cyan_dim(),
+            active_border: theme::accent_cyan(),
+            active_hover: theme::accent_cyan_hover(),
+            inactive_bg: theme::transparent(),
+            inactive_border: theme::transparent(),
+        }
+    }
+
+    pub(crate) fn cyan_card() -> Self {
+        Self {
+            active_bg: theme::accent_cyan_dim(),
+            active_border: theme::accent_cyan(),
+            active_hover: theme::accent_cyan_hover(),
+            inactive_bg: theme::bg_card(),
+            inactive_border: theme::border_default(),
+        }
+    }
+}
+
+/// Reusable stateful toggle pill / tab button with reactive border, background, and hover.
+pub(crate) fn toggle_button(
+    h_pt: f32,
+    radius_pt: f32,
+    palette: TogglePalette,
+    selected: impl Fn() -> bool + Copy + 'static,
+    on_click: impl Fn() + 'static,
+) -> ButtonElement {
+    button()
+        .on_press(on_click)
+        .cursor_pointer()
+        .h(px(h_pt))
+        .rounded(px(radius_pt))
+        .border_1()
+        .border_color(move || {
+            if selected() {
+                palette.active_border
+            } else {
+                palette.inactive_border
+            }
+        })
+        .bg(move || {
+            if selected() {
+                palette.active_bg
+            } else {
+                palette.inactive_bg
+            }
+        })
+        .hover(move |s| {
+            if selected() {
+                s.bg(palette.active_hover)
+            } else {
+                s.bg(theme::bg_hover())
+            }
+        })
+        .flex_row()
+        .items_center()
+}
+
+/// Standard secondary surface pill button (`bg_surface`, `border_default`, hover highlight).
+pub(crate) fn surface_button(
+    h_pt: f32,
+    radius_pt: f32,
+    on_click: impl Fn() + 'static,
+) -> ButtonElement {
+    button()
+        .on_press(on_click)
+        .cursor_pointer()
+        .h(px(h_pt))
+        .rounded(px(radius_pt))
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_default())
+        .hover(|s| s.bg(theme::bg_hover()).border_color(theme::border_strong()))
+        .active(|s| s.opacity(0.8))
+        .flex_row()
+        .items_center()
+}
+
+/// Soft cyan call-to-action pill button (`accent_cyan_dim` fill + `accent_cyan` border).
+pub(crate) fn cyan_cta_button(
+    h_pt: f32,
+    radius_pt: f32,
+    on_click: impl Fn() + 'static,
+) -> ButtonElement {
+    button()
+        .on_press(on_click)
+        .cursor_pointer()
+        .h(px(h_pt))
+        .rounded(px(radius_pt))
+        .bg(theme::accent_cyan_dim())
+        .border_1()
+        .border_color(theme::accent_cyan())
+        .hover(|s| {
+            s.bg(theme::accent_cyan_hover())
+                .border_color(theme::accent_cyan_bright())
+        })
+        .active(|s| s.opacity(0.82))
+        .flex_row()
+        .items_center()
+}
+
+/// Adaptive compact pill badge with explicit foreground, background, and border tokens.
+pub(crate) fn pill_badge(
+    label: impl Fn() -> String + 'static,
+    fg: AdaptiveColor,
+    bg: AdaptiveColor,
+    border: AdaptiveColor,
+) -> View {
+    view()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .items_center()
+        .justify_center()
+        .child(
+            text(label)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(fg),
+        )
+}
+
+/// Adaptive elevated tooltip popup with configurable placement and show delay.
+pub(crate) fn styled_tooltip(
+    placement: Placement,
+    delay_ms: f64,
+    label: impl Fn() -> String + 'static,
+) -> TooltipElement {
+    tooltip()
+        .placement(placement)
+        .delay(delay_ms)
+        .px_2p5()
+        .py_1()
+        .rounded(px(6.0))
+        .bg(theme::bg_elevated())
+        .border_1()
+        .border_color(theme::border_default())
+        .child(
+            text(label)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::text_primary()),
+        )
+}
+
+/// Layout callback that tracks an element's width into a `Signal<f32>` once above `min_w`.
+pub(crate) fn track_width(sig: Signal<f32>, min_w: f32) -> impl Fn(&Bounds<Points>) + 'static {
+    move |ev: &Bounds<Points>| {
+        let w = ev.size.width.0;
+        if w > min_w && (w - sig.get_untracked()).abs() > 1.0 {
+            sig.set(w);
+        }
+    }
 }

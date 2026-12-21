@@ -1,17 +1,18 @@
-//! Lighting Studio page (Aura Studio v3):
+//! Lighting Studio page:
 //! - Collapsible 3D Live Chassis Preview
 //! - Adaptive Light & Dark Zone Scope selector + Active Preset linkage + Live/Sandbox Preview mode
-//! - Unmissable Pending Draft Action Strip (`Apply to Hardware` / `Discard`)
-//! - Uniform 4-column native CSS Grid of all 14 Effect Modes with bespoke SVG glyphs & category accents
+//! - Pending Draft Action Strip (`Apply to Hardware` / `Discard`)
+//! - Responsive native CSS Grid of all 14 Effect Modes with inline SVG glyphs & category accents
 //! - Studio Tuning Toolbar + collapsible Inline Tuning Tutorial Guide
 //! - Color & 3-Stop Palette Studio (NSH 2D HSB color_area + Hue slider + Hex field + 12 swatches)
 //! - Motion & Tuning deck with live 24-LED diffuser + waveform Direct2D simulator strip
 
 use std::f32::consts::TAU;
+use std::sync::Arc;
 
 use nsh_base::{
     ColorChannel, ColorFormat, ColorPickerEvent, ColorSpace, button, color_area, color_field,
-    color_picker, color_slider, tooltip,
+    color_picker, color_slider,
 };
 use nsh_core::canvas::{CanvasGradient, LineCap, LineJoin};
 use nsh_core::prelude::*;
@@ -22,7 +23,10 @@ use crate::engine::config::{
 use crate::engine::effects::{RenderContext, render_effect, sample_palette3};
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store::{self, AppPage, EditTarget, PresetsSubView};
-use crate::ui::controls::{card, labeled_slider, section_title, styled_switch};
+use crate::ui::controls::{
+    TogglePalette, card, labeled_slider, section_title, styled_switch, styled_tooltip,
+    toggle_button, track_width,
+};
 use crate::ui::icons::{
     self, ICON_ACTIVITY, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_EYE, ICON_INFO, ICON_LINK,
     ICON_PALETTE, ICON_PRESETS, ICON_THERMOMETER, ICON_UNDO, ICON_VOLUME, ICON_ZAP,
@@ -63,6 +67,13 @@ pub fn studio_page() -> impl IntoElement {
 // ===========================================================================
 // 1. Zone Scope Selector Bar + Active Preset Linkage + Quick Preview Toggle
 // ===========================================================================
+
+fn format_colon_label(lang: ResolvedLang, prefix: &str, value: &str) -> String {
+    match lang {
+        ResolvedLang::EnUs => format!("{prefix}: {value}"),
+        ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => format!("{prefix}：{value}"),
+    }
+}
 
 fn active_preset_label(lang: ResolvedLang, cfg: &AppConfig, target: &EditTarget) -> Option<String> {
     let target_is_gpu = match target {
@@ -132,60 +143,30 @@ fn zone_scope_bar() -> impl IntoElement {
                 .items_center()
                 .gap_1p5()
                 .child(
-                    button()
-                        .on_press(|| store::set_target(EditTarget::Global))
-                        .cursor_pointer()
-                        .h(px(28.0))
-                        .px_2p5()
-                        .rounded(px(8.0))
-                        .border_1()
-                        .border_color(move || {
-                            if is_global() {
-                                theme::accent_cyan()
-                            } else {
-                                theme::border_subtle()
-                            }
-                        })
-                        .bg(move || {
-                            if is_global() {
-                                theme::accent_cyan_dim()
-                            } else {
-                                theme::bg_surface()
-                            }
-                        })
-                        .hover(move |s| {
-                            if is_global() {
-                                s.bg(theme::accent_cyan_hover())
-                            } else {
-                                s.bg(theme::bg_hover())
-                            }
-                        })
-                        .flex_row()
-                        .items_center()
-                        .gap_1p5()
-                        .child(icons::svg_icon_adaptive_reactive(
-                            ICON_LINK,
-                            13.0,
-                            move || {
+                    toggle_button(28.0, 8.0, TogglePalette::cyan_surface(), is_global, || {
+                        store::set_target(EditTarget::Global);
+                    })
+                    .px_2p5()
+                    .gap_1p5()
+                    .child(icons::svg_icon_adaptive_reactive(ICON_LINK, 13.0, move || {
+                        if is_global() {
+                            theme::accent_cyan()
+                        } else {
+                            theme::text_secondary()
+                        }
+                    }))
+                    .child(
+                        text(move || tr(store::lang(), TextKey::ScopeSyncAll))
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(move || {
                                 if is_global() {
                                     theme::accent_cyan()
                                 } else {
-                                    theme::text_secondary()
+                                    theme::text_primary()
                                 }
-                            },
-                        ))
-                        .child(
-                            text(move || tr(store::lang(), TextKey::ScopeSyncAll))
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || {
-                                    if is_global() {
-                                        theme::accent_cyan()
-                                    } else {
-                                        theme::text_primary()
-                                    }
-                                }),
-                        ),
+                            }),
+                    ),
                 )
                 .child(
                     view()
@@ -199,87 +180,64 @@ fn zone_scope_bar() -> impl IntoElement {
                     |z| (z.id.clone(), z.kind),
                     |zone_sig, _| {
                         let initial_zone = zone_sig.get_untracked();
-                        let zone_id = initial_zone.id;
+                        let zid: Arc<str> = Arc::from(initial_zone.id.as_str());
                         let zone_kind = initial_zone.kind;
-                        let id_for_press = zone_id.clone();
-                        let id_for_sel = zone_id.clone();
+                        let id_for_press = Arc::clone(&zid);
                         let is_selected = computed(move || {
-                            store::state()
-                                .with(|s| s.target.get() == EditTarget::Zone(id_for_sel.clone()))
+                            store::state().with(|s| match s.target.get() {
+                                EditTarget::Zone(ref t) => t.as_str() == zid.as_ref(),
+                                EditTarget::Global => false,
+                            })
                         });
 
-                        button()
-                            .on_press(move || {
-                                store::set_target(EditTarget::Zone(id_for_press.clone()))
-                            })
-                            .cursor_pointer()
-                            .h(px(28.0))
-                            .px_2p5()
-                            .rounded(px(8.0))
-                            .border_1()
-                            .border_color(move || {
+                        toggle_button(
+                            28.0,
+                            8.0,
+                            TogglePalette::cyan_surface(),
+                            move || is_selected.get(),
+                            move || store::set_target(EditTarget::Zone(id_for_press.to_string())),
+                        )
+                        .px_2p5()
+                        .gap_1p5()
+                        .child(icons::svg_icon_adaptive_reactive(
+                            icons::icon_for_zone_kind(zone_kind.id()),
+                            13.0,
+                            move || {
                                 if is_selected.get() {
                                     theme::accent_cyan()
                                 } else {
-                                    theme::border_subtle()
+                                    theme::text_secondary()
                                 }
-                            })
-                            .bg(move || {
-                                if is_selected.get() {
-                                    theme::accent_cyan_dim()
-                                } else {
-                                    theme::bg_surface()
-                                }
-                            })
-                            .hover(move |s| {
-                                if is_selected.get() {
-                                    s.bg(theme::accent_cyan_hover())
-                                } else {
-                                    s.bg(theme::bg_hover())
-                                }
-                            })
-                            .flex_row()
-                            .items_center()
-                            .gap_1p5()
-                            .child(icons::svg_icon_adaptive_reactive(
-                                icons::icon_for_zone_kind(zone_kind.id()),
-                                13.0,
-                                move || {
+                            },
+                        ))
+                        .child(view().size(px(7.0)).rounded_full().bg(move || {
+                            let cfg = store::effective_studio_config();
+                            let z = zone_sig.get();
+                            if !cfg.master_power || !z.enabled {
+                                return theme::text_muted();
+                            }
+                            let c = if cfg.sync_all {
+                                cfg.global_effect.primary
+                            } else {
+                                z.effect.primary
+                            };
+                            theme::solid(rgb_u8(c.r, c.g, c.b))
+                        }))
+                        .child(
+                            text(move || zone_sig.get().name)
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || {
+                                    let z = zone_sig.get();
                                     if is_selected.get() {
                                         theme::accent_cyan()
+                                    } else if z.enabled {
+                                        theme::text_primary()
                                     } else {
-                                        theme::text_secondary()
+                                        theme::text_muted()
                                     }
-                                },
-                            ))
-                            .child(view().size(px(7.0)).rounded_full().bg(move || {
-                                let cfg = store::effective_studio_config();
-                                let z = zone_sig.get();
-                                if !cfg.master_power || !z.enabled {
-                                    return theme::text_muted();
-                                }
-                                let c = if cfg.sync_all {
-                                    cfg.global_effect.primary
-                                } else {
-                                    z.effect.primary
-                                };
-                                theme::solid(rgb_u8(c.r, c.g, c.b))
-                            }))
-                            .child(
-                                text(move || zone_sig.get().name)
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(move || {
-                                        let z = zone_sig.get();
-                                        if is_selected.get() {
-                                            theme::accent_cyan()
-                                        } else if z.enabled {
-                                            theme::text_primary()
-                                        } else {
-                                            theme::text_muted()
-                                        }
-                                    }),
-                            )
+                                }),
+                        )
                     },
                 )),
         )
@@ -352,14 +310,7 @@ fn active_preset_pill() -> impl IntoElement {
                 let cfg = store::effective_studio_config();
                 let tgt = store::state().with(|s| s.target.get());
                 match active_preset_label(lang, &cfg, &tgt) {
-                    Some(name) => match lang {
-                        ResolvedLang::EnUs => {
-                            format!("{}: {name}", tr(lang, TextKey::LabelCurrentPreset))
-                        }
-                        ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => {
-                            format!("{}：{name}", tr(lang, TextKey::LabelCurrentPreset))
-                        }
-                    },
+                    Some(name) => format_colon_label(lang, tr(lang, TextKey::LabelCurrentPreset), &name),
                     None => tr(lang, TextKey::BtnBrowsePresets).to_string(),
                 }
             })
@@ -456,9 +407,48 @@ fn quick_sandbox_pill() -> impl IntoElement {
         )
 }
 
-/// Sleek segmented `Live Sync` / `Preview Only` control used in the Studio tuning workspace bar.
+fn sync_mode_segment(
+    want_sandbox: bool,
+    icon_svg: &'static str,
+    label_key: TextKey,
+    accent: AdaptiveColor,
+    palette: TogglePalette,
+) -> impl IntoElement {
+    let active = move || store::preview_only() == want_sandbox;
+
+    toggle_button(24.0, 6.0, palette, active, move || {
+        if store::state().with(|s| s.preview_only.get_untracked()) != want_sandbox {
+            store::set_preview_only(want_sandbox);
+        }
+    })
+    .px_2p5()
+    .gap_1p5()
+    .child(icons::svg_icon_adaptive_reactive(icon_svg, 12.0, move || {
+        if active() { accent } else { theme::text_muted() }
+    }))
+    .child(
+        text(move || tr(store::lang(), label_key))
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(move || {
+                if active() {
+                    accent
+                } else {
+                    theme::text_secondary()
+                }
+            }),
+    )
+}
+
+/// Segmented `Live Sync` / `Preview Only` control used in the Studio tuning workspace bar.
 fn sync_mode_segmented_control() -> impl IntoElement {
-    let is_sandbox = store::preview_only;
+    let amber_palette = TogglePalette {
+        active_bg: theme::accent_warn_dim(),
+        active_border: theme::accent_amber(),
+        active_hover: theme::accent_warn_dim(),
+        inactive_bg: theme::transparent(),
+        inactive_border: theme::transparent(),
+    };
 
     view()
         .flex_row()
@@ -469,126 +459,20 @@ fn sync_mode_segmented_control() -> impl IntoElement {
         .bg(theme::bg_surface())
         .border_1()
         .border_color(theme::border_subtle())
-        .child(
-            button()
-                .on_press(|| {
-                    if store::state().with(|s| s.preview_only.get_untracked()) {
-                        store::set_preview_only(false);
-                    }
-                })
-                .cursor_pointer()
-                .h(px(24.0))
-                .px_2p5()
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(move || {
-                    if !is_sandbox() {
-                        theme::accent_cyan()
-                    } else {
-                        theme::transparent()
-                    }
-                })
-                .bg(move || {
-                    if !is_sandbox() {
-                        theme::accent_cyan_dim()
-                    } else {
-                        theme::transparent()
-                    }
-                })
-                .hover(move |s| {
-                    if !is_sandbox() {
-                        s.bg(theme::accent_cyan_hover())
-                    } else {
-                        s.bg(theme::bg_hover())
-                    }
-                })
-                .flex_row()
-                .items_center()
-                .gap_1p5()
-                .child(icons::svg_icon_adaptive_reactive(
-                    ICON_ZAP,
-                    12.0,
-                    move || {
-                        if !is_sandbox() {
-                            theme::accent_cyan()
-                        } else {
-                            theme::text_muted()
-                        }
-                    },
-                ))
-                .child(
-                    text(move || tr(store::lang(), TextKey::ModeLiveSync))
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || {
-                            if !is_sandbox() {
-                                theme::accent_cyan()
-                            } else {
-                                theme::text_secondary()
-                            }
-                        }),
-                ),
-        )
-        .child(
-            button()
-                .on_press(|| {
-                    if !store::state().with(|s| s.preview_only.get_untracked()) {
-                        store::set_preview_only(true);
-                    }
-                })
-                .cursor_pointer()
-                .h(px(24.0))
-                .px_2p5()
-                .rounded(px(6.0))
-                .border_1()
-                .border_color(move || {
-                    if is_sandbox() {
-                        theme::accent_amber()
-                    } else {
-                        theme::transparent()
-                    }
-                })
-                .bg(move || {
-                    if is_sandbox() {
-                        theme::accent_warn_dim()
-                    } else {
-                        theme::transparent()
-                    }
-                })
-                .hover(move |s| {
-                    if is_sandbox() {
-                        s.bg(theme::accent_warn_dim())
-                    } else {
-                        s.bg(theme::bg_hover())
-                    }
-                })
-                .flex_row()
-                .items_center()
-                .gap_1p5()
-                .child(icons::svg_icon_adaptive_reactive(
-                    ICON_EYE,
-                    12.0,
-                    move || {
-                        if is_sandbox() {
-                            theme::accent_amber()
-                        } else {
-                            theme::text_muted()
-                        }
-                    },
-                ))
-                .child(
-                    text(move || tr(store::lang(), TextKey::ModePreviewSandbox))
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || {
-                            if is_sandbox() {
-                                theme::accent_amber()
-                            } else {
-                                theme::text_secondary()
-                            }
-                        }),
-                ),
-        )
+        .child(sync_mode_segment(
+            false,
+            ICON_ZAP,
+            TextKey::ModeLiveSync,
+            theme::accent_cyan(),
+            TogglePalette::cyan_transparent(),
+        ))
+        .child(sync_mode_segment(
+            true,
+            ICON_EYE,
+            TextKey::ModePreviewSandbox,
+            theme::accent_amber(),
+            amber_palette,
+        ))
 }
 
 /// High-visibility Draft Action Strip displayed whenever unapplied sandbox edits exist.
@@ -1082,6 +966,80 @@ fn studio_tuning_toolbar() -> impl IntoElement {
         )
 }
 
+fn tutorial_panel_header(
+    icon_svg: &'static str,
+    icon_bg: AdaptiveColor,
+    icon_fg: AdaptiveColor,
+    title_key: TextKey,
+    body_key: TextKey,
+) -> View {
+    view()
+        .gap_2()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    view()
+                        .size(px(24.0))
+                        .rounded(px(6.0))
+                        .flex_shrink(0.0)
+                        .bg(icon_bg)
+                        .items_center()
+                        .justify_center()
+                        .child(icons::svg_icon_adaptive(icon_svg, 13.0, icon_fg)),
+                )
+                .child(
+                    text(move || tr(store::lang(), title_key))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text_primary()),
+                ),
+        )
+        .child(
+            text(move || tr(store::lang(), body_key))
+                .text_xs()
+                .text_color(theme::text_secondary()),
+        )
+}
+
+fn guide_link_button(show_book_icon: bool, bg: AdaptiveColor) -> impl IntoElement {
+    button()
+        .on_press(|| store::open_presets_guide())
+        .cursor_pointer()
+        .flex_shrink(0.0)
+        .h(px(26.0))
+        .px_2p5()
+        .rounded(px(7.0))
+        .bg(bg)
+        .border_1()
+        .border_color(theme::border_default())
+        .hover(|s| {
+            s.bg(theme::accent_cyan_dim())
+                .border_color(theme::accent_cyan())
+        })
+        .active(|s| s.opacity(0.82))
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .child(when(
+            move || show_book_icon,
+            || icons::svg_icon_adaptive(ICON_BOOK, 12.0, theme::accent_cyan()),
+        ))
+        .child(
+            text(move || tr(store::lang(), TextKey::StudioGuideLink))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::accent_cyan()),
+        )
+        .child(icons::svg_icon_adaptive(
+            ICON_ARROW_RIGHT,
+            12.0,
+            theme::accent_cyan(),
+        ))
+}
+
 fn inline_tuning_tutorial_card() -> impl IntoElement {
     when(store::show_tuning_tutorial, || {
         view()
@@ -1096,16 +1054,9 @@ fn inline_tuning_tutorial_card() -> impl IntoElement {
                 view()
                     .w_full()
                     .grid()
-                    .grid_cols(move || {
-                        if store::content_w() < 680.0 {
-                            1u16
-                        } else {
-                            2u16
-                        }
-                    })
+                    .grid_cols(move || if store::content_w() < 680.0 { 1u16 } else { 2u16 })
                     .gap_4()
                     .child(
-                        // Left column: 3-color palette pairing guide
                         view()
                             .w_full()
                             .min_w(px(0.0))
@@ -1114,43 +1065,15 @@ fn inline_tuning_tutorial_card() -> impl IntoElement {
                             .bg(theme::bg_surface())
                             .border_1()
                             .border_color(theme::border_subtle())
-                            .gap_2()
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        view()
-                                            .size(px(24.0))
-                                            .rounded(px(6.0))
-                                            .flex_shrink(0.0)
-                                            .bg(theme::accent_cyan_dim())
-                                            .items_center()
-                                            .justify_center()
-                                            .child(icons::svg_icon_adaptive(
-                                                ICON_PALETTE,
-                                                13.0,
-                                                theme::accent_cyan(),
-                                            )),
-                                    )
-                                    .child(
-                                        text(move || {
-                                            tr(store::lang(), TextKey::TutorialColorTitle)
-                                        })
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme::text_primary()),
-                                    ),
-                            )
-                            .child(
-                                text(move || tr(store::lang(), TextKey::TutorialColorBody))
-                                    .text_xs()
-                                    .text_color(theme::text_secondary()),
-                            ),
+                            .child(tutorial_panel_header(
+                                ICON_PALETTE,
+                                theme::accent_cyan_dim(),
+                                theme::accent_cyan(),
+                                TextKey::TutorialColorTitle,
+                                TextKey::TutorialColorBody,
+                            )),
                     )
                     .child(
-                        // Right column: 5 motion sliders guide + subtle Presets Guide link
                         view()
                             .w_full()
                             .min_w(px(0.0))
@@ -1161,87 +1084,19 @@ fn inline_tuning_tutorial_card() -> impl IntoElement {
                             .border_color(theme::border_subtle())
                             .justify_between()
                             .gap_2p5()
-                            .child(
-                                view()
-                                    .gap_2()
-                                    .child(
-                                        view()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                view()
-                                                    .size(px(24.0))
-                                                    .rounded(px(6.0))
-                                                    .flex_shrink(0.0)
-                                                    .bg(theme::accent_violet_dim())
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .child(icons::svg_icon_adaptive(
-                                                        ICON_ACTIVITY,
-                                                        13.0,
-                                                        theme::accent_violet(),
-                                                    )),
-                                            )
-                                            .child(
-                                                text(move || {
-                                                    tr(store::lang(), TextKey::TutorialMotionTitle)
-                                                })
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(theme::text_primary()),
-                                            ),
-                                    )
-                                    .child(
-                                        text(move || {
-                                            tr(store::lang(), TextKey::TutorialMotionBody)
-                                        })
-                                        .text_xs()
-                                        .text_color(theme::text_secondary()),
-                                    ),
-                            )
+                            .child(tutorial_panel_header(
+                                ICON_ACTIVITY,
+                                theme::accent_violet_dim(),
+                                theme::accent_violet(),
+                                TextKey::TutorialMotionTitle,
+                                TextKey::TutorialMotionBody,
+                            ))
                             .child(
                                 view()
                                     .w_full()
                                     .flex_row()
                                     .justify_end()
-                                    .child(
-                                        button()
-                                            .on_press(|| store::open_presets_guide())
-                                            .cursor_pointer()
-                                            .h(px(26.0))
-                                            .px_2p5()
-                                            .rounded(px(7.0))
-                                            .bg(theme::bg_card())
-                                            .border_1()
-                                            .border_color(theme::border_default())
-                                            .hover(|s| {
-                                                s.bg(theme::accent_cyan_dim())
-                                                    .border_color(theme::accent_cyan())
-                                            })
-                                            .active(|s| s.opacity(0.82))
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .child(icons::svg_icon_adaptive(
-                                                ICON_BOOK,
-                                                12.0,
-                                                theme::accent_cyan(),
-                                            ))
-                                            .child(
-                                                text(move || {
-                                                    tr(store::lang(), TextKey::StudioGuideLink)
-                                                })
-                                                .text_xs()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(theme::accent_cyan()),
-                                            )
-                                            .child(icons::svg_icon_adaptive(
-                                                ICON_ARROW_RIGHT,
-                                                12.0,
-                                                theme::accent_cyan(),
-                                            )),
-                                    ),
+                                    .child(guide_link_button(true, theme::bg_card())),
                             ),
                     ),
             )
@@ -1285,96 +1140,53 @@ fn reset_target_preset_label(lang: ResolvedLang) -> Option<String> {
 fn reset_preset_default_pill() -> impl IntoElement {
     let modified = store::is_modified_from_preset_default;
 
-    button()
-        .on_press(|| store::reset_to_preset_default())
-        .cursor_pointer()
-        .h(px(24.0))
-        .px_2p5()
-        .rounded_full()
-        .border_1()
-        .border_color(move || {
-            if modified() {
-                theme::accent_cyan()
-            } else {
-                theme::border_subtle()
-            }
-        })
-        .bg(move || {
-            if modified() {
-                theme::accent_cyan_dim()
-            } else {
-                theme::bg_surface()
-            }
-        })
-        .hover(move |s| {
-            if modified() {
-                s.bg(theme::accent_cyan_hover())
-                    .border_color(theme::accent_cyan_bright())
-            } else {
-                s.bg(theme::bg_hover()).border_color(theme::border_default())
-            }
-        })
-        .active(|s| s.opacity(0.82))
-        .transition_colors()
-        .duration(180.0_f32)
-        .ease_out()
-        .flex_row()
-        .items_center()
-        .gap_1()
-        .child(icons::svg_icon_adaptive_reactive(
-            ICON_UNDO,
-            12.0,
-            move || {
+    toggle_button(24.0, 999.0, TogglePalette::cyan_surface(), modified, || {
+        store::reset_to_preset_default();
+    })
+    .px_2p5()
+    .hover(move |s| {
+        if modified() {
+            s.bg(theme::accent_cyan_hover())
+                .border_color(theme::accent_cyan_bright())
+        } else {
+            s.bg(theme::bg_hover()).border_color(theme::border_default())
+        }
+    })
+    .active(|s| s.opacity(0.82))
+    .transition_colors()
+    .duration(180.0_f32)
+    .ease_out()
+    .gap_1()
+    .child(icons::svg_icon_adaptive_reactive(ICON_UNDO, 12.0, move || {
+        if modified() {
+            theme::accent_cyan()
+        } else {
+            theme::text_muted()
+        }
+    }))
+    .child(
+        text(move || tr(store::lang(), TextKey::BtnResetPresetDefault))
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(move || {
                 if modified() {
                     theme::accent_cyan()
                 } else {
-                    theme::text_muted()
+                    theme::text_secondary()
                 }
-            },
-        ))
-        .child(
-            text(move || tr(store::lang(), TextKey::BtnResetPresetDefault))
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || {
-                    if modified() {
-                        theme::accent_cyan()
-                    } else {
-                        theme::text_secondary()
-                    }
-                })
-                .transition_colors()
-                .duration(180.0_f32)
-                .ease_out(),
-        )
-        .tooltip(
-            tooltip()
-                .placement(Placement::Top)
-                .delay(220.0)
-                .px_2p5()
-                .py_1()
-                .rounded(px(6.0))
-                .bg(theme::bg_elevated())
-                .border_1()
-                .border_color(theme::border_default())
-                .child(
-                    text(move || {
-                        let lang = store::lang();
-                        let base = tr(lang, TextKey::TooltipResetPreset);
-                        match reset_target_preset_label(lang) {
-                            Some(name) => match lang {
-                                ResolvedLang::EnUs => format!("{base}: {name}"),
-                                ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => {
-                                    format!("{base}：{name}")
-                                }
-                            },
-                            None => base.to_string(),
-                        }
-                    })
-                    .text_xs()
-                    .text_color(theme::text_primary()),
-                ),
-        )
+            })
+            .transition_colors()
+            .duration(180.0_f32)
+            .ease_out(),
+    )
+    .tooltip(styled_tooltip(Placement::Top, 220.0, || {
+        let lang = store::lang();
+        let base = tr(lang, TextKey::TooltipResetPreset);
+        match reset_target_preset_label(lang) {
+            Some(name) => format_colon_label(lang, base, &name),
+            None => base.to_string(),
+        }
+    }))
 }
 
 fn color_studio_card() -> impl IntoElement {
@@ -1470,12 +1282,7 @@ fn color_studio_card() -> impl IntoElement {
                     .w_full()
                     .h(px(30.0))
                     .cursor_pointer()
-                    .on_layout(move |ev: &Bounds<Points>| {
-                        let w = ev.size.width.0;
-                        if w > 60.0 && (w - bar_w.get_untracked()).abs() > 1.0 {
-                            bar_w.set(w);
-                        }
-                    })
+                    .on_layout(track_width(bar_w, 60.0))
                     .on_press(move |ev: &PressEvent| {
                         let w = bar_w.get_untracked().max(1.0);
                         let frac = (ev.position.x.0 / w).clamp(0.0, 1.0);
@@ -1618,46 +1425,14 @@ fn color_slot_tab(slot: u8, label_key: TextKey) -> impl IntoElement {
         }
     };
 
-    button()
-        .on_press(move || store::set_color_slot(slot))
-        .flex_1()
-        .h(px(30.0))
-        .px_2p5()
-        .rounded(px(8.0))
-        .cursor_pointer()
-        .border_1()
-        .border_color(move || {
-            if selected() {
-                theme::accent_cyan()
-            } else {
-                theme::border_subtle()
-            }
-        })
-        .bg(move || {
-            if selected() {
-                theme::accent_cyan_dim()
-            } else {
-                theme::bg_surface()
-            }
-        })
-        .hover(move |s| {
-            if selected() {
-                s.bg(theme::accent_cyan_hover())
-            } else {
-                s.bg(theme::bg_hover())
-            }
-        })
-        .style_with(move |s| {
-            if used_by_mode() {
-                s.opacity(1.0)
-            } else {
-                s.opacity(0.45)
-            }
-        })
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap_1p5()
+    toggle_button(30.0, 8.0, TogglePalette::cyan_surface(), selected, move || {
+        store::set_color_slot(slot);
+    })
+    .flex_1()
+    .px_2p5()
+    .style_with(move |s| s.opacity(if used_by_mode() { 1.0 } else { 0.45 }))
+    .justify_center()
+    .gap_1p5()
         .child(
             view()
                 .size(px(10.0))
@@ -1821,22 +1596,9 @@ fn quick_swatches_grid() -> impl IntoElement {
                     })
                     .hover(|s| s.border_color(theme::text_primary()))
                     .active(|s| s.opacity(0.8))
-                    .tooltip(
-                        tooltip()
-                            .placement(Placement::Top)
-                            .delay(250.0)
-                            .px_2()
-                            .py_1()
-                            .rounded(px(6.0))
-                            .bg(theme::bg_elevated())
-                            .border_1()
-                            .border_color(theme::border_default())
-                            .child(
-                                text(move || i18n::swatch_name(store::lang(), idx))
-                                    .text_xs()
-                                    .text_color(theme::text_primary()),
-                            ),
-                    )
+                    .tooltip(styled_tooltip(Placement::Top, 250.0, move || {
+                        i18n::swatch_name(store::lang(), idx).to_string()
+                    }))
             }))
     };
 
@@ -1851,6 +1613,30 @@ fn quick_swatches_grid() -> impl IntoElement {
 // ===========================================================================
 // 5. Right Deck Card — Motion & Tuning + Live 24-LED Waveform Simulator Strip
 // ===========================================================================
+
+fn effect_pct_slider(
+    label_key: TextKey,
+    min: u8,
+    max: u8,
+    step: f64,
+    accent_hex: u32,
+    get: fn(&EffectConfig) -> u8,
+    set: fn(&mut EffectConfig, u8),
+) -> impl IntoElement {
+    labeled_slider(
+        move || tr(store::lang(), label_key),
+        move || format!("{}%", get(&store::current_effect())),
+        min as f64,
+        max as f64,
+        step,
+        accent_hex,
+        move || get(&store::current_effect()) as f64,
+        move |v| {
+            let clamped = v.round().clamp(min as f64, max as f64) as u8;
+            store::mutate_active_effect(|e| set(e, clamped));
+        },
+    )
+}
 
 fn motion_tuning_card() -> impl IntoElement {
     let strip_w = signal(380.0_f32);
@@ -1944,87 +1730,57 @@ fn motion_tuning_card() -> impl IntoElement {
                     })
                     .w_full()
                     .h(px(36.0))
-                    .on_layout(move |ev: &Bounds<Points>| {
-                        let w = ev.size.width.0;
-                        if w > 60.0 && (w - strip_w.get_untracked()).abs() > 1.0 {
-                            strip_w.set(w);
-                        }
-                    }),
+                    .on_layout(track_width(strip_w, 60.0)),
                 ),
         )
         .child(
             view()
                 .w_full()
                 .gap_3p5()
-                .child(labeled_slider(
-                    move || tr(store::lang(), TextKey::LabelBrightness),
-                    move || format!("{}%", store::current_effect().brightness),
-                    0.0,
-                    100.0,
+                .child(effect_pct_slider(
+                    TextKey::LabelBrightness,
+                    0,
+                    100,
                     1.0,
                     theme::ACCENT_CYAN,
-                    move || store::current_effect().brightness as f64,
-                    |v| {
-                        store::mutate_active_effect(|e| {
-                            e.brightness = v.round().clamp(0.0, 100.0) as u8;
-                        });
-                    },
+                    |e| e.brightness,
+                    |e, v| e.brightness = v,
                 ))
-                .child(labeled_slider(
-                    move || tr(store::lang(), TextKey::LabelSpeed),
-                    move || format!("{}%", store::current_effect().speed),
-                    1.0,
-                    100.0,
+                .child(effect_pct_slider(
+                    TextKey::LabelSpeed,
+                    1,
+                    100,
                     1.0,
                     theme::ACCENT_VIOLET,
-                    move || store::current_effect().speed as f64,
-                    |v| {
-                        store::mutate_active_effect(|e| {
-                            e.speed = v.round().clamp(1.0, 100.0) as u8;
-                        });
-                    },
+                    |e| e.speed,
+                    |e, v| e.speed = v,
                 ))
-                .child(labeled_slider(
-                    move || tr(store::lang(), TextKey::LabelWaveScale),
-                    move || format!("{}%", store::current_effect().scale),
-                    20.0,
-                    200.0,
+                .child(effect_pct_slider(
+                    TextKey::LabelWaveScale,
+                    20,
+                    200,
                     5.0,
                     theme::ACCENT_CYAN,
-                    move || store::current_effect().scale as f64,
-                    |v| {
-                        store::mutate_active_effect(|e| {
-                            e.scale = v.round().clamp(20.0, 200.0) as u8;
-                        });
-                    },
+                    |e| e.scale,
+                    |e, v| e.scale = v,
                 ))
-                .child(labeled_slider(
-                    move || tr(store::lang(), TextKey::LabelZonePhase),
-                    move || format!("{}%", store::current_effect().zone_phase),
-                    0.0,
-                    100.0,
+                .child(effect_pct_slider(
+                    TextKey::LabelZonePhase,
+                    0,
+                    100,
                     1.0,
                     theme::ACCENT_PINK,
-                    move || store::current_effect().zone_phase as f64,
-                    |v| {
-                        store::mutate_active_effect(|e| {
-                            e.zone_phase = v.round().clamp(0.0, 100.0) as u8;
-                        });
-                    },
+                    |e| e.zone_phase,
+                    |e, v| e.zone_phase = v,
                 ))
-                .child(labeled_slider(
-                    move || tr(store::lang(), TextKey::LabelSmoothness),
-                    move || format!("{}%", store::current_effect().smoothness),
-                    0.0,
-                    100.0,
+                .child(effect_pct_slider(
+                    TextKey::LabelSmoothness,
+                    0,
+                    100,
                     1.0,
                     theme::ACCENT_EMERALD,
-                    move || store::current_effect().smoothness as f64,
-                    |v| {
-                        store::mutate_active_effect(|e| {
-                            e.smoothness = v.round().clamp(0.0, 100.0) as u8;
-                        });
-                    },
+                    |e| e.smoothness,
+                    |e, v| e.smoothness = v,
                 )),
         )
         .child(view().w_full().h(px(1.0)).bg(theme::border_subtle()))
@@ -2202,42 +1958,39 @@ fn draw_live_motion_strip(
         .collect();
 
     if pts.len() >= 2 {
+        let trace_curve = |mut p: Painter| {
+            for win in pts.windows(2) {
+                let ((x0, y0), (x1, y1)) = (win[0], win[1]);
+                p = p.quadratic_curve_to(
+                    point(px(x0), px(y0)),
+                    point(px((x0 + x1) * 0.5), px((y0 + y1) * 0.5)),
+                );
+            }
+            let last = pts[pts.len() - 1];
+            p.line_to(last.0, last.1)
+        };
+
         // Translucent filled wave area
-        p = p
-            .fill_style(wave_fill_grad)
-            .begin_path()
-            .move_to(pts[0].0, base_y)
-            .line_to(pts[0].0, pts[0].1);
-        for i in 0..(pts.len() - 1) {
-            let (x0, y0) = pts[i];
-            let (x1, y1) = pts[i + 1];
-            let mx = (x0 + x1) * 0.5;
-            let my = (y0 + y1) * 0.5;
-            p = p.quadratic_curve_to(point(px(x0), px(y0)), point(px(mx), px(my)));
-        }
-        let last = pts[pts.len() - 1];
-        p = p
-            .line_to(last.0, last.1)
-            .line_to(last.0, base_y)
-            .close_path()
-            .fill();
+        p = trace_curve(
+            p.fill_style(wave_fill_grad)
+                .begin_path()
+                .move_to(pts[0].0, base_y)
+                .line_to(pts[0].0, pts[0].1),
+        )
+        .line_to(pts[pts.len() - 1].0, base_y)
+        .close_path()
+        .fill();
 
         // Crisp glowing wave ridge curve
-        p = p
-            .stroke_style(wave_line_grad)
-            .line_width(1.6)
-            .line_cap(LineCap::Round)
-            .line_join(LineJoin::Round)
-            .begin_path()
-            .move_to(pts[0].0, pts[0].1);
-        for i in 0..(pts.len() - 1) {
-            let (x0, y0) = pts[i];
-            let (x1, y1) = pts[i + 1];
-            let mx = (x0 + x1) * 0.5;
-            let my = (y0 + y1) * 0.5;
-            p = p.quadratic_curve_to(point(px(x0), px(y0)), point(px(mx), px(my)));
-        }
-        p = p.line_to(last.0, last.1).stroke();
+        p = trace_curve(
+            p.stroke_style(wave_line_grad)
+                .line_width(1.6)
+                .line_cap(LineCap::Round)
+                .line_join(LineJoin::Round)
+                .begin_path()
+                .move_to(pts[0].0, pts[0].1),
+        )
+        .stroke();
     }
 
     p
@@ -2246,53 +1999,24 @@ fn draw_live_motion_strip(
 fn temperature_sync_panel() -> impl IntoElement {
     let source_pill = |src: TempSource, key: TextKey| {
         let selected = move || store::current_effect().temp_source == src;
-        button()
-            .on_press(move || {
-                store::mutate_active_effect(|e| {
-                    e.temp_source = src;
-                });
-            })
-            .flex_1()
-            .h(px(28.0))
-            .px_2()
-            .rounded(px(7.0))
-            .cursor_pointer()
-            .border_1()
-            .border_color(move || {
-                if selected() {
-                    theme::accent_cyan()
-                } else {
-                    theme::border_default()
-                }
-            })
-            .bg(move || {
-                if selected() {
-                    theme::accent_cyan_dim()
-                } else {
-                    theme::bg_card()
-                }
-            })
-            .hover(move |s| {
-                if selected() {
-                    s.bg(theme::accent_cyan_hover())
-                } else {
-                    s.bg(theme::bg_hover())
-                }
-            })
-            .items_center()
-            .justify_center()
-            .child(
-                text(move || tr(store::lang(), key))
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(move || {
-                        if selected() {
-                            theme::accent_cyan()
-                        } else {
-                            theme::text_secondary()
-                        }
-                    }),
-            )
+        toggle_button(28.0, 7.0, TogglePalette::cyan_card(), selected, move || {
+            store::mutate_active_effect(|e| e.temp_source = src);
+        })
+        .flex_1()
+        .px_2()
+        .justify_center()
+        .child(
+            text(move || tr(store::lang(), key))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(move || {
+                    if selected() {
+                        theme::accent_cyan()
+                    } else {
+                        theme::text_secondary()
+                    }
+                }),
+        )
     };
 
     view()
@@ -2435,19 +2159,14 @@ fn audio_reactive_panel() -> impl IntoElement {
                     .text_color(theme::accent_pink()),
                 ),
         )
-        .child(labeled_slider(
-            move || tr(store::lang(), TextKey::LabelAudioSensitivity),
-            move || format!("{}%", store::current_effect().audio_sensitivity),
-            20.0,
-            200.0,
+        .child(effect_pct_slider(
+            TextKey::LabelAudioSensitivity,
+            20,
+            200,
             5.0,
             theme::ACCENT_PINK,
-            move || store::current_effect().audio_sensitivity as f64,
-            |v| {
-                store::mutate_active_effect(|e| {
-                    e.audio_sensitivity = v.round().clamp(20.0, 200.0) as u8;
-                });
-            },
+            |e| e.audio_sensitivity,
+            |e, v| e.audio_sensitivity = v,
         ))
         .child(
             // Live animated segmented VU audio-level meter bar
@@ -2461,12 +2180,7 @@ fn audio_reactive_panel() -> impl IntoElement {
             })
             .w_full()
             .h(px(16.0))
-            .on_layout(move |ev: &Bounds<Points>| {
-                let w = ev.size.width.0;
-                if w > 60.0 && (w - meter_w.get_untracked()).abs() > 1.0 {
-                    meter_w.set(w);
-                }
-            }),
+            .on_layout(track_width(meter_w, 60.0)),
         )
 }
 
@@ -2590,35 +2304,5 @@ fn contextual_tip_strip() -> impl IntoElement {
                     .text_color(theme::text_secondary()),
                 ),
         )
-        .child(
-            button()
-                .on_press(|| store::open_presets_guide())
-                .cursor_pointer()
-                .flex_shrink(0.0)
-                .h(px(26.0))
-                .px_2p5()
-                .rounded(px(7.0))
-                .bg(theme::transparent())
-                .border_1()
-                .border_color(theme::border_default())
-                .hover(|s| {
-                    s.bg(theme::accent_cyan_dim())
-                        .border_color(theme::accent_cyan())
-                })
-                .active(|s| s.opacity(0.8))
-                .flex_row()
-                .items_center()
-                .gap_1p5()
-                .child(
-                    text(move || tr(store::lang(), TextKey::StudioGuideLink))
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::accent_cyan()),
-                )
-                .child(icons::svg_icon_adaptive(
-                    ICON_ARROW_RIGHT,
-                    12.0,
-                    theme::accent_cyan(),
-                )),
-        )
+        .child(guide_link_button(false, theme::transparent()))
 }

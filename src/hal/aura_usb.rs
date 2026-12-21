@@ -237,6 +237,35 @@ impl AuraUsbController {
         }
     }
 
+    unsafe fn finish_overlapped(
+        &self,
+        io_res: windows::core::Result<()>,
+        ev: HANDLE,
+        ov: &OVERLAPPED,
+        transferred: &mut u32,
+        timeout_ms: u32,
+        op: &str,
+    ) -> Result<(), String> {
+        let res = if io_res.is_ok() {
+            Ok(())
+        } else {
+            let err = unsafe { GetLastError() };
+            if err == ERROR_IO_PENDING {
+                if unsafe { WaitForSingleObject(ev, timeout_ms) } == WAIT_OBJECT_0 {
+                    unsafe { GetOverlappedResult(self.handle, ov, transferred, false) }
+                        .map_err(|e| format!("HID overlapped {op} failed: {e}"))
+                } else {
+                    let _ = unsafe { CancelIo(self.handle) };
+                    Err(format!("HID {op} timed out"))
+                }
+            } else {
+                Err(format!("HID {op} error: {err:?}"))
+            }
+        };
+        let _ = unsafe { CloseHandle(ev) };
+        res
+    }
+
     fn write_report(&self, packet: &[u8; REPORT_LEN], timeout_ms: u32) -> Result<(), String> {
         unsafe {
             let ev = CreateEventW(None, true, false, PCWSTR::null())
@@ -246,25 +275,8 @@ impl AuraUsbController {
                 ..Default::default()
             };
             let mut written: u32 = 0;
-            let res = WriteFile(self.handle, Some(packet), Some(&mut written), Some(&mut ov));
-            let final_res = if res.is_ok() {
-                Ok(())
-            } else {
-                let err = GetLastError();
-                if err == ERROR_IO_PENDING {
-                    if WaitForSingleObject(ev, timeout_ms) == WAIT_OBJECT_0 {
-                        GetOverlappedResult(self.handle, &ov, &mut written, false)
-                            .map_err(|e| format!("HID overlapped write failed: {e}"))
-                    } else {
-                        let _ = CancelIo(self.handle);
-                        Err("HID write timed out".to_string())
-                    }
-                } else {
-                    Err(format!("HID WriteFile error: {:?}", err))
-                }
-            };
-            let _ = CloseHandle(ev);
-            final_res
+            let io_res = WriteFile(self.handle, Some(packet), Some(&mut written), Some(&mut ov));
+            self.finish_overlapped(io_res, ev, &ov, &mut written, timeout_ms, "write")
         }
     }
 
@@ -278,31 +290,14 @@ impl AuraUsbController {
                 ..Default::default()
             };
             let mut read_bytes: u32 = 0;
-            let res = ReadFile(
+            let io_res = ReadFile(
                 self.handle,
                 Some(&mut buf),
                 Some(&mut read_bytes),
                 Some(&mut ov),
             );
-            let final_res = if res.is_ok() {
-                Ok(buf)
-            } else {
-                let err = GetLastError();
-                if err == ERROR_IO_PENDING {
-                    if WaitForSingleObject(ev, timeout_ms) == WAIT_OBJECT_0 {
-                        GetOverlappedResult(self.handle, &ov, &mut read_bytes, false)
-                            .map(|_| buf)
-                            .map_err(|e| format!("HID overlapped read failed: {e}"))
-                    } else {
-                        let _ = CancelIo(self.handle);
-                        Err("HID read timed out".to_string())
-                    }
-                } else {
-                    Err(format!("HID ReadFile error: {:?}", err))
-                }
-            };
-            let _ = CloseHandle(ev);
-            final_res
+            self.finish_overlapped(io_res, ev, &ov, &mut read_bytes, timeout_ms, "read")
+                .map(|()| buf)
         }
     }
 
@@ -566,49 +561,45 @@ impl AuraUsbController {
         Ok(())
     }
 
+    fn effect_packet(&self, eff_ch: u8, mode: u8) -> [u8; REPORT_LEN] {
+        let mut eff = [0u8; REPORT_LEN];
+        eff[0] = REPORT_ID;
+        match self.protocol {
+            AuraProtocol::MainboardEc => {
+                eff[1] = CMD_EFFECT_MB;
+                eff[2] = eff_ch;
+                eff[5] = mode;
+            }
+            AuraProtocol::LegacyAddressableEc => {
+                eff[1] = CMD_EFFECT_LEGACY;
+                eff[2] = eff_ch;
+                eff[4] = mode;
+            }
+        }
+        eff
+    }
+
     /// Initialize Direct RGB streaming mode across every discovered hardware effect channel.
     pub fn init_direct_mode(&self) -> Result<(), String> {
         self.flush_queue();
 
-        match self.protocol {
-            AuraProtocol::MainboardEc => {
-                // Switch controller into Gen1 Direct-compatible mode
-                let mut gen1 = [0u8; REPORT_LEN];
-                gen1[0] = REPORT_ID;
-                gen1[1] = 0x52;
-                gen1[2] = 0x53;
-                gen1[3] = 0x00;
-                gen1[4] = 0x01;
-                self.write_report(&gen1, 500)?;
-                let _ = self.read_report(80);
-                thread::sleep(Duration::from_millis(40));
-
-                for &eff_ch in &self.arm_effect_channels {
-                    let mut eff = [0u8; REPORT_LEN];
-                    eff[0] = REPORT_ID;
-                    eff[1] = CMD_EFFECT_MB;
-                    eff[2] = eff_ch;
-                    eff[3] = 0x00;
-                    eff[4] = 0x00;
-                    eff[5] = MODE_DIRECT;
-                    self.write_report(&eff, 300)?;
-                }
-                thread::sleep(Duration::from_millis(15));
-            }
-            AuraProtocol::LegacyAddressableEc => {
-                for &eff_ch in &self.arm_effect_channels {
-                    let mut eff = [0u8; REPORT_LEN];
-                    eff[0] = REPORT_ID;
-                    eff[1] = CMD_EFFECT_LEGACY;
-                    eff[2] = eff_ch;
-                    eff[3] = 0x00;
-                    eff[4] = MODE_DIRECT;
-                    self.write_report(&eff, 300)?;
-                }
-                thread::sleep(Duration::from_millis(15));
-            }
+        if self.protocol == AuraProtocol::MainboardEc {
+            // Switch controller into Gen1 Direct-compatible mode
+            let mut gen1 = [0u8; REPORT_LEN];
+            gen1[0] = REPORT_ID;
+            gen1[1] = 0x52;
+            gen1[2] = 0x53;
+            gen1[4] = 0x01;
+            self.write_report(&gen1, 500)?;
+            let _ = self.read_report(80);
+            thread::sleep(Duration::from_millis(40));
         }
 
+        for &eff_ch in &self.arm_effect_channels {
+            let eff = self.effect_packet(eff_ch, MODE_DIRECT);
+            self.write_report(&eff, 300)?;
+        }
+        thread::sleep(Duration::from_millis(15));
         Ok(())
     }
 
@@ -686,20 +677,7 @@ impl RgbController for AuraUsbController {
         }
 
         for &eff_ch in &self.arm_effect_channels {
-            let mut eff = [0u8; REPORT_LEN];
-            eff[0] = REPORT_ID;
-            match self.protocol {
-                AuraProtocol::MainboardEc => {
-                    eff[1] = CMD_EFFECT_MB;
-                    eff[2] = eff_ch;
-                    eff[5] = MODE_OFF;
-                }
-                AuraProtocol::LegacyAddressableEc => {
-                    eff[1] = CMD_EFFECT_LEGACY;
-                    eff[2] = eff_ch;
-                    eff[4] = MODE_OFF;
-                }
-            }
+            let eff = self.effect_packet(eff_ch, MODE_OFF);
             let _ = self.write_report(&eff, 200);
         }
         Ok(())

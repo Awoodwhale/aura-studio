@@ -5,13 +5,15 @@ fn main() {
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
-        // Resource ID 1 is what Windows Explorer, Taskbar, AND nsh-platform-windows
-        // (`window.rs` & `tray.rs` via `LoadIconW(..., PCWSTR(1))`) load automatically!
+        // Resource ID 1 is loaded automatically by Windows Explorer, the taskbar, and nsh-platform-windows.
         res.set_icon_with_id("assets/icon.ico", "1");
         res.set("ProductName", "Aura Studio");
         res.set("ProductVersion", env!("CARGO_PKG_VERSION"));
         res.set("FileVersion", env!("CARGO_PKG_VERSION"));
-        res.set("FileDescription", "Aura Studio — ASUS ARGB 灯光控制台");
+        res.set(
+            "FileDescription",
+            "Aura Studio — Native Windows ARGB Lighting Console",
+        );
         res.set("OriginalFilename", "aura-studio.exe");
         res.set("InternalName", "aura-studio");
         if let Err(e) = res.compile() {

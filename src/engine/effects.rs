@@ -146,10 +146,7 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
         EffectMode::Off => {}
 
         EffectMode::Static => {
-            let c = cfg.primary.scale(bright).to_array();
-            for px in &mut out {
-                *px = c;
-            }
+            out.fill(cfg.primary.scale(bright).to_array());
         }
 
         EffectMode::Breathing => {
@@ -164,18 +161,12 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
             } else {
                 cfg.primary
             };
-            let c = base.scale(bright * breath).to_array();
-            for px in &mut out {
-                *px = c;
-            }
+            out.fill(base.scale(bright * breath).to_array());
         }
 
         EffectMode::ColorCycle => {
             let hue = (phase * 0.18 * dir + zone_phase * 0.25).rem_euclid(1.0);
-            let c = hsv_to_rgb(hue, 1.0, bright);
-            for px in &mut out {
-                *px = c;
-            }
+            out.fill(hsv_to_rgb(hue, 1.0, bright));
         }
 
         EffectMode::AuroraSilk => {
@@ -496,16 +487,16 @@ pub fn render_effect(cfg: &EffectConfig, led_count: usize, ctx: &RenderContext) 
 
                 // 2-pass neighbor diffusion controlled by `smoothness`
                 let diff = 0.14 + smoothness * 0.16;
-                let mut diffused = heat.clone();
+                let mut diffused = vec![0.0f32; n];
                 for _ in 0..2 {
                     for i in 0..n {
-                        let prev = heat[if i == 0 { 0 } else { i - 1 }];
+                        let prev = heat[i.saturating_sub(1)];
                         let curr = heat[i];
                         let next = heat[(i + 1).min(n - 1)];
                         diffused[i] =
                             (curr * (1.0 - 2.0 * diff) + (prev + next) * diff).clamp(0.0, 1.0);
                     }
-                    heat.copy_from_slice(&diffused);
+                    std::mem::swap(&mut heat, &mut diffused);
                 }
 
                 for (i, px) in out.iter_mut().enumerate() {
@@ -1262,7 +1253,7 @@ mod tests {
         assert!(!cfg.demo_mode);
         assert_eq!(cfg.global_effect.tertiary, Rgb::new(0x1E, 0x1B, 0x4B));
         assert_eq!(cfg.global_effect.scale, 100);
-        // 86 curated v3 built-ins + 1 preserved custom preset
+        // 86 curated built-ins + 1 preserved custom preset
         assert_eq!(builtin_presets().len(), 86);
         assert_eq!(cfg.presets.len(), 87);
         assert_eq!(cfg.active_preset_id.as_deref(), Some("custom-999"));
