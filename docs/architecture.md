@@ -1,6 +1,6 @@
 # System Architecture & Concurrency Model
 
-**Aura Studio** is a single-binary, zero-bloat native Windows desktop application built with **Rust (2024 edition)**, **NSH `0.10.1`** (Win32 + Direct2D / Direct3D 11), and **`windows 0.62`**. Every hardware and sensor pathway is strictly **pure user-mode** — zero Ring-0 kernel drivers, zero Electron/WebView2 runtime, and 0% background CPU/GPU idle design.
+**Aura Studio** is a single-binary native Windows desktop application built with **Rust (2024 edition)**, **NSH `0.10.1`** (Win32 + Direct2D / Direct3D 11), and **`windows 0.62`**. By default (`pawnio_enabled = false`), every hardware and sensor pathway runs strictly in **pure user-mode** — zero bundled kernel drivers, zero Electron/WebView2 runtime, and 0% background CPU/GPU idle design. An optional opt-in **PawnIO** reader (`src/telemetry/pawnio.rs`) lets users who separately install the official signed driver and modules from `pawnio.eu` read CPU temperature and Nuvoton SuperIO fan RPM directly without running HWiNFO64.
 
 ---
 
@@ -29,20 +29,22 @@ flowchart TB
         GUARD["src/engine/{asus_guard,autostart}.rs (hidden sc.exe guard, HKCU Run)"]
     end
 
-    subgraph L4["Layer 4: Pure User-Mode HAL & Telemetry"]
+    subgraph L4["Layer 4: HAL & Telemetry (User-Mode Default + Optional PawnIO)"]
         HAL["src/hal/mod.rs (RgbController trait, discover_all_controllers, SMBIOS name)"]
         AURA["src/hal/aura_usb.rs (ASUS Aura USB 0xEC 65B HID, Gen1-Gen5 + Legacy)"]
         NVAPI["src/hal/nvapi_gpu.rs (nvapi64.dll 100 kHz I2C + aura-nvapi-i2c worker)"]
         DEMO["src/hal/virtual_demo.rs (VirtualDemoController + VirtualDemoGpuController)"]
         TELEM["src/telemetry/mod.rs (TelemetryService 1 Hz poller, 0% tray-idle pause)"]
         SENS["src/telemetry/{nvml,gpu_fallback,cpu_mem,motherboard_fans,audio}.rs"]
+        PAWN["src/telemetry/pawnio.rs (Optional opt-in PawnIoReader, OFF by default)"]
         TRAY["src/tray_win32.rs (aura-win32-tray HWND, Shell_NotifyIconW, Power/USB events)"]
     end
 
-    subgraph L5["Layer 5: Windows User-Mode OS & Vendor Boundaries (Zero Ring-0)"]
+    subgraph L5["Layer 5: Windows OS, Vendor DLLs & Optional External Signed Driver"]
         WINHID["Inbox HidUsb.sys (setupapi.dll / hid.dll / CreateFileW Overlapped)"]
         NVDLLS["Official NVIDIA nvapi64.dll & nvml.dll + AMD atiadlxx.dll / DXGI"]
         OSSENS["WASAPI IAudioMeterInformation + HWiNFO64 SM2 + LHM/OHM WMI + Win32 API"]
+        PAWNDRV["External Signed PawnIOLib.dll + .bin modules (Loaded ONLY if opted in)"]
         WINSHELL["Win32 Shell_NotifyIconW + Direct2D/D3D11 + HKCU Registry + sc.exe"]
     end
 
@@ -67,11 +69,13 @@ flowchart TB
     HAL --> NVAPI
     HAL --> DEMO
     TELEM --> SENS
+    TELEM -.->|"Only when pawnio_enabled = true"| PAWN
 
     AURA --> WINHID
     NVAPI --> NVDLLS
     SENS --> NVDLLS
     SENS --> OSSENS
+    PAWN -.-> PAWNDRV
     TRAY --> WINSHELL
     GUARD --> WINSHELL
     SHELL --> WINSHELL
@@ -108,7 +112,7 @@ flowchart LR
     end
 
     subgraph TELEM_THREAD["aura-telemetry (src/telemetry/mod.rs)"]
-        TEL_LOOP["1 Hz NVML/DXGI/ADL2 + CPU/RAM + HWiNFO SM2/WMI / 0% idle"]
+        TEL_LOOP["1 Hz NVML/DXGI/ADL2 + CPU/RAM + HWiNFO SM2/WMI (+ opt-in PawnIO) / 0% idle"]
     end
 
     subgraph TRAY_THREAD["aura-win32-tray (src/tray_win32.rs)"]
@@ -140,7 +144,7 @@ flowchart LR
 | **UI Main Thread** | `src/main.rs::main()` -> `nsh_platform_windows::run_app()` | Process lifetime | Event-driven + timers (`80 ms` tray in `lib.rs`; `33 ms` frame, `1 s` status/telemetry, `5 s` ASUS guard in `ui/mod.rs`). Closing window to tray unmounts `app_shell` and cancels `33 ms`/`1 s`/`5 s` timers automatically. | Owns NSH runtime, all 22 `AppStore` `Signal`s, Direct2D rendering, `Ctrl+Alt+L` global shortcut, `next_second_instance()` loop, and `Owner::detached()` async refresh completion consumer. |
 | **`aura-hid-engine`** | `src/engine/mod.rs::AuraEngine::spawn_worker()` | Booted lazily by `AuraEngine::global()` until `shutdown()` | `30 FPS` (`FRAME_INTERVAL = 33 ms`) while animated; **blocks on `wake_cv` at 0% CPU** when Static/Off and save flushed (bounded wait for `300 ms` save debounce, `3 s` disconnected HW retry, or driver retry delay). | Owns `Vec<ManagedController>` (USB HID & virtual drivers), `AudioPeakMeter` (WASAPI COM initialized lazily on this thread — **there is no separate WASAPI capture thread**), renders 14 effects, applies Gamma 2.2 + `120`-LED pad + per-zone dirty dedup, flushes debounced `config.json`. |
 | **`aura-nvapi-i2c-<gpu_idx>`** | `src/hal/nvapi_gpu.rs::NvApiGpuController::probe_gpu()` | One thread per verified NVIDIA RGB GPU; joined cleanly in `NvApiGpuController::drop()` | Blocks on `GpuI2cMailbox::wake_cv` at 0% CPU when idle; paces consecutive live RGB writes to `MIN_I2C_WRITE_INTERVAL = 33 ms` while allowing `force_off` / `[0,0,0]` immediately. | Owns `GpuI2cSession` (`Arc<NvApiLibrary>`, `gpu_handle`, protocol `0x51` or `0x49`). Keeps slow 100 kHz I2C bus writes off `aura-hid-engine`. |
-| **`aura-telemetry`** | `src/telemetry/mod.rs::TelemetryService::spawn_worker()` | Booted by `TelemetryService::global()` until `shutdown()` | `1 Hz` (`POLL_INTERVAL = 1 s`) when `active_polling == true`; **blocks on `wake_cv` at 0% CPU** when main window is hidden AND `TemperatureSync` is inactive. | Owns `CpuUsageSampler`, `GpuBackend` (`NvmlClient` or `GpuFallbackClient` DXGI+ADL2), and `MotherboardFanReader` (COM MTA + HWiNFO64 SM2 + WMI fallback). |
+| **`aura-telemetry`** | `src/telemetry/mod.rs::TelemetryService::spawn_worker()` | Booted by `TelemetryService::global()` until `shutdown()` | `1 Hz` (`POLL_INTERVAL = 1 s`) when `active_polling == true`; **blocks on `wake_cv` at 0% CPU** when main window is hidden AND `TemperatureSync` is inactive. | Owns `CpuUsageSampler`, `GpuBackend` (`NvmlClient` or `GpuFallbackClient` DXGI+ADL2), `MotherboardFanReader` (COM MTA + HWiNFO64 SM2 + WMI fallback), and `PawnIoReader` (starts `disabled()`, zero DLL/handle opens unless `pawnio_enabled == true`, immediately closes/unloads when toggled off). |
 | **`aura-win32-tray`** | `src/tray_win32.rs::start()` | Immortal hidden Win32 thread until `WM_TRAY_SHUTDOWN` -> `PostQuitMessage(0)` | Blocks inside Win32 `GetMessageW` message pump at 0% CPU. | Owns hidden top-level window `AuraStudioTrayHost`, `Shell_NotifyIconW` (Resource ID `1`), dynamic localized popup menu, `TaskbarCreated` recovery, `WM_POWERBROADCAST` & `WM_DEVICECHANGE` handlers. |
 | **`aura-refresh`** | `src/store.rs::refresh_devices()` | Transient (one-shot per refresh click; guarded by `is_refreshing`) | Runs once (`450 ms` minimum spin floor, capped at `2000 ms` frame wait), sends `RefreshCompletion` over `mpsc::channel`, then exits. | Invokes `TelemetryService::refresh_now()`, `AuraEngine::request_reconnect()`, and subprocess `asus_guard::check_asus_conflict()` off the UI thread. |
 | **Transient Helper Threads** | `src/tray_win32.rs` & `src/lib.rs` | Short-lived one-shot (`120 ms`–`1200 ms`) | Sleep once, perform action, exit. | `tray_win32.rs`: delayed `request_reconnect()` on resume (`1200 ms`) and USB arrival (`500 ms`). `lib.rs`: delayed `focus_existing_main_window()` retry (`120 ms`) on `OpenConsole`, and `350 ms` `std::process::exit(0)` failsafe in `perform_full_quit()`. |
@@ -162,8 +166,9 @@ flowchart LR
 | `src/hal/nvapi_gpu.rs` | `GpuI2cMailbox::state` + `wake_cv` | `Mutex<GpuI2cSlot>` + `Condvar` | 1-slot latest-wins RGB mailbox (`desired_rgb`, `force_off`, `connected`, `last_error`, `shutdown`) between `aura-hid-engine` and `aura-nvapi-i2c-<N>`. |
 | `src/hal/nvapi_gpu.rs` | `NvApiLibrary::i2c_lock` | `Mutex<()>` | Serializes `NvAPI_I2CReadEx` / `NvAPI_I2CWriteEx` calls across multi-GPU threads sharing one `nvapi64.dll` session. |
 | `src/telemetry/mod.rs` | `GLOBAL_TELEMETRY` | `OnceLock<Arc<TelemetryService>>` | Process-wide telemetry singleton. |
-| `src/telemetry/mod.rs` | `TelemetryService::ctrl` + `wake_cv` | `Mutex<ControlState>` + `Condvar` | Controls `active_polling`, `refresh_requested`, `shutdown`; parks `aura-telemetry` at 0% CPU when idle. |
-| `src/telemetry/mod.rs` | `TelemetryService::snapshot` | `Mutex<TelemetrySnapshot>` | Shared latest CPU/RAM/GPU/MB-fan/audio telemetry readings. |
+| `src/telemetry/mod.rs` | `TelemetryService::ctrl` + `wake_cv` | `Mutex<ControlState>` + `Condvar` | Controls `active_polling`, `refresh_requested`, `pawnio_enabled`, `shutdown`; parks `aura-telemetry` at 0% CPU when idle. |
+| `src/telemetry/mod.rs` | `TelemetryService::snapshot` | `Mutex<TelemetrySnapshot>` | Shared latest CPU/RAM/GPU/MB-fan/audio telemetry readings and `pawnio_state: PawnIoState`. |
+| `src/telemetry/pawnio.rs` | `Global\Access_PCI`, `Global\Access_ISABUS.HTP.Method` | Win32 Named Mutex (opened only while opted in) | Cross-process hardware arbitration with HWiNFO64 / LHM during active PawnIO SMN/LPC reads; never opened when `pawnio_enabled == false`, and never held across any Rust `Mutex`. |
 | `src/tray_win32.rs` | `PENDING_COMMANDS` | `OnceLock<Mutex<VecDeque<TrayCommand>>>` | Lock-protected command queue from `aura-win32-tray` to UI main thread (`80 ms` drain). |
 | `src/tray_win32.rs` | `TRAY_HWND`, `TASKBAR_CREATED_MSG`, `STARTED` | `OnceLock<Mutex<isize>>`, `OnceLock<u32>`, `OnceLock<()>` | Cross-thread tray window handle for `WM_TRAY_UPDATE_TIP` / `WM_TRAY_SHUTDOWN`, Explorer restart message ID, and idempotent start guard. |
 | `src/store.rs` | `refresh_devices()` channel | `std::sync::mpsc::channel::<RefreshCompletion>()` | Transfers background reconnect/telemetry/conflict results to UI main thread's `Owner::detached()` async consumer. |
@@ -177,7 +182,7 @@ To guarantee zero deadlocks and zero UI jank across all 6+ threads, **every cont
 1. **Zero Nested Mutexes Across Subsystems**: Never hold `AuraEngine::state` while locking `TelemetryService::ctrl`, `TelemetryService::snapshot`, `AuraEngine::status_snapshot`, or `AuraEngine::frame_snapshot`.
    - Verified pattern (`AuraEngine::update_config`, `AuraEngine::set_ui_visible`): lock `self.state`, mutate and clone `AppConfig`, **drop the lock guard**, then call `Self::sync_telemetry_polling(...)` and `self.wake_cv.notify_all()`.
 2. **Never Hold Any Mutex Across Blocking I/O or Subprocess Calls**:
-   - `discover_all_controllers()`, `AuraUsbController::write_report()` / `read_report()`, `AppConfig::save()`, `sc.exe`, WMI queries, and NVML/NVAPI calls MUST always execute with all shared snapshot/state locks released.
+   - `discover_all_controllers()`, `AuraUsbController::write_report()` / `read_report()`, `AppConfig::save()`, `sc.exe`, WMI queries, PawnIO ioctls, and NVML/NVAPI calls MUST always execute with all shared snapshot/state locks released.
 3. **Single-Lock Sequential Access on `aura-hid-engine`**:
    - Each tick acquires and drops locks strictly one at a time in sequence: `state` (clone config & clear flags) -> drop -> hardware I/O & `TelemetryService::snapshot()` -> `status_snapshot` (if dirty) -> drop -> `frame_snapshot` (publish sRGB frame) -> drop.
 4. **Mailbox-Before-Bus Separation in `nvapi_gpu.rs`**:
@@ -208,13 +213,14 @@ To guarantee zero deadlocks and zero UI jank across all 6+ threads, **every cont
 | `src/engine/presets_catalog.rs` | 86 curated built-in presets across 7 `PresetScenario`s (32 in `PresetScenario::Gpu`), 8 `SETUP_RECIPES`, 5 `PARAMETER_TIPS`, all 4-language `LocalizedText`. |
 | `src/engine/asus_guard.rs` | Hidden `sc.exe` (`CREATE_NO_WINDOW = 0x0800_0000`) detector and non-destructive runtime stopper for `LightingService`, `ArmouryCrateService`, and `ROG Live Service`. |
 | `src/engine/autostart.rs` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AuraStudio` reader/writer launching `"<exe>" --minimized`. |
-| `src/telemetry/mod.rs` | `TelemetryService` (`aura-telemetry` 1 Hz thread) with 0% CPU Condvar pause when hidden to tray & `TemperatureSync` inactive. |
+| `src/telemetry/mod.rs` | `TelemetryService` (`aura-telemetry` 1 Hz thread) with 0% CPU Condvar pause when hidden to tray & `TemperatureSync` inactive, plus `set_pawnio_enabled(bool)` control & `PawnIoState` export. |
 | `src/telemetry/nvml.rs` | Dynamic `nvml.dll` client: GPU temp, load, power/limit, VRAM, per-fan duty % & RPM, zero-RPM stop detection. |
 | `src/telemetry/gpu_fallback.rs` | Windows DXGI (`CreateDXGIFactory1`, skipping software adapters) + optional dynamic AMD ADL2 (`atiadlxx.dll`) fallback. |
 | `src/telemetry/cpu_mem.rs` | Registry `ProcessorNameString`, logical cores, `GetSystemTimes` delta CPU %, `GlobalMemoryStatusEx` RAM stats. |
-| `src/telemetry/motherboard_fans.rs` | Pure user-mode HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`, `< 0.05 ms`) + `LibreHardwareMonitor` / `OpenHardwareMonitor` WMI fallback (`15 s` reprobe throttle). |
+| `src/telemetry/motherboard_fans.rs` | Pure user-mode HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`, `< 0.05 ms`), `LibreHardwareMonitor` / `OpenHardwareMonitor` WMI fallback (`15 s` reprobe throttle), and `merge_pawnio_and_usermode()` fallback merger. |
+| `src/telemetry/pawnio.rs` | Optional opt-in signed PawnIO telemetry reader (`PawnIoReader`, `PawnIoState`, `dll_search_paths()`, `module_search_dirs()`). Completely inert when disabled; dynamically loads `PawnIOLib.dll` and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) only when `pawnio_enabled == true`. |
 | `src/telemetry/audio.rs` | Lazy zero-buffer WASAPI `IAudioMeterInformation` peak meter with 20 ms attack / 180 ms decay smoothing (runs inline on `aura-hid-engine`). |
-| `src/ui/*` | Adaptive Light/Dark SaaS UI shell, 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar, interactive 3D aquarium chassis canvas (`preview.rs`), and 4 pages (`studio_page`, `presets_page`, `devices_page`, `settings_page`). |
+| `src/ui/*` | Adaptive Light/Dark UI shell, 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar, interactive 3D aquarium chassis canvas (`preview.rs`), and 4 pages (`studio_page`, `presets_page`, `devices_page`, `settings_page`). |
 | `scripts/install_aura_studio.ps1` | Copies `target\release\aura-studio.exe` into `%LOCALAPPDATA%\Programs\AuraStudio\` (normal Medium Integrity ACL) and refreshes Start Menu shortcut. |
 | `scripts/switch_from_asus.ps1` | 100% reversible ASUS service / `\ASUS\` task / `StartupApproved` switcher with JSON baseline backup (`%APPDATA%\AuraStudio\asus_switch_backup.json`). |
 

@@ -1,6 +1,6 @@
-# Hardware Protocols, Pure User-Mode Telemetry & Anti-Cheat Safety
+# Hardware Protocols, Telemetry Pipelines & Anti-Cheat Safety
 
-Every hardware write and sensor read in Aura Studio operates strictly in **Windows user mode** using Microsoft inbox drivers, official vendor user-mode DLLs, and read-only shared memory/WMI. This document provides the byte-level protocol reference, ABI layouts, telemetry pipelines, anti-cheat safety architecture, and the developer guide for adding new lighting controllers.
+By default (`pawnio_enabled = false`), every hardware write and sensor read in Aura Studio runs strictly in **Windows user mode** using Microsoft inbox drivers, official vendor user-mode DLLs, and read-only shared memory/WMI. Users who want direct CPU temperature and Nuvoton SuperIO fan RPM without running HWiNFO64 can optionally opt into their own separately installed official signed **PawnIO** driver and signed modules from `pawnio.eu`. This document provides the byte-level protocol reference, ABI layouts, telemetry pipelines, optional PawnIO specification, anti-cheat notes, and the developer guide for adding new lighting controllers.
 
 ---
 
@@ -125,7 +125,7 @@ Zero I2C writes are ever attempted until **both** the PCI ID gate AND the read-o
 
 ---
 
-## 3. Pure User-Mode Telemetry Pipelines (`src/telemetry/`)
+## 3. Telemetry Pipelines (`src/telemetry/`)
 
 ```mermaid
 flowchart LR
@@ -136,6 +136,7 @@ flowchart LR
 
     subgraph SYS_SRC["CPU, RAM & Motherboard Fans (1 Hz on aura-telemetry)"]
         CPUMEM["Registry + GetSystemTimes + GlobalMemoryStatusEx"]
+        PAWN["Optional PawnIO (Opt-In Only, pawnio_enabled = true)"]
         HWINFO["HWiNFO64 SM2 (HWiNFO_SENS_SM2, under 0.05 ms)"]
         WMI["LHM / OHM WMI (LibreHardwareMonitor, 15s reprobe)"]
     end
@@ -147,8 +148,9 @@ flowchart LR
     NVML -->|"Priority 1"| TEL_SNAP["TelemetrySnapshot Mutex"]
     DXGI -->|"Priority 2"| TEL_SNAP
     CPUMEM --> TEL_SNAP
-    HWINFO -->|"Priority 1"| TEL_SNAP
-    WMI -->|"Priority 2"| TEL_SNAP
+    PAWN -.->|"Priority 1 when enabled"| TEL_SNAP
+    HWINFO -->|"Default Priority 1 / Fallback"| TEL_SNAP
+    WMI -->|"Default Priority 2 / Fallback"| TEL_SNAP
     WASAPI -->|"set_audio_peak()"| TEL_SNAP
 ```
 
@@ -185,22 +187,70 @@ flowchart LR
   - Queries `SELECT Name, SensorType, Value, Parent FROM Sensor WHERE SensorType='Fan' OR SensorType='Temperature'` via `IWbemObjectAccess` (`WMI_NEXT_TIMEOUT_MS = 2000 ms`, capped at `2048` rows).
   - Rate-limited to `WMI_REPROBE_INTERVAL = 15 s` when absent so idle CPU stays near 0%; bypassed immediately when `force_probe == true` (manual Refresh or entering `Devices` page).
 
+### 3.4 Optional Opt-In PawnIO Telemetry (`src/telemetry/pawnio.rs`)
+
+Aura Studio never bundles or installs any `.sys` driver. When the user explicitly opts in via **Settings -> PawnIO** (`AppConfig.pawnio_enabled = true`), `aura-telemetry` activates `PawnIoReader` to read CPU temperature and Nuvoton SuperIO fan RPM via the user's separately installed official signed **PawnIO** driver and signed bytecode modules (`pawnio.eu`):
+
+- **Strict Off-by-Default Invariant**:
+  - `PawnIoReader::disabled()` is completely inert while `enabled == false`: zero `LoadLibraryW("PawnIOLib.dll")`, zero `\\.\PawnIO` open calls, and zero Win32 ISA/PCI mutex opens.
+  - Toggling `pawnio_enabled` back to `false` immediately drops all loaded modules, calls `pawnio_close` + `FreeLibrary`, and resets `TelemetrySnapshot.pawnio_state = PawnIoState::Disabled`.
+  - When enabled and the driver or modules are absent, re-probing is throttled to `PAWNIO_REPROBE_INTERVAL = 15 s` (bypassed on toggle or manual Refresh).
+
+- **Live Connection Status (`PawnIoState`)**:
+  - `Disabled` (default)
+  - `DriverNotInstalled` (`PawnIOLib.dll` not found or driver service inactive)
+  - `ModulesMissing` (driver opened, but none of the signed `.bin` modules found on disk)
+  - `Connected { version: String }` (packed version `(major << 16) | (minor << 8) | patch`)
+  - `Error(String)` (e.g., `HRESULT_ERROR_ACCESS_DENIED` `0x8007_0005` when elevation is required)
+
+- **Verified `PawnIOLib.dll` C ABI (`STDAPICALLTYPE` / `extern "system"`)**:
+  - `HRESULT pawnio_version(PULONG version)`
+  - `HRESULT pawnio_open(PHANDLE handle)`
+  - `HRESULT pawnio_load(HANDLE handle, const UCHAR *blob, SIZE_T size)`
+  - `HRESULT pawnio_execute(HANDLE handle, PCSTR name, const ULONG64 *in_buf, SIZE_T in_size, PULONG64 out_buf, SIZE_T out_size, PSIZE_T return_size)`
+  - `HRESULT pawnio_close(HANDLE handle)`
+
+- **Ordered Search Paths (`dll_search_paths()` & `module_search_dirs()`)**:
+  - `PawnIOLib.dll`:
+    1. `C:\Program Files\PawnIO\PawnIOLib.dll`
+    2. `%LOCALAPPDATA%\PawnIO\PawnIOLib.dll`
+    3. `%APPDATA%\AuraStudio\pawnio\PawnIOLib.dll`
+    4. `<exe_dir>\PawnIOLib.dll`
+  - Signed `.bin` modules (`MAX_MODULE_BYTES = 2 MiB`):
+    1. `%APPDATA%\AuraStudio\pawnio\modules\`
+    2. `<exe_dir>\pawnio\`
+    3. `C:\Program Files\PawnIO\modules\`
+    4. `%LOCALAPPDATA%\PawnIO\modules\`
+
+- **Supported Official Signed Modules (`namazso/PawnIO.Modules`)**:
+
+| Module File | Ioctls Used | Hardware Targets & Decoding |
+| :--- | :--- | :--- |
+| `AMDFamily17.bin` | `ioctl_read_smn` | AMD Zen Family 17h–1Ah SMN `THM_TCON_CUR_TMP` (`0x0005_9800`), checking bit 19 (`0x0008_0000`) and bits 17:16 (`0x0003_0000`) for the `-49 °C` Tctl offset. |
+| `IntelMSR.bin` | `ioctl_read_msr` | Intel `IA32_PACKAGE_THERM_STATUS` (`0x01B1`), `IA32_THERM_STATUS` (`0x019C`), and `MSR_TEMPERATURE_TARGET` (`0x01A2`). |
+| `LpcIO.bin` | `ioctl_select_slot`, `ioctl_find_bars`, `ioctl_pio_inb`/`outb`, `ioctl_superio_inb`/`inw`/`outb` | Nuvoton SuperIO on `0x2E`/`0x4E`: `NCT6779D` / `NCT6791D..NCT6799D` / `NCT6701D` (Bank 4 13-bit fan counters `0x4B0..0x4CC` for `CPU_FAN`, `CHA_FAN1..5`, `AIO_PUMP`) and `NCT6683D..NCT6687D` eSIO (16-bit RPM `0x140..0x14E` for `CPU_FAN`, `AIO_PUMP`, `CHA_FAN1..6`). |
+
+- **Bus Arbitration & Fallback Merge**:
+  - Acquires standard Windows cross-process named mutexes (`Global\Access_PCI` and `Global\Access_ISABUS.HTP.Method`) during active SMN/LPC reads to avoid colliding with HWiNFO64 or LibreHardwareMonitor.
+  - When `pawnio_enabled == true`, `TelemetryService` polls `PawnIoReader` first. If PawnIO returns both non-empty fans and `cpu_temp_c`, it reports `fan_sensor_source = Some("PawnIO")` directly. If either fans or CPU temp is missing, it polls pure user-mode `MotherboardFanReader` and merges missing fields via `motherboard_fans::merge_pawnio_and_usermode()`.
+
 ---
 
-## 4. Anti-Cheat Safety Architecture (Zero Ring-0 Policy)
+## 4. Anti-Cheat Safety Architecture (Pure User-Mode Default + Optional PawnIO)
 
-Traditional motherboard RGB suites and monolithic hardware monitors embed signed or legacy **Ring-0 kernel drivers** (`WinRing0x64.sys`, `AsIO3.sys`, `PawnIO`, vendor SMBus/EC `.sys` drivers) to read SuperIO fan chips or write motherboard SMBus registers directly from kernel space. Because many such drivers expose unrestricted physical memory, MSR, or I/O port access (a classic BYOVD CVE vector), modern kernel anti-cheat systems — **Tencent ACE (`SGuard64`)**, **Riot Vanguard**, **FACEIT Anti-Cheat**, **Easy Anti-Cheat (EAC)**, and **BattlEye** — block, kick, force-unload, or BSOD when those drivers are present.
+Traditional motherboard RGB suites and hardware monitors bundle legacy **Ring-0 kernel drivers** (`WinRing0x64.sys`, `AsIO3.sys`, unsigned vendor SMBus/EC `.sys` drivers) that expose unrestricted physical memory, MSR, or I/O port access (a classic BYOVD attack vector). Modern kernel anti-cheat systems — **Tencent ACE (`SGuard64`)**, **Riot Vanguard**, **FACEIT Anti-Cheat**, **Easy Anti-Cheat (EAC)**, and **BattlEye** — block, kick, force-unload, or BSOD when those drivers are loaded.
 
-Aura Studio enforces a **zero Ring-0 kernel driver invariant**:
+Aura Studio ships **zero kernel drivers** and runs **100% pure user-mode by default** (`pawnio_enabled = false`):
 
-| Function | Aura Studio Pure User-Mode Path | Kernel Driver Shipped? | Admin Rights Needed? | Anti-Cheat Impact |
+| Function | Aura Studio Path | Kernel Driver Shipped? | Admin Rights Needed? | Anti-Cheat Impact |
 | :--- | :--- | :--- | :--- | :--- |
 | Motherboard ARGB | Windows inbox `HidUsb.sys` (`CreateFileW` / `hid.dll`) | **None** | No | Zero conflict |
 | NVIDIA GPU RGB | Signed NVIDIA driver user-mode `nvapi64.dll` I2C API | **None** | No | Zero conflict |
 | GPU Telemetry | Official `nvml.dll`, Windows DXGI, optional `atiadlxx.dll` | **None** | No | Zero conflict |
 | CPU & RAM | Win32 Registry, `GetSystemTimes`, `GlobalMemoryStatusEx` | **None** | No | Zero conflict |
 | Audio Reactivity | Windows inbox WASAPI `IAudioMeterInformation` | **None** | No | Zero conflict |
-| MB Fans & CPU Temp | Read-only `OpenFileMappingW` (`HWiNFO64 SM2`) / WMI | **None** | No | Zero conflict |
+| MB Fans & CPU Temp (Default) | Read-only `OpenFileMappingW` (`HWiNFO64 SM2`) / WMI | **None** | No | Zero conflict |
+| MB Fans & CPU Temp (Opt-In PawnIO) | External official signed `PawnIOLib.dll` + signed `.bin` modules (`pawnio_enabled = true`) | **None bundled** (user-installed) | May require admin | **OFF by default** (zero contact when off). Signed restricted-module driver (not `WinRing0`), but still kernel-mode; leave **OFF** for strict anti-cheat games. |
 | ASUS Conflict Guard | Windows inbox `sc.exe query` (`CREATE_NO_WINDOW`) | **None** | Only to stop service | Zero conflict |
 
 ---

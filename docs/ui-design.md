@@ -1,6 +1,6 @@
 # UI/UX Design System & 3D Chassis Rendering Spec
 
-Aura Studio v3 uses a native **NSH `0.10.1` + Direct2D** desktop SaaS design language combining high-craft adaptive Light/Dark surfaces, smooth layout choreography, and a `< 1.5 ms/frame` interactive 3D aquarium PC chassis visualizer.
+Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive Light/Dark surfaces, animated sidebar transitions, and a `< 1.5 ms/frame` interactive 3D aquarium PC chassis preview.
 
 ---
 
@@ -20,7 +20,7 @@ Aura Studio v3 uses a native **NSH `0.10.1` + Direct2D** desktop SaaS design lan
 | `bg_app()` | `#0B0E14` | `#F3F5F9` | Root viewport canvas background |
 | `bg_titlebar()` | `#0D1119` | `#F8FAFC` | Unified 40pt frameless titlebar |
 | `bg_sidebar()` | `#0E121B` | `#EAEFF6` | Collapsible left navigation rail |
-| `bg_card()` | `#131823` | `#FFFFFF` | Primary SaaS content cards (`12px` radius, hairline border) |
+| `bg_card()` | `#131823` | `#FFFFFF` | Primary content cards (`12px` radius, hairline border) |
 | `bg_surface()` | `#181F2E` | `#F1F5F9` | Inset controls, pills, input fields, segmented bar tracks |
 | `bg_elevated()` | `#1E2738` | `#E6ECF5` | Secondary buttons, tooltips, raised containers |
 | `bg_hover()` | `#222D42` | `#E2E8F0` | Pointer hover surface tint |
@@ -212,7 +212,7 @@ For a typical 6-fan + GPU rig (e.g., 1 rear exhaust fan + 5-fan splitter/hub ban
 
 ## 5. Core UX Flows & 4-Language i18n Rules
 
-### Preview-Only Sandbox (`仅试看预览`) State Machine
+### Preview-Only Sandbox State Machine
 
 ```mermaid
 stateDiagram-v2
@@ -232,28 +232,28 @@ stateDiagram-v2
     SandboxDirty --> SandboxClean: Apply Preset from Presets or Tray -> commit preset and clear draft
 ```
 
-### Color Studio 3-Stop Palette & 1-Click Reset Default (`还原默认`)
+### Color Studio 3-Stop Palette & 1-Click Reset Default
 
 - **3-Stop Interactive Gradient Bar (`draw_palette3_bar`, `30pt` tall)**: Clicking the left / middle / right third (`frac < 0.33`, `< 0.67`, else) sets `store::set_color_slot(0 | 1 | 2)`. Slot tabs (`color_slot_tab`) automatically dim stops unused by the current `EffectMode` (`uses_primary_color`, `uses_secondary_color`, `uses_tertiary_color`).
 - **NSH `color_picker()` Suite**: 2D HSB `color_area` (`144pt` tall) + `ColorSpace::Hsb` `ColorChannel::Hue` `color_slider` (`20pt`) + `#RRGGBB` `color_field` (`104×28pt`) + tabular `R · G · B` readout + 12 `COLOR_SWATCHES`.
 - **1-Click Reset Default (`reset_preset_default_pill()`)**:
   - Highlighted in `accent_cyan` whenever `store::is_modified_from_preset_default()` returns `true` (comparing current scope effect and dual-zone GPU effect against the resolved canonical preset).
   - Resolves target baseline in priority order: for GPU zone `active_gpu_preset_id -> last_gpu_preset_id -> active_preset_id -> last_preset_id`; for Global/non-GPU `active_preset_id -> last_preset_id`; falls back to `EffectConfig::default()`.
-  - Works seamlessly in both Live Sync and Preview-Only Sandbox (clearing `draft_config` automatically if reset matches `live_cfg`).
+  - Works identically in both Live Sync and Preview-Only Sandbox (clearing `draft_config` automatically if reset matches `live_cfg`).
 
 ### Async Spinning Refresh Device Button (`src/ui/controls.rs::refresh_devices_button`)
 
 - Shared by `devices_page.rs` header and `settings_page.rs` Hardware Diagnostics card.
 - Triggers `store::refresh_devices()` and switches icon wrapper via `when(store::is_refreshing, ...)` between `.animate_spin()` (border tinted `accent_cyan`) and `.animate_none()`.
-- Backed by a `450 ms` minimum spin floor (`MIN_REFRESH_SPIN_DURATION`) so fast reconnects still deliver crisp, perceptible visual feedback without jitter.
+- Backed by a `450 ms` minimum spin floor (`MIN_REFRESH_SPIN_DURATION`) so fast reconnects still give clear visual feedback without flickering.
 
 ### 4-Language Localization Rules (`src/i18n.rs` & `src/engine/presets_catalog.rs`)
 
 - **Supported Locales**: `Language::Auto` + 4 concrete `ResolvedLang` variants:
-  - `ZhCn` (`zh-CN`, `简体中文`)
-  - `EnUs` (`en-US`, `English`)
-  - `ZhTw` (`zh-TW`, `繁體中文`)
-  - `JaJp` (`ja-JP`, `日本語`)
+  - `ZhCn` (`zh-CN`, Simplified Chinese)
+  - `EnUs` (`en-US`, English)
+  - `ZhTw` (`zh-TW`, Traditional Chinese)
+  - `JaJp` (`ja-JP`, Japanese)
 - **Locale Resolution (`detect_system_lang()`)**: Reads NSH ambient `locale()` when inside the runtime (avoiding stale overrides via `NSH_LOCALE_OVERRIDDEN` / `NSH_LOCALE_RESET_PENDING`), falling back to Win32 `GetUserPreferredUILanguages(MUI_LANGUAGE_NAME)` -> `GetUserDefaultLocaleName` -> `LC_ALL`/`LC_MESSAGES`/`LANG` -> `EnUs`.
 - **Exhaustive Test Gates**:
   - Every new `TextKey` MUST be added to `TextKey::ALL` and translated cleanly in all 4 arms of `tr()`.

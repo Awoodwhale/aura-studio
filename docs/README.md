@@ -1,6 +1,6 @@
 # Aura Studio Engineering Documentation
 
-Welcome to the engineering documentation hub for **Aura Studio** — a native Rust + Direct2D (`NSH 0.10.1`) Windows ARGB lighting console and pure user-mode hardware telemetry studio.
+Welcome to the engineering documentation hub for **Aura Studio** — a native Rust + Direct2D (`NSH 0.10.1`) Windows ARGB lighting console and hardware telemetry app (pure user-mode by default, with optional opt-in PawnIO telemetry).
 
 All specifications in this directory are verified directly against the Rust source tree (`src/`), build configuration (`Cargo.toml`, `build.rs`), and operational scripts (`scripts/`).
 
@@ -13,9 +13,9 @@ All specifications in this directory are verified directly against the Rust sour
 | **[architecture.md](architecture.md)** | Layered pure user-mode architecture, OS thread topology (`aura-hid-engine`, `aura-nvapi-i2c-*`, `aura-telemetry`, `aura-win32-tray`, `aura-refresh`), synchronization primitives, lock-ordering rules, module matrix, and startup/shutdown lifecycle. | `src/main.rs`, `src/lib.rs`, `src/engine/mod.rs`, `src/tray_win32.rs`, `src/telemetry/mod.rs`, `build.rs` |
 | **[ui-design.md](ui-design.md)** | Adaptive Light/Dark/System token table (`DARK_PALETTE` / `LIGHT_PALETTE`), 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar animations, responsive `content_w` breakpoints, Direct2D `< 1.5 ms/frame` `SourceOver` law, 3D aquarium chassis projection & hit-testing spec, Sandbox/Color Studio/Reset UX flows, and 4-language i18n rules. | `src/ui/theme.rs`, `src/ui/mod.rs`, `src/ui/titlebar.rs`, `src/ui/sidebar.rs`, `src/ui/preview.rs`, `src/ui/studio_page.rs`, `src/ui/controls.rs`, `src/i18n.rs` |
 | **[frontend-backend-protocol.md](frontend-backend-protocol.md)** | End-to-end interaction sequences (Live Sync vs Preview-Only Sandbox, async device refresh via `mpsc` + `Owner::detached()`, Win32 Tray -> UI 80ms bridge), complete 22-signal `AppStore` inventory, high/low-frequency split, NSH main-thread Signal mutation law, and `%APPDATA%\AuraStudio\config.json` schema & migration reference. | `src/store.rs`, `src/lib.rs`, `src/tray_win32.rs`, `src/engine/mod.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs` |
-| **[hardware-protocols.md](hardware-protocols.md)** | ASUS Aura USB `0xEC` 65-byte HID packet protocol & `LightingService` guard, NVIDIA NVAPI I2C (`nvapi64.dll`, 64-byte `NvI2cInfoV3`, `0x51` / `0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, pure user-mode telemetry (NVML, DXGI/ADL2, WASAPI, HWiNFO64 SM2, LHM/OHM WMI), anti-cheat safety architecture, and new `RgbController` implementation guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
-| **[AGENTS.md](../AGENTS.md)** | Canonical developer & AI coding agent handbook: non-negotiable engineering invariants, PowerShell 5.1 build/test/install workflow, non-intrusive `--minimized` QA rules, and extension checklists. | Repository root (`CLAUDE.md` points here via `@AGENTS.md`) |
-| **[README.md](../README.md)** | End-user showcase, feature highlights, Light/Dark screenshots, quickstart, HWiNFO64 3-step setup guide, and FAQ. | Repository root |
+| **[hardware-protocols.md](hardware-protocols.md)** | ASUS Aura USB `0xEC` 65-byte HID packet protocol & `LightingService` guard, NVIDIA NVAPI I2C (`nvapi64.dll`, 64-byte `NvI2cInfoV3`, `0x51` / `0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, user-mode telemetry (NVML, DXGI/ADL2, WASAPI, HWiNFO64 SM2, LHM/OHM WMI), optional opt-in PawnIO driver/module ABI, anti-cheat safety, and new `RgbController` implementation guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
+| **[AGENTS.md](../AGENTS.md)** | Canonical developer & AI coding agent handbook: engineering invariants, PowerShell 5.1 build/test/install workflow, non-intrusive `--minimized` QA rules, and extension checklists. | Repository root (`CLAUDE.md` points here via `@AGENTS.md`) |
+| **[README.md](../README.md)** | End-user overview, screenshots, quickstart, sensor setup (HWiNFO64 / LHM WMI / optional PawnIO), and FAQ. Also available in [Simplified Chinese](../README.zh-CN.md), [Traditional Chinese](../README.zh-TW.md), and [Japanese](../README.ja.md). | Repository root |
 
 ---
 
@@ -45,7 +45,7 @@ flowchart LR
 
 - **New Contributors**: Start with [AGENTS.md](../AGENTS.md) for toolchain and verification commands (`cargo check --all-targets`, `cargo test --lib`), then read [architecture.md](architecture.md) to understand the 5-thread runtime and pure user-mode design boundary.
 - **UI / UX Designers & Canvas Engineers**: Read [ui-design.md](ui-design.md) before touching any file under `src/ui/` or `src/i18n.rs`. Pay strict attention to the `SourceOver`-only Direct2D law and responsive `content_w` breakpoints.
-- **Hardware & Telemetry Protocol Authors**: Read [hardware-protocols.md](hardware-protocols.md) before implementing or modifying any `RgbController` or sensor provider. Every hardware write must pass strict identity & read-only fingerprint gates and stay 100% user-mode.
+- **Hardware & Telemetry Protocol Authors**: Read [hardware-protocols.md](hardware-protocols.md) before implementing or modifying any `RgbController` or sensor provider. Every hardware write must pass strict identity & read-only fingerprint gates, and the default build path must remain 100% pure user-mode (with PawnIO strictly opt-in and off by default).
 - **AI Coding Agents**: Entry points are [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md) (which expands `@AGENTS.md`). Consult the pre-modification reading matrix in `AGENTS.md` before editing UI, state/IPC, or HAL/telemetry code.
 
 ---
@@ -64,9 +64,9 @@ aura-studio/
     ├── architecture.md                    # Layered architecture, threads, locks & lifecycle
     ├── ui-design.md                       # Adaptive theme tokens, shell spec & 3D chassis math
     ├── frontend-backend-protocol.md       # UI <-> Backend sequences, AppStore signals & config.json schema
-    ├── hardware-protocols.md              # ASUS HID, NVAPI I2C, user-mode telemetry & anti-cheat safety
+    ├── hardware-protocols.md              # ASUS HID, NVAPI I2C, telemetry, optional PawnIO & anti-cheat
     ├── assets/
-    │   └── hero-banner.jpg                # 1344x756 (16:9) showcase banner & GitHub Social Preview
+    │   └── hero-banner.jpg                # 1344x756 (16:9) hero visual banner
     └── screenshots/
         ├── studio-dark.png                # 1552x1027 native Direct2D capture: Lighting Studio (Dark)
         ├── studio-light.png               # 1552x1027 native Direct2D capture: Lighting Studio (Light)
@@ -93,4 +93,4 @@ Whenever a pull request or feature change modifies core behavior, update the cor
 
 1. **Source-of-Truth Verification**: Every file path, struct name, enum variant, constant, hex color, byte offset, and USB/PCI/I2C address cited in `docs/` MUST be verified directly against the live codebase.
 2. **GitHub-Safe Mermaid Diagrams**: Use only standard `flowchart TB/TD/LR`, `sequenceDiagram`, and `stateDiagram-v2`. Quote node labels containing parentheses, brackets, slashes, colons, or CJK punctuation, and never place HTML tags inside Mermaid labels.
-3. **Pure User-Mode Terminology**: Keep documentation focused strictly on Aura Studio's verified pure user-mode protocols, standard Windows APIs, and documented sensor providers (`NVML`, `DXGI`, `ADL2`, `WASAPI`, `HWiNFO64 SM2`, `LibreHardwareMonitor`/`OpenHardwareMonitor` WMI).
+3. **Language & Terminology Rules**: All files under `docs/` and `AGENTS.md` must stay 100% English (zero CJK characters, including inside Mermaid labels). Only root `README*.md` files are localized (`README.md`, `README.zh-CN.md`, `README.zh-TW.md`, `README.ja.md`). Document only verified protocols and sensor providers (`NVML`, `DXGI`, `ADL2`, `WASAPI`, `HWiNFO64 SM2`, `LibreHardwareMonitor`/`OpenHardwareMonitor` WMI, and optional opt-in `PawnIO`).

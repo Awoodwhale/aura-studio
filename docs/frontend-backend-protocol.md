@@ -144,10 +144,10 @@ sequenceDiagram
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | `page` | `Signal<AppPage>` | `AppPage::Studio` | `set_page`, `open_studio_for_zone`, `open_presets_guide` | `ui/mod.rs`, `titlebar.rs`, `sidebar.rs`, `refresh_frame_if_needed` | User click |
 | 2 | `presets_tab` | `Signal<PresetsSubView>` | `PresetsSubView::Gallery` | `set_presets_tab`, `open_presets_guide` | `presets_page.rs` | User click |
-| 3 | `config` | `Signal<AppConfig>` | `AuraEngine::global().config()` | All live config mutators, `refresh_status_and_telemetry`, `apply_refresh_completion` | All pages, `titlebar.rs`, `sidebar.rs`, `lib.rs` | On edit / topology change |
+| 3 | `config` | `Signal<AppConfig>` | `AuraEngine::global().config()` | All live config mutators (including `set_pawnio_enabled`), `refresh_status_and_telemetry`, `apply_refresh_completion` | All pages, `titlebar.rs`, `sidebar.rs`, `lib.rs` | On edit / topology change |
 | 4 | `status` | `Signal<DeviceStatusSnapshot>` | `AuraEngine::global().status_snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion` | `sidebar.rs`, `devices_page.rs`, `settings_page.rs` | 1 Hz / refresh |
 | 5 | `frame` | `Signal<LiveFrameSnapshot>` | `render_sync_frame(&cfg, &base, &telem)` | `refresh_frame_if_needed`, `force_refresh_frame`, `apply_refresh_completion` | **ONLY** `preview.rs` (expanded 3D stage) | Gated 30 FPS / on edit |
-| 6 | `telemetry` | `Signal<TelemetrySnapshot>` | `TelemetryService::global().snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion` | `devices_page.rs`, `studio_page.rs` (reactive cards) | 1 Hz / refresh |
+| 6 | `telemetry` | `Signal<TelemetrySnapshot>` | `TelemetryService::global().snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion` | `devices_page.rs`, `settings_page.rs` (`pawnio_state`), `studio_page.rs` (reactive cards) | 1 Hz / refresh |
 | 7 | `target` | `Signal<EditTarget>` | `Global` if `sync_all` else first enabled `Zone(id)` | `set_target`, `open_studio_for_zone`, `apply_preset*`, `reset_to_preset_default` | `studio_page.rs`, `preview.rs` | User click / preset apply |
 | 8 | `autostart` | `Signal<bool>` | `autostart::is_autostart_enabled()` | `set_autostart` | `settings_page.rs` | User toggle |
 | 9 | `main_open` | `Signal<bool>` | `!start_minimized` (`--minimized`) | `show_main_window`, `lib.rs::on_open_change` | `lib.rs` (`window.open`), `refresh_frame_if_needed` | Window show/hide |
@@ -193,6 +193,13 @@ NSH `0.10.1` reactive tracking state is thread-local to the UI main thread. Call
 2. **Command Queue `Mutex<VecDeque<T>>` + UI `set_interval`**: Background Win32 thread pushes enum commands; UI thread drains every `80 ms` (`lib.rs`).
 3. **One-Shot `mpsc::channel` + `Owner::detached()` + `batch(...)`**: Blocking task runs on a named `std::thread`, sends result over `mpsc`, and UI thread consumes it asynchronously inside `Owner::detached().run(|| spawn(async move { ... }))` and coalesces all signal updates in `batch(|| ...)`.
 
+### Optional PawnIO Toggle Bridge (`store::set_pawnio_enabled`)
+
+Toggling **Settings -> PawnIO** calls `store::set_pawnio_enabled(enabled: bool)`:
+1. Calls `AuraEngine::global().set_pawnio_enabled(enabled)`, which updates `AppConfig.pawnio_enabled`, marks the debounced `config.json` save dirty, and notifies `TelemetryService::global().set_pawnio_enabled(enabled)`.
+2. When `enabled == true`, `TelemetryService` wakes `aura-telemetry` immediately to probe `PawnIOLib.dll` and signed `.bin` modules; when `enabled == false`, `TelemetryService` resets `TelemetrySnapshot.pawnio_state = PawnIoState::Disabled` immediately and `aura-telemetry` calls `pawnio_close` + `FreeLibrary` on wake.
+3. Updates `s.config`, refreshes `s.telemetry`, and displays the localized toast (`ToastPawnIoEnabled` / `ToastPawnIoDisabled`). On process boot, `AuraEngine::global()` syncs `config.pawnio_enabled` into `TelemetryService::global().set_pawnio_enabled(...)` so saved user opt-in persists across restarts while fresh installs always start `false`.
+
 ---
 
 ## 4. Persistent Configuration Schema (`%APPDATA%\AuraStudio\config.json`)
@@ -218,6 +225,7 @@ Defined in `src/engine/config.rs`, saved via `serde_json::to_string_pretty` with
 | `theme` | `AppTheme` | `Dark` | `System`, `Dark`, `Light`. |
 | `gamma_correction` | `bool` | `true` | Enables hardware-only `GAMMA_22_LUT` perceptual curve. |
 | `demo_mode` | `bool` | `false` | Forces `[VirtualDemoController, VirtualDemoGpuController]`. |
+| `pawnio_enabled` | `bool` | `false` | Opt-in toggle for external official signed PawnIO hardware telemetry (`src/telemetry/pawnio.rs`). When `false`, Aura Studio never loads `PawnIOLib.dll` or touches `\\.\PawnIO`. |
 | `preview_collapsed` | `bool` | `false` | Collapses 3D preview into 44pt zero-GPU ambient ribbon. |
 | `sidebar_collapsed` | `bool` | `false` | Collapses left rail (`220px <-> 64px`). |
 | `chassis_proportions` | `ChassisProportions` | `{ width: 0.64, height: 0.88 }` | User-resized 3D chassis proportions (`width ∈ [0.58, 1.35]`, `height ∈ [0.78, 1.32]`). |

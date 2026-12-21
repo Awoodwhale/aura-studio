@@ -4,7 +4,7 @@
 
 ## 1. Project Overview & Tech Stack
 
-**Aura Studio** is a standalone, zero-bloat native Windows ARGB lighting console and user-mode hardware telemetry studio.
+**Aura Studio** is a standalone native Windows ARGB lighting console and hardware telemetry app (pure user-mode by default, with optional opt-in PawnIO telemetry).
 
 - **Language & Edition**: Rust (`edition = "2024"`, crate `aura-studio` / lib `aura_studio`, `Cargo.toml`).
 - **GUI Runtime**: **NSH `0.10.1`** (`nsh-core`, `nsh-base`, `nsh-platform-windows` with `default-features = false`; `features = ["svg"]` on `nsh-core` and `nsh-platform-windows`), backed by Win32 + Direct2D / Direct3D 11.
@@ -26,7 +26,7 @@ Detailed subsystem specifications live under `docs/` (indexed at [`docs/README.m
 | [`docs/architecture.md`](docs/architecture.md) | Layered system architecture, OS thread topology (`aura-hid-engine`, `aura-nvapi-i2c-*`, `aura-telemetry`, `aura-win32-tray`, `aura-refresh`), sync primitives, lock-ordering rules, and startup/shutdown lifecycle. | `src/main.rs`, `src/lib.rs`, `src/engine/mod.rs`, `src/tray_win32.rs`, `src/telemetry/mod.rs`, threading or locks |
 | [`docs/ui-design.md`](docs/ui-design.md) | Adaptive Light/Dark palette tokens (`theme.rs`), 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar curves, `content_w` breakpoints, Direct2D `SourceOver` law, 3D aquarium chassis math & hit-testing, Sandbox/Color Studio/Reset UX flows, and 4-language i18n rules. | Any `src/ui/*.rs` or `src/i18n.rs` file |
 | [`docs/frontend-backend-protocol.md`](docs/frontend-backend-protocol.md) | Live Sync vs Preview-Only Sandbox, async device refresh (`mpsc` + `Owner::detached()`), and Win32 tray bridge sequences; 22-signal `AppStore` inventory; NSH main-thread Signal law; `%APPDATA%\AuraStudio\config.json` schema & v1->v2 migration. | `src/store.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs`, `src/tray_win32.rs` |
-| [`docs/hardware-protocols.md`](docs/hardware-protocols.md) | ASUS Aura USB `0xEC` 65B HID protocol & `LightingService` guard, NVIDIA NVAPI I2C (`NvI2cInfoV3` 64B ABI, `0x51`/`0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, pure user-mode telemetry (`NVML`/`DXGI`/`ADL2`/`WASAPI`/`HWiNFO64 SM2`/`LHM WMI`), anti-cheat safety, and new `RgbController` guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
+| [`docs/hardware-protocols.md`](docs/hardware-protocols.md) | ASUS Aura USB `0xEC` 65B HID protocol & `LightingService` guard, NVIDIA NVAPI I2C (`NvI2cInfoV3` 64B ABI, `0x51`/`0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, user-mode telemetry (`NVML`/`DXGI`/`ADL2`/`WASAPI`/`HWiNFO64 SM2`/`LHM WMI`), optional opt-in PawnIO (`PawnIOLib.dll` C ABI & signed `.bin` modules), anti-cheat safety, and new `RgbController` guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
 
 ### Documentation Maintenance Rules (Mandatory)
 
@@ -34,6 +34,7 @@ Detailed subsystem specifications live under `docs/` (indexed at [`docs/README.m
 2. **Update in the Same Change**: Whenever you change thread topology or locks, UI tokens/layouts/breakpoints, `AppStore` signals, `config.json` fields/migrations, built-in preset counts, or hardware/telemetry protocols, update the affected `docs/*.md` file(s) and `AGENTS.md` in the same commit.
 3. **100% Factual Code Verification**: Every file path, struct/enum/function name, hex color, byte offset, USB/PCI/I2C constant, and count written in `docs/` MUST be verified directly against the Rust source tree.
 4. **GitHub-Safe Mermaid Diagrams**: Use only standard `flowchart TB/TD/LR`, `sequenceDiagram`, and `stateDiagram-v2`, quote node labels containing parentheses/brackets/punctuation, and never use HTML tags inside Mermaid labels.
+5. **Language Policy**: `AGENTS.md` and every file under `docs/` MUST remain 100% English (zero CJK characters, including inside Mermaid labels). Only repository-root `README*.md` files are localized (`README.md` English default, `README.zh-CN.md`, `README.zh-TW.md`, `README.ja.md`).
 
 ---
 
@@ -73,11 +74,15 @@ src/
 │   ├── asus_guard.rs          # Hidden sc.exe (CREATE_NO_WINDOW) ASUS LightingService conflict guard
 │   └── autostart.rs           # HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AuraStudio ("<exe>" --minimized)
 ├── telemetry/
-│   ├── mod.rs                 # TelemetryService ("aura-telemetry" 1 Hz worker, Condvar idle pause at 0% CPU)
+│   ├── mod.rs                 # TelemetryService ("aura-telemetry" 1 Hz worker, Condvar idle pause at 0% CPU,
+│   │                          # set_pawnio_enabled(), PawnIoState export)
 │   ├── nvml.rs                # Dynamic nvml.dll client (temp, per-fan RPM/duty %, load, power, VRAM)
 │   ├── gpu_fallback.rs        # Windows DXGI + optional dynamic AMD ADL2 (atiadlxx.dll) fallback
 │   ├── cpu_mem.rs             # Registry CPU brand, logical cores, GetSystemTimes, GlobalMemoryStatusEx
-│   ├── motherboard_fans.rs    # Pure user-mode HWiNFO64 SM2 (Global\HWiNFO_SENS_SM2) + LHM/OHM WMI fallback
+│   ├── motherboard_fans.rs    # Pure user-mode HWiNFO64 SM2 (Global\HWiNFO_SENS_SM2), LHM/OHM WMI fallback,
+│   │                          # and merge_pawnio_and_usermode() priority merge
+│   ├── pawnio.rs              # Optional opt-in PawnIO reader (OFF by default): dynamic PawnIOLib.dll C ABI,
+│   │                          # AMDFamily17.bin / IntelMSR.bin / LpcIO.bin (Nuvoton SuperIO), PawnIoState
 │   └── audio.rs               # Lazy zero-buffer WASAPI IAudioMeterInformation peak meter (30 FPS on engine thread)
 └── ui/
     ├── mod.rs                 # app_shell(), 4-page router, smart gated timers (33ms / 1s / 5s), banner & toast
@@ -87,7 +92,7 @@ src/
     ├── studio_page.rs         # Zone scope bar, sandbox strip, 14-effect grid, Color Studio, Motion & Tuning deck
     ├── presets_page.rs        # 86-preset 4-column grid gallery + custom save/delete + Lighting Guide tab
     ├── devices_page.rs        # GPU / MB Fan / CPU & RAM telemetry cards + controllers + two-layer Zone Cards
-    ├── settings_page.rs       # General, Rendering/Gamma/Demo, Hardware Diagnostics & ASUS Guard, About
+    ├── settings_page.rs       # General, Rendering/Gamma/Demo/Optional PawnIO, Hardware Diagnostics & ASUS Guard, About
     ├── theme.rs               # DARK_PALETTE, LIGHT_PALETTE, AdaptiveColor helpers, 12 COLOR_SWATCHES
     ├── controls.rs            # Shared card, section_title, action_button, styled_switch, labeled_slider, badges, refresh_devices_button
     └── icons.rs               # Inline 24x24 Lucide-style SVG markup (currentColor), effect_mode_icon(), adaptive helpers
@@ -107,7 +112,7 @@ Hardware / OS Sources (Background OS Threads — NEVER touch NSH Signals!)
   ├── aura-nvapi-i2c (hal/nvapi_gpu.rs)
   │     • Dedicated non-blocking 1-slot latest-wins mailbox (Mutex + Condvar), 33ms pacing
   ├── aura-telemetry (telemetry/mod.rs)
-  │     • 1 Hz NVML/ADL/DXGI + CPU/RAM + HWiNFO64 SM2 / LHM WMI -> snapshot: Mutex<TelemetrySnapshot>
+  │     • 1 Hz NVML/ADL/DXGI + CPU/RAM + HWiNFO64 SM2 / LHM WMI (+ optional PawnIO when pawnio_enabled=true)
   │     • Pauses on Condvar at 0% CPU when UI window is hidden & TemperatureSync is inactive
   ├── aura-win32-tray (tray_win32.rs)
   │     • Hidden Win32 WndProc -> pushes TrayCommand into Mutex<VecDeque<TrayCommand>>
@@ -134,13 +139,18 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
 
 ## 4. Non-Negotiable Engineering Invariants
 
-### 4.1 Zero Ring-0 Drivers & Anti-Cheat Safety
+### 4.1 Pure User-Mode by Default, Optional Signed PawnIO & Anti-Cheat Safety
 
-- **Pure user-mode only**: All hardware access MUST stay in standard user mode:
+- **Zero bundled kernel drivers**: NEVER bundle, embed, extract, or auto-install any `.sys` kernel driver in this repository. Legacy/arbitrary Ring-0 drivers (`WinRing0`, `AsIO3.sys`, unsigned SMBus/EC drivers) are strictly forbidden.
+- **100% pure user-mode by default (`pawnio_enabled = false`)**:
   - Motherboard ARGB: Windows inbox `HidUsb.sys` via Win32 `setupapi.dll` / `hid.dll` / `CreateFileW`.
   - GPU RGB & Telemetry: Official dynamically loaded `nvapi64.dll`, `nvml.dll`, `atiadlxx.dll`, and Windows DXGI.
-  - Motherboard Fans & CPU Temp: HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`, read-only `OpenFileMappingW` + `MapViewOfFile`) and LibreHardwareMonitor/OpenHardwareMonitor WMI (`root\LibreHardwareMonitor` / `root\OpenHardwareMonitor`).
-- **NEVER** bundle, extract, load, or depend on unsigned or Ring-0 kernel drivers (`WinRing0`, `AsIO3.sys`, `PawnIO`, etc.). Maintaining zero conflict with ACE, Vanguard, EAC, BattlEye, and FACEIT is a hard product requirement.
+  - Motherboard Fans & CPU Temp (default): HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`, read-only `OpenFileMappingW` + `MapViewOfFile`) and LibreHardwareMonitor/OpenHardwareMonitor WMI (`root\LibreHardwareMonitor` / `root\OpenHardwareMonitor`).
+  - When `pawnio_enabled == false` (the default in `AppConfig::default()` and `from_json_str()`), `PawnIoReader` MUST stay completely inert: ZERO `LoadLibraryW("PawnIOLib.dll")`, ZERO `\\.\PawnIO` open calls, and ZERO ISA/PCI mutex opens — keeping zero conflict with Tencent ACE, Riot Vanguard, FACEIT, EAC, and BattlEye.
+- **Optional opt-in PawnIO (`src/telemetry/pawnio.rs`)**:
+  - Activated ONLY when the user explicitly toggles **Settings -> PawnIO** ON (`pawnio_enabled = true`).
+  - Dynamically loads the user's own separately installed official signed `PawnIOLib.dll` and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) from `pawnio.eu`.
+  - Toggling `pawnio_enabled` back to `false` MUST immediately call `pawnio_close` + `FreeLibrary` and reset `TelemetrySnapshot.pawnio_state = PawnIoState::Disabled`.
 
 ### 4.2 Direct2D Rendering Performance Law (`< 1.5 ms/frame`)
 
@@ -193,7 +203,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
 ### 4.5 Config & Persistence Rules (`src/engine/config.rs`)
 
 - File path: `%APPDATA%\AuraStudio\config.json` (debounced 300 ms async writes on `aura-hid-engine`, flushed synchronously in `AuraEngine::shutdown()`).
-- **Lossless v1 -> v2 migration**: Every new field added to `AppConfig`, `EffectConfig`, `ZoneConfig`, or `Preset` MUST carry `#[serde(default)]`. Preserve legacy `channels` -> `zones` and `channel_effects` -> `zone_effects` migration and UTF-8 BOM stripping.
+- **Lossless v1 -> v2 migration**: Every new field added to `AppConfig`, `EffectConfig`, `ZoneConfig`, or `Preset` MUST carry `#[serde(default)]` (including `pawnio_enabled: bool`, which MUST default to `false`). Preserve legacy `channels` -> `zones` and `channel_effects` -> `zone_effects` migration and UTF-8 BOM stripping.
 - **Idempotent built-in preset refresh**: `from_json_str()` MUST always rebuild the canonical 86 built-in presets in order while keeping all user custom presets intact and clearing obsolete/dangling `active_*` / `last_*` preset IDs.
 - **Baseline reset tracking**: Always maintain `last_preset_id` and `last_gpu_preset_id` alongside `active_preset_id` / `active_gpu_preset_id` so one-click `Reset Default` in Studio continues to know which preset to restore even after manual tweaks clear `active_*`.
 - **Zone healing & preference cache**: Always enforce `ZoneKind::Gpu` on `gpu-*` and `demo-gpu-rgb` zones, sanitize corrupted/mojibake names, and preserve `saved_zone_profiles` across controller swaps and Demo Mode toggles.

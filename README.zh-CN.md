@@ -1,0 +1,403 @@
+<div align="center">
+
+[English](README.md) · **[简体中文](README.zh-CN.md)** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
+
+<br />
+
+<img src="assets/logo.png" alt="Aura Studio Logo" width="112" />
+
+<h1>Aura Studio</h1>
+
+<p>
+  <strong>轻量、原生的 Windows ARGB 灯光控制台，默认纯用户态运行</strong><br />
+  用 Rust + Direct2D 编写，不套 Electron，不打包内核驱动，默认不与游戏反作弊冲突
+</p>
+
+<p>
+  <a href="https://github.com/Awoodwhale/aura-studio/releases/latest"><img src="https://img.shields.io/github/v/release/Awoodwhale/aura-studio?style=flat-square&color=06B6D4&label=Release" alt="Release" /></a>
+  <img src="https://img.shields.io/badge/Rust-2024_Edition-EA580C?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024" />
+  <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/UI-Direct2D_Native-06B6D4?style=flat-square" alt="Direct2D Native" />
+  <img src="https://img.shields.io/badge/Default-Pure_User--Mode-10B981?style=flat-square" alt="默认纯用户态" />
+  <img src="https://img.shields.io/badge/Anti--Cheat-Safe_by_Default-22C55E?style=flat-square" alt="默认反作弊安全" />
+  <img src="https://img.shields.io/badge/Presets-86_Built--in-8B5CF6?style=flat-square" alt="86 套内置预设" />
+  <img src="https://img.shields.io/badge/UI_Languages-4-EC4899?style=flat-square" alt="4 种界面语言" />
+</p>
+
+<p>
+  <a href="#why">为什么做它</a> ·
+  <a href="#screenshots">界面截图</a> ·
+  <a href="#features">主要功能</a> ·
+  <a href="#hardware">硬件与传感器</a> ·
+  <a href="#quickstart">安装与使用</a> ·
+  <a href="#faq">常见问题</a> ·
+  <a href="#dev">架构与文档</a>
+</p>
+
+<br />
+
+<img src="docs/assets/hero-banner.jpg" alt="Aura Studio — 6 把 ARGB 风扇与 RTX 显卡同步蒸汽波日落灯效" width="100%" />
+
+<sub><em>海景房 6 把 ARGB 风扇与 RTX 显卡同步运行「蒸汽波日落」灯效。</em></sub>
+
+<br /><br />
+
+<img src="docs/screenshots/studio-dark.png" alt="Aura Studio 深色模式 — 灯光编辑页" width="100%" />
+
+<sub><em>原生 Direct2D 桌面界面（深色模式）：3D 交互机箱预览与 14 种灯效模式。</em></sub>
+
+</div>
+
+---
+
+<a id="why"></a>
+## 为什么做 Aura Studio？
+
+只想给机箱调个舒服的灯光，但主板和显卡官方灯控往往动辄几百 MB 安装包，后台常驻七八个服务和计划任务，还经常塞入 Ring-0 内核驱动跟游戏反作弊打架，结果连机箱风扇和显卡的呼吸节拍都对不齐。
+
+**Aura Studio** 是一个单文件运行的 **Rust + Direct2D** 原生桌面程序。不依赖 Electron 或 WebView2，不捆绑任何 `.sys` 内核驱动，收进系统托盘后几乎不占 CPU 和显卡资源。
+
+| 对比项 | 常见主板 / 显卡官方灯控 | Aura Studio |
+| :--- | :--- | :--- |
+| **体积与后台开销** | 数百 MB 到数 GB，常驻 7–10 个服务、遥测与计划任务 | **单文件独立运行**，收进托盘后停止界面与遥测轮询（接近 0% 闲置占用） |
+| **内核驱动与反作弊** | 普遍自带 `WinRing0` / `AsIO3` 等 Ring-0 驱动，容易触发反作弊拦截或蓝屏 | **默认 100% 纯用户态**（`pawnio_enabled = false`），不加载内核驱动，兼容 ACE / Vanguard / FACEIT / EAC / BattlEye |
+| **界面框架与响应** | 多为 WebView / Electron 套壳，开窗慢、内存占用高、调色掉帧 | **原生 Rust + Direct2D**，秒开窗口；收起预览或切走页面即停止画布重绘 |
+| **多设备节拍同步** | 主板风扇与显卡各自计时，呼吸和脉冲相位经常越跑越歪 | **统一 30 FPS 时钟基准**，86 套内置预设出厂对齐风扇与显卡相位 |
+| **调光操作** | 对着「通道 1 / 通道 2」盲调，改乱了不好退回 | **3D 机箱直点选中** + **仅试看预览沙盒** + **一键还原预设默认** |
+| **跨硬件控制** | 主板、显卡各装一套软件，后台服务互相抢控导致灯珠闪烁 | **同一控制台管理华硕主板 ARGB 与支持的 NVIDIA RTX 显卡**，内置无硬件演示模式 |
+
+---
+
+<a id="screenshots"></a>
+## 界面截图
+
+### 深色 / 浅色双主题（灯光编辑）
+
+采用 Windows 11 原生无边框标题栏，支持 **深色 / 浅色 / 跟随系统** 即时切换；左侧导航栏可收起为 `64px` 图标条，小窗口下也不会挤乱布局。
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/studio-dark.png" alt="Aura Studio 深色模式 — 灯光编辑" width="100%" /><br />
+      <sub><strong>深色模式（Dark）</strong> · 夜间低眩光，实时 3D 机箱预览与 14 种灯效模式</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/studio-light.png" alt="Aura Studio 浅色模式 — 灯光编辑" width="100%" /><br />
+      <sub><strong>浅色模式（Light）</strong> · 清爽高对比浅色表面，适配白天办公桌面</sub>
+    </td>
+  </tr>
+</table>
+
+### 预设画廊（86 套内置方案 & 调光指南）
+
+内置 **86 套** 预设，覆盖 **显卡专属（32 套）**、电竞、办公、观影、桌面氛围、隐匿、联动 7 个分类，并附带 **「调光指南」**（8 套实测搭配 + 5 条调参建议）。所有呼吸、脉冲、彗星、星尘、声波类预设出厂全部锁齐相位。
+
+<div align="center">
+  <img src="docs/screenshots/presets.png" alt="Aura Studio 预设画廊" width="100%" /><br />
+  <sub><strong>预设页</strong> · 色板实时预览、分类筛选、显卡单独应用与自定义预设保存</sub>
+</div>
+
+### 设备遥测与设置
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/devices.png" alt="Aura Studio 设备信息与遥测" width="100%" /><br />
+      <sub><strong>设备信息</strong> · 免管理员读取 RTX 显卡温度 / 负载 / 功耗 / 显存与独立风扇转速，以及 CPU / 内存、主板风扇和 ARGB 分区配置</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="Aura Studio 应用设置与诊断" width="100%" /><br />
+      <sub><strong>应用设置</strong> · 主题与 4 种界面语言、关闭行为、开机静默托盘、<code>Ctrl+Alt+L</code>、Gamma 2.2、可选 PawnIO 与冲突诊断</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+<a id="features"></a>
+## 主要功能
+
+- **3D 交互机箱预览**
+  - 直接点选 3D 机箱中的风扇、水冷头、灯带或显卡即可选中对应区域，不必对着「通道 1 / 通道 2」猜位置。
+  - 开启 **「编辑机箱布局」** 后可直接拖拽组件还原真实装机位置，自由切换风扇位（顶部冷排、侧面/底部/前面板进风、后置排风）以及显卡横装 / 竖装。
+  - 拖拽机箱边缘可自由调节长宽比，也提供 **紧凑机箱** / **标准中塔** / **宽体海景房** 三档快捷比例；所有机箱风扇统一按 120mm 物理比例绘制。
+  - 收起预览、切到其他页面或处于常亮 / 熄灯状态时自动停止高频重绘，不白耗显卡。
+
+- **14 种灯效 + 86 套锁齐相位的预设**
+  - **14 种灯效**：
+    - *基础*：纯色常亮、呼吸渐变、全彩循环、关闭灯光
+    - *氛围*：极光丝绸、流光渐变、液态等离子、深空星尘
+    - *动感*：彩虹波浪、霓虹脉冲、彗星追逐、赛博余烬
+    - *联动*：**温控光谱**（随显卡温度或 CPU 负载变色）、**声波律动**（通过 Windows WASAPI 响应系统音频峰值）
+  - **86 套内置预设**：涵盖整机同步、风扇/显卡双区撞色与 32 套 **显卡专属** 方案；点选显卡专属预设默认只改显卡灯条不动机箱风扇，也可以一键同步全机。
+
+- **色彩工作室、试看沙盒与一键还原**
+  - 支持主色 / 副色 / 点缀色三段配色、2D HSB 拾色板、色相条、Hex 色值输入、12 个常用色块和实时波形条。
+  - 默认启用 **Gamma 2.2 校正**（只作用于物理灯珠，不改变屏幕预览），避免低亮度下 ARGB 灯珠发白偏色。
+  - 调色时不想让桌面跟着乱闪，可打开 **「仅试看预览」** 沙盒：所有修改只在 3D 机箱里模拟，满意再点 **「应用到设备」** 写入硬件，不满意直接 **「撤销还原」**。
+  - 随时点击工具栏 **「还原默认」**，一键回到当前预设的原始配色和速度参数。
+
+- **默认纯用户态，按需可选 PawnIO 直读**
+  - 默认关闭 PawnIO（`pawnio_enabled = false`），全程只走 Windows 自带 `HidUsb.sys`、NVIDIA 官方 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI 以及只读 HWiNFO64 共享内存 / LHM WMI，**不打包也不加载任何内核驱动**。
+  - 如果你不想常驻 HWiNFO64，又想直接查看 CPU 温度与散热器/机箱风扇转速，可以在 **设置 → PawnIO** 手动开启（需自行安装 `pawnio.eu` 官方签名驱动与签名模块）。
+
+- **顺手的原生桌面细节**
+  - **深色 / 浅色 / 跟随系统** 主题 + **简体中文 / 繁體中文 / English / 日本語** 4 种界面语言（默认跟随 Windows 语言）。
+  - 全局快捷键 **`Ctrl + Alt + L`**，全屏游戏或任意窗口下都能一键开关全机灯光。
+  - 原生 Win32 系统托盘：支持关闭时隐藏到托盘、开机静默启动（`--minimized`）、托盘右键快捷切预设；休眠唤醒、USB 重连自动恢复灯光，Explorer 重启不丢托盘图标。
+
+---
+
+<a id="hardware"></a>
+## 硬件与传感器支持
+
+| 类别 | 支持范围 | 实现方式 |
+| :--- | :--- | :--- |
+| **主板 ARGB 控光** | **ASUS Aura USB HID 控制器**<br>实测：`TUF GAMING B850M-PLUS WIFI7`（`0B05:1BED`）。支持 Gen1–Gen5（`0x18F3`、`0x1939`、`0x19AF`、`0x1AA6`、`0x1BED`、`0x1B29`）、老款控制器（`0x1867`、`0x1872`、`0x18A3`、`0x18A5`、`0x1889`）及新款华硕主板启发式探测。 | 纯用户态 Win32 HID（`HidUsb.sys`），无需安装华硕 `LightingService` 或 Armoury Crate。 |
+| **显卡 RGB 控光** | **NVIDIA RTX 显卡**：耕升 / 影驰 / 同德 `0x51` 与同德 / 耕升 `0x49` I2C 协议（实测耕升 RTX 5070 Ti `10B0:205C`）。 | 纯用户态动态加载 `nvapi64.dll` 走 100 kHz I2C；写入前强制核对 PCI ID 与只读 MCU 寄存器指纹，只写实时 RAM，绝不擦写显卡 Flash。 |
+| **显卡实时遥测** | **NVIDIA**（温度、负载、功耗、显存、独立风扇转速与停转识别）<br>**AMD Radeon / Intel**（通过 DXGI 读取基础信息，AMD 通过 ADL2 读取温度、负载与转速） | 纯用户态 `nvml.dll`（免管理员权限），非 N 卡自动回退至 Windows DXGI + 动态 `atiadlxx.dll`。 |
+| **CPU 温度与机箱风扇** | 主板 CPU 散热风扇、水泵、机箱风扇转速与 CPU 封装温度 | **默认（纯用户态）**：**HWiNFO64 共享内存**（`< 0.05 ms`，无反作弊冲突）或 **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**可选直读（设置 → PawnIO）**：自行安装 `pawnio.eu` 官方签名 **PawnIO** 驱动与签名模块后直读，无需运行 HWiNFO64。 |
+| **无硬件体验** | 任意 64 位 Windows 10 / 11 电脑 | 内置 **虚拟演示模式**（3 路虚拟主板 ARGB + 1 张虚拟 RTX 5070 Ti），无兼容硬件时自动进入，也可在设置中手动开关。 |
+
+---
+
+<a id="quickstart"></a>
+## 安装与使用
+
+### 方式 A：直接下载预编译版本（推荐）
+
+无需安装 Rust 环境，直接前往 [**GitHub Releases**](https://github.com/Awoodwhale/aura-studio/releases/latest) 下载：
+
+- **单文件便携版（`aura-studio-v1.0.0-windows-x64.exe`）**：下载后双击即可运行。
+- **完整压缩包（`aura-studio-v1.0.0-windows-x64.zip`）**：包含主程序、文档、安装脚本与华硕服务切换脚本。解压后可直接运行 `aura-studio.exe`，或运行安装脚本部署到 `%LOCALAPPDATA%\Programs\AuraStudio` 并创建「开始菜单」快捷方式：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
+```
+
+> 发布页附带 `SHA256SUMS.txt`，可在 PowerShell 用 `Get-FileHash .\aura-studio-v1.0.0-windows-x64.exe -Algorithm SHA256` 校验文件哈希。
+
+### 方式 B：从源码编译
+
+环境要求：64 位 Windows 10 / 11、Rust 工具链（`rustup`，支持 Rust 2024 edition）、Visual Studio C++ Build Tools（MSVC）。
+
+```powershell
+# 1. 运行单元测试（无需真实灯控硬件）
+cargo test --lib
+
+# 2. 编译 Release 正式版（生成 target\release\aura-studio.exe）
+cargo build --release
+
+# 3. 安装到 %LOCALAPPDATA%\Programs\AuraStudio 并刷新开始菜单快捷方式
+powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1
+
+# 安装后直接打开主窗口
+powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
+```
+
+静默启动到系统托盘（不弹出主窗口，适合开机自启）：
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\AuraStudio\aura-studio.exe" --minimized
+```
+
+> **为什么建议装到 `%LOCALAPPDATA%\Programs\AuraStudio`？**
+> 直接在仓库 `target\release\` 下运行，清理构建目录会让快捷方式和开机自启失效；部分受限工作目录里编译出来的可执行文件还可能继承 Low Integrity 权限，导致无法读取 `Global\HWiNFO_SENS_SM2`。`install_aura_studio.ps1` 会把新版程序复制到标准 Medium Integrity 目录并更新开始菜单快捷方式。
+
+### 开启 CPU 温度与机箱/散热风扇读数
+
+#### 方式 1：纯用户态读取（默认，反作弊安全）
+
+- **HWiNFO64（推荐）**：
+  1. 启动 **HWiNFO64**，勾选 **「仅传感器（Sensors-only）」**；
+  2. 在 HWiNFO64 设置中打开 **「共享内存支持（Shared Memory Support）」**（免费版和 Pro 版都支持）；
+  3. 回到 Aura Studio 的 **「设备信息」** 页点击 **「刷新设备」**（耗时 `< 0.05 ms`，Aura Studio 本身不加载任何内核驱动）。
+- **LibreHardwareMonitor / OpenHardwareMonitor**：
+  - 保持后台运行，回到 Aura Studio **「设备信息」** 页点 **「刷新设备」**，程序会自动通过 WMI 读取温度和转速。
+
+#### 方式 2：可选 PawnIO 直读（默认关闭，无需常驻 HWiNFO64）
+
+如果你想直接读取 CPU 温度与主板/散热器风扇转速，不想同时开着 HWiNFO64：
+
+1. 前往 [pawnio.eu](https://pawnio.eu/) 下载并安装官方签名的 **PawnIO** 驱动（`PawnIOLib.dll` 会依次在 `C:\Program Files\PawnIO\`、`%LOCALAPPDATA%\PawnIO\`、`%APPDATA%\AuraStudio\pawnio\` 及程序同目录查找），并获取官方签名模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`）。
+2. 将签名 `.bin` 模块放入 `%APPDATA%\AuraStudio\pawnio\modules\`（程序也会自动查找 `<exe_dir>\pawnio\`、`C:\Program Files\PawnIO\modules\` 和 `%LOCALAPPDATA%\PawnIO\modules\`）。
+3. 打开 Aura Studio 的 **「应用设置 → PawnIO」** 手动开启开关（部分环境下读取 PawnIO 设备可能需要以管理员身份运行；若未就绪会自动回退到 HWiNFO64 / WMI）。
+
+> **反作弊提示：** PawnIO 默认关闭（`pawnio_enabled = false`），Aura Studio 也不会自带或安装任何 `.sys` 驱动。关闭状态下程序完全不会加载 `PawnIOLib.dll` 或访问 `\\.\PawnIO`。虽然 PawnIO 是官方签名、按模块受限执行的驱动（不同于 `WinRing0`），但它依然运行在内核态；如果你常玩带严格反作弊的游戏（腾讯 ACE、Riot Vanguard、FACEIT、EAC、BattlEye），建议保持关闭。随时可在设置里关掉，句柄会立刻释放。
+
+---
+
+<a id="faq"></a>
+## 常见问题 FAQ
+
+<details>
+<summary><strong>1. 为什么默认不直接读取 CPU 温度和主板风扇转速？</strong></summary>
+<br />
+
+Windows 不允许普通用户态程序直接读写主板上的 SuperIO 传感器芯片（如 Nuvoton NCT679x / NCT6687D）和 CPU MSR 寄存器。想直接读就必须经过 Ring-0 内核驱动，而很多网游反作弊会拦截或警告这类驱动。
+
+因此 Aura Studio **默认保持纯用户态**（`pawnio_enabled = false`），通过 HWiNFO64 共享内存或 LibreHardwareMonitor WMI 读取；如果你不需要避开内核驱动且不想多开监控软件，可以在 **设置 → PawnIO** 手动启用外部安装的官方签名 PawnIO 驱动。
+
+另外：如果多把机箱风扇插在普通 1 分 3 无源 PWM 分线器上，因为只有主风扇接通了 Pin 3 测速针脚，主板接口物理上原本就只能读出 1 个转速。
+
+</details>
+
+<details>
+<summary><strong>2. HWiNFO64、LibreHardwareMonitor 和可选 PawnIO 该怎么选？</strong></summary>
+<br />
+
+- **玩带严格反作弊的网游（ACE / Vanguard / FACEIT / EAC / BattlEye）**：保持 PawnIO 关闭，配合 **HWiNFO64 共享内存** 使用（延迟 `< 0.05 ms`）。
+- **平时已经开着 LibreHardwareMonitor / OpenHardwareMonitor**：保持 PawnIO 关闭，Aura Studio 会自动通过 WMI 读取。
+- **不想后台多开监控软件、希望直读 CPU 温度和机箱风扇**：自行安装 `pawnio.eu` 官方签名驱动与模块，然后在 **设置 → PawnIO** 开启。
+
+</details>
+
+<details>
+<summary><strong>3. 灯光闪烁或和华硕 Armoury Crate / Aura Sync 抢控制权怎么办？</strong></summary>
+<br />
+
+装过华硕奥创（Armoury Crate）或 Aura Sync 的机器上，后台服务 `LightingService` 会和 Aura Studio 同时向同一个 USB HID 控制器发包，导致灯光闪烁。
+
+- **临时停止**：Aura Studio 检测到冲突会在顶部显示提示条，点 **「停止 LightingService」** 即可（或在「应用设置 → 硬件诊断」里操作；停止系统服务需要管理员权限）。
+- **彻底停用且 100% 可逆（推荐）**：以**管理员身份**运行 PowerShell 执行自带脚本。脚本不会卸载任何华硕软件，修改前会自动把原始服务状态备份到 `%APPDATA%\AuraStudio\asus_switch_backup.json`：
+
+```powershell
+# 查看当前华硕服务状态（只读，无需管理员）
+powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1
+
+# 仅停用灯控冲突服务（LightingService 与 GameSDK Service）
+powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode DisableLightingOnly
+
+# 停用全部华硕后台服务与计划任务（不影响 BIOS Q-Fan；加 -KeepFanControl 可保留华硕风扇服务）
+powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode DisableAllAsus
+
+# 一键恢复全部华硕服务与计划任务到原本状态
+powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode RestoreAll
+```
+
+</details>
+
+<details>
+<summary><strong>4. 配置文件存在哪里？重装系统怎么备份？</strong></summary>
+<br />
+
+所有配置（灯效参数、自定义预设、3D 机箱比例与布局、灯珠数量、主题、语言和 `pawnio_enabled` 开关）都存在这一个 JSON 文件里：
+
+```text
+%APPDATA%\AuraStudio\config.json
+```
+
+换机或重装系统时备份并还原这个文件即可。
+
+</details>
+
+<details>
+<summary><strong>5. 没有华硕主板或支持的 RTX 显卡也能试试吗？</strong></summary>
+<br />
+
+可以。内置的 **虚拟演示模式** 提供 3 路虚拟主板 ARGB 分区和 1 张虚拟 RTX 5070 Ti。没检测到兼容硬件时会自动开启，也可以在 **「应用设置 → 渲染与性能」** 里手动切换。
+
+</details>
+
+---
+
+<a id="dev"></a>
+## 架构与工程文档
+
+### 系统架构概览
+
+```mermaid
+flowchart LR
+    subgraph UI["原生桌面层 (Windows User-Mode)"]
+        NSH["NSH Direct2D UI (3D 机箱与 4 页面)"]
+        TRAY["Win32 系统托盘 + Ctrl+Alt+L"]
+    end
+
+    subgraph CORE["状态与灯光核心"]
+        STORE["AppStore Signals (实时同步与试看沙盒)"]
+        ENGINE["AuraEngine (30 FPS / Gamma 2.2 / 86 预设)"]
+    end
+
+    subgraph HAL["硬件抽象层 (用户态 HAL)"]
+        ASUS["ASUS Aura USB HID (HidUsb.sys)"]
+        NVAPI["NVIDIA NVAPI I2C (nvapi64.dll)"]
+        DEMO["Virtual Demo 虚拟控制器"]
+    end
+
+    subgraph TELEM["传感器遥测 (默认用户态 + 可选 PawnIO)"]
+        GPU["NVML / DXGI / ADL2 (显卡温度与转速)"]
+        AUDIO["WASAPI 音频峰值 (声波律动)"]
+        SENS["HWiNFO64 SM2 / LHM WMI (默认)"]
+        PAWN["可选 PawnIO (默认关闭，手动开启)"]
+    end
+
+    NSH <--> STORE
+    TRAY --> STORE
+    STORE <--> ENGINE
+    ENGINE --> ASUS
+    ENGINE --> NVAPI
+    ENGINE --> DEMO
+    GPU --> ENGINE
+    AUDIO --> ENGINE
+    SENS --> ENGINE
+    PAWN -.->|"仅 pawnio_enabled = true"| ENGINE
+    ENGINE -.->|"1 Hz 状态与遥测快照"| STORE
+```
+
+### 工程文档索引
+
+以下工程文档统一以英文编写，并与 Rust 源码逐项核对：
+
+| 文档 | 内容说明 |
+| :--- | :--- |
+| **[docs/README.md](docs/README.md)** | 工程文档总索引、阅读路线与维护规范 |
+| **[docs/architecture.md](docs/architecture.md)** | 系统分层架构、线程模型、锁顺序与启动/退出生命周期 |
+| **[docs/ui-design.md](docs/ui-design.md)** | 深/浅色设计 Token、Direct2D 渲染性能规则与 3D 机箱投影算法 |
+| **[docs/frontend-backend-protocol.md](docs/frontend-backend-protocol.md)** | 前后端交互时序、`AppStore` 信号清单与 `config.json` Schema |
+| **[docs/hardware-protocols.md](docs/hardware-protocols.md)** | ASUS HID / NVAPI I2C 协议细节、用户态遥测、可选 PawnIO ABI 与反作弊说明 |
+| **[AGENTS.md](AGENTS.md)** | 开发者与 AI Agent 协作手册、硬件安全红线与编译验证流程 |
+
+### 目录结构
+
+```text
+aura-studio/
+├── assets/
+│   ├── icon.ico                     # 程序与托盘图标（编译期嵌入 Win32 Resource ID 1）
+│   └── logo.png                     # 标题栏与关于页图标（256×256 PNG）
+├── docs/
+│   ├── README.md                    # 工程文档索引（英文）
+│   ├── architecture.md              # 系统架构与线程并发模型
+│   ├── ui-design.md                 # 界面设计规范与 3D 机箱渲染规格
+│   ├── frontend-backend-protocol.md # 前后端状态与交互协议
+│   ├── hardware-protocols.md        # 硬件协议、传感器遥测与可选 PawnIO
+│   ├── assets/
+│   │   └── hero-banner.jpg          # 头部硬件展示图
+│   └── screenshots/                 # 原生界面截图（深/浅色编辑页、预设、设备、设置）
+├── scripts/
+│   ├── install_aura_studio.ps1      # 安装到 %LOCALAPPDATA%\Programs\AuraStudio 并创建开始菜单快捷方式
+│   └── switch_from_asus.ps1         # 100% 可逆的华硕服务与计划任务切换脚本
+├── src/
+│   ├── main.rs                      # Windows GUI 入口（无控制台黑框）
+│   ├── lib.rs                       # 应用根组件、托盘命令分发、Ctrl+Alt+L、单实例唤醒
+│   ├── store.rs                     # 响应式 AppStore、试看沙盒、预设还原基线与异步刷新
+│   ├── i18n.rs                      # 4 种界面语言词库（EN / 简中 / 繁中 / 日语）与系统语言检测
+│   ├── tray_win32.rs                # 独立 Win32 托盘线程、预设菜单、休眠唤醒与 USB 重连监听
+│   ├── hal/                         # ASUS Aura USB HID、NVIDIA NVAPI I2C、虚拟演示控制器
+│   ├── engine/                      # 30 FPS 灯光引擎、14 种灯效、Gamma 2.2 LUT、86 套预设、冲突防护
+│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/内存、HWiNFO64 SM2、LHM WMI、WASAPI、可选 PawnIO
+│   └── ui/                          # 无边框标题栏、可收缩侧边栏、3D 机箱画布与 4 个主页面
+├── build.rs                         # 嵌入 Windows 图标与 PE 版本信息
+├── Cargo.toml                       # Rust 2024 项目清单
+├── README.md                        # 英文主 README
+├── README.zh-CN.md                  # 简体中文 README
+├── README.zh-TW.md                  # 繁体中文 README
+├── README.ja.md                     # 日文 README
+├── AGENTS.md                        # 开发者与 AI Agent 工程手册
+└── CLAUDE.md                        # AI 工具入口指针（@AGENTS.md）
+```
+
+---
+
+<div align="center">
+  <sub>Built with <strong>Rust + Direct2D</strong> · 默认纯用户态 · 按需可选官方签名 PawnIO</sub>
+</div>
