@@ -201,7 +201,13 @@ pub fn module_search_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn find_module_file(filename: &str) -> Option<PathBuf> {
+/// Locate the first existing `PawnIOLib.dll` on disk without loading it.
+pub(crate) fn find_dll_path() -> Option<PathBuf> {
+    dll_search_paths().into_iter().find(|p| p.is_file())
+}
+
+/// Locate an official signed PawnIO `.bin` module by filename across search directories.
+pub(crate) fn find_module_path(filename: &str) -> Option<PathBuf> {
     for dir in module_search_dirs() {
         let candidate = dir.join(filename);
         if candidate.is_file() {
@@ -910,9 +916,9 @@ impl PawnIoRuntime {
         let isa_mutex = OwnedBusMutex::open(w!("Global\\Access_ISABUS.HTP.Method"));
 
         let vendor = detect_cpu_vendor();
-        let amd_path = find_module_file(MODULE_AMD_FAMILY17);
-        let intel_path = find_module_file(MODULE_INTEL_MSR);
-        let lpc_path = find_module_file(MODULE_LPC_IO);
+        let amd_path = find_module_path(MODULE_AMD_FAMILY17);
+        let intel_path = find_module_path(MODULE_INTEL_MSR);
+        let lpc_path = find_module_path(MODULE_LPC_IO);
 
         if amd_path.is_none() && intel_path.is_none() && lpc_path.is_none() {
             return Err(PawnIoState::ModulesMissing);
@@ -1227,6 +1233,16 @@ impl PawnIoReader {
         }
     }
 
+    /// Clear the missing-driver/module reprobe cooldown (and re-open the runtime on the
+    /// next poll if already enabled) so newly installed driver or `.bin` modules connect
+    /// immediately without waiting for `PAWNIO_REPROBE_INTERVAL`.
+    pub fn force_reprobe(&mut self) {
+        self.last_probe = None;
+        if self.enabled {
+            self.runtime = None;
+        }
+    }
+
     /// Poll CPU temperature and Nuvoton SuperIO fan RPMs via PawnIO when enabled.
     ///
     /// Returns `None` immediately without loading any DLL when disabled.
@@ -1282,6 +1298,13 @@ mod tests {
         // Disabling an already-disabled reader is a clean no-op.
         reader.set_enabled(false);
         assert_eq!(reader.state(), &PawnIoState::Disabled);
+
+        // force_reprobe clears any cooldown timestamp while keeping a disabled reader inert.
+        reader.last_probe = Some(Instant::now());
+        reader.force_reprobe();
+        assert!(reader.last_probe.is_none());
+        assert_eq!(reader.state(), &PawnIoState::Disabled);
+        assert!(reader.runtime.is_none());
     }
 
     #[test]

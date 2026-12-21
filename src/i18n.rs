@@ -446,6 +446,13 @@ pub enum TextKey {
     PawnIoStatusDriverMissing,
     PawnIoStatusModulesMissing,
     PawnIoStatusError,
+    PawnIoStageDownloadingDriver,
+    PawnIoStageInstallingDriver,
+    PawnIoStageDownloadingModules,
+    PawnIoStageUninstalling,
+    BtnInstallPawnIo,
+    BtnRetryInstall,
+    BtnUninstallPawnIo,
     DiagVendorProduct,
     DiagFirmware,
     DiagProtocol,
@@ -532,6 +539,10 @@ pub enum TextKey {
     ToastCloseQuitApp,
     ToastPawnIoEnabled,
     ToastPawnIoDisabled,
+    ToastPawnIoInstallSuccess,
+    ToastPawnIoInstallCancelled,
+    ToastPawnIoInstallFailed,
+    ToastPawnIoUninstallDone,
 }
 
 impl TextKey {
@@ -682,6 +693,13 @@ impl TextKey {
         TextKey::PawnIoStatusDriverMissing,
         TextKey::PawnIoStatusModulesMissing,
         TextKey::PawnIoStatusError,
+        TextKey::PawnIoStageDownloadingDriver,
+        TextKey::PawnIoStageInstallingDriver,
+        TextKey::PawnIoStageDownloadingModules,
+        TextKey::PawnIoStageUninstalling,
+        TextKey::BtnInstallPawnIo,
+        TextKey::BtnRetryInstall,
+        TextKey::BtnUninstallPawnIo,
         TextKey::DiagVendorProduct,
         TextKey::DiagFirmware,
         TextKey::DiagProtocol,
@@ -764,6 +782,10 @@ impl TextKey {
         TextKey::ToastCloseQuitApp,
         TextKey::ToastPawnIoEnabled,
         TextKey::ToastPawnIoDisabled,
+        TextKey::ToastPawnIoInstallSuccess,
+        TextKey::ToastPawnIoInstallCancelled,
+        TextKey::ToastPawnIoInstallFailed,
+        TextKey::ToastPawnIoUninstallDone,
     ];
 }
 
@@ -1548,16 +1570,16 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, SwitchPawnIo) => "PawnIO ハードウェアセンサー（任意）",
 
         (ZhCn, DescPawnIo) => {
-            "关闭（默认）：纯用户态运行，不加载任何驱动，100% 兼容反作弊。开启：调用系统已安装的官方签名 PawnIO 驱动与模块，直接读取 CPU 温度与主板/机箱风扇转速，无需常驻 HWiNFO64。"
+            "关闭（默认）：纯用户态运行，不加载任何驱动，100% 兼容反作弊。开启：自动下载并安装官方签名 PawnIO 驱动与模块，直接读取 CPU 温度与主板/机箱风扇转速，无需常驻 HWiNFO64，随时可一键卸载。"
         }
         (EnUs, DescPawnIo) => {
-            "OFF (default): 100% user-mode and anti-cheat safe with zero driver contact. ON: Uses your installed official signed PawnIO driver and modules to read CPU temperature and motherboard/case fan RPM directly without running HWiNFO64."
+            "OFF (default): 100% user-mode and anti-cheat safe with zero driver contact. ON: Automatically downloads and installs the official signed PawnIO driver and modules to read CPU temperature and motherboard/case fan RPM directly without HWiNFO64, with 1-click uninstall anytime."
         }
         (ZhTw, DescPawnIo) => {
-            "關閉（預設）：純使用者態運作，不載入任何驅動，100% 相容反作弊。開啟：呼叫系統已安裝的官方簽章 PawnIO 驅動與模組，直接讀取 CPU 溫度與主機板/機殼風扇轉速，無需常駐 HWiNFO64。"
+            "關閉（預設）：純使用者態運作，不載入任何驅動，100% 相容反作弊。開啟：自動下載並安裝官方簽章 PawnIO 驅動與模組，直接讀取 CPU 溫度與主機板/機殼風扇轉速，無需常駐 HWiNFO64，隨時可一鍵解除安裝。"
         }
         (JaJp, DescPawnIo) => {
-            "オフ（既定）：完全ユーザーモードで動作し、ドライバには一切触れずアンチチート安全です。オン：導入済みの公式署名済み PawnIO ドライバとモジュールを使い、HWiNFO64 無しで CPU 温度とマザーボード／ケースファン RPM を直接取得します。"
+            "オフ（既定）：完全ユーザーモードで動作し、ドライバには一切触れずアンチチート安全です。オン：公式署名済み PawnIO ドライバとモジュールを自動ダウンロード・導入し、HWiNFO64 無しで CPU 温度とマザーボード／ケースファン RPM を直接取得します（いつでも 1 クリック削除可能）。"
         }
 
         (ZhCn, PawnIoStatusDisabled) => "已关闭 · 纯用户态",
@@ -1584,6 +1606,41 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, PawnIoStatusError) => "Connection Error",
         (ZhTw, PawnIoStatusError) => "連線異常",
         (JaJp, PawnIoStatusError) => "接続エラー",
+
+        (ZhCn, PawnIoStageDownloadingDriver) => "正在下载 PawnIO 驱动...",
+        (EnUs, PawnIoStageDownloadingDriver) => "Downloading PawnIO driver...",
+        (ZhTw, PawnIoStageDownloadingDriver) => "正在下載 PawnIO 驅動...",
+        (JaJp, PawnIoStageDownloadingDriver) => "PawnIO ドライバをダウンロード中...",
+
+        (ZhCn, PawnIoStageInstallingDriver) => "正在安装驱动（请在 UAC 窗口中允许）...",
+        (EnUs, PawnIoStageInstallingDriver) => "Installing driver (approve UAC prompt)...",
+        (ZhTw, PawnIoStageInstallingDriver) => "正在安裝驅動（請在 UAC 視窗中允許）...",
+        (JaJp, PawnIoStageInstallingDriver) => "ドライバをインストール中（UAC を許可）...",
+
+        (ZhCn, PawnIoStageDownloadingModules) => "正在下载官方签名模块...",
+        (EnUs, PawnIoStageDownloadingModules) => "Downloading signed modules...",
+        (ZhTw, PawnIoStageDownloadingModules) => "正在下載官方簽章模組...",
+        (JaJp, PawnIoStageDownloadingModules) => "署名済みモジュールをダウンロード中...",
+
+        (ZhCn, PawnIoStageUninstalling) => "正在卸载 PawnIO 驱动...",
+        (EnUs, PawnIoStageUninstalling) => "Uninstalling PawnIO driver...",
+        (ZhTw, PawnIoStageUninstalling) => "正在解除安裝 PawnIO 驅動...",
+        (JaJp, PawnIoStageUninstalling) => "PawnIO ドライバを削除中...",
+
+        (ZhCn, BtnInstallPawnIo) => "自动安装 PawnIO",
+        (EnUs, BtnInstallPawnIo) => "Auto-Install PawnIO",
+        (ZhTw, BtnInstallPawnIo) => "自動安裝 PawnIO",
+        (JaJp, BtnInstallPawnIo) => "PawnIO を自動インストール",
+
+        (ZhCn, BtnRetryInstall) => "重试安装",
+        (EnUs, BtnRetryInstall) => "Retry Install",
+        (ZhTw, BtnRetryInstall) => "重試安裝",
+        (JaJp, BtnRetryInstall) => "再試行",
+
+        (ZhCn, BtnUninstallPawnIo) => "卸载驱动",
+        (EnUs, BtnUninstallPawnIo) => "Uninstall Driver",
+        (ZhTw, BtnUninstallPawnIo) => "解除安裝驅動",
+        (JaJp, BtnUninstallPawnIo) => "ドライバ削除",
 
         (_, DiagVendorProduct) => "USB VID : PID",
 
@@ -1905,29 +1962,29 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         }
 
         (ZhCn, TelemetryPawnIoDriverMissingHint) => {
-            "已启用 PawnIO，但未在系统中检测到 PawnIOLib.dll 或 PawnIO 驱动。请先安装官方签名版 PawnIO，或在「应用设置」中关闭此项并改用 HWiNFO64 / LibreHardwareMonitor。"
+            "已启用 PawnIO，但尚未安装驱动。点击「自动安装 PawnIO」即可自动下载、校验签名并安装，无需手动操作。"
         }
         (EnUs, TelemetryPawnIoDriverMissingHint) => {
-            "PawnIO is enabled, but PawnIOLib.dll or the PawnIO driver was not found. Install the official signed PawnIO driver, or disable PawnIO in Settings to use HWiNFO64 / LibreHardwareMonitor."
+            "PawnIO is enabled, but the driver is not installed yet. Click Auto-Install PawnIO to download, verify, and install it automatically."
         }
         (ZhTw, TelemetryPawnIoDriverMissingHint) => {
-            "已啟用 PawnIO，但未在系統中偵測到 PawnIOLib.dll 或 PawnIO 驅動。請先安裝官方簽章版 PawnIO，或在「應用程式設定」中關閉此項並改用 HWiNFO64 / LibreHardwareMonitor。"
+            "已啟用 PawnIO，但尚未安裝驅動。點擊「自動安裝 PawnIO」即可自動下載、驗證簽章並安裝，無需手動操作。"
         }
         (JaJp, TelemetryPawnIoDriverMissingHint) => {
-            "PawnIO が有効ですが PawnIOLib.dll または PawnIO ドライバが見つかりません。公式署名版 PawnIO を導入するか、設定でオフにして HWiNFO64 / LibreHardwareMonitor をご利用ください。"
+            "PawnIO が有効ですがドライバが未導入です。「PawnIO を自動インストール」を押すと、公式ドライバを自動取得・検証して導入します。"
         }
 
         (ZhCn, TelemetryPawnIoModulesMissingHint) => {
-            "已检测到 PawnIO 驱动，但缺少官方签名模块（AMDFamily17.bin / IntelMSR.bin / LpcIO.bin）。请将模块放入 %APPDATA%\\AuraStudio\\pawnio\\modules\\ 后点击「刷新设备」。"
+            "已检测到 PawnIO 驱动，但缺少官方签名模块。点击「自动安装 PawnIO」即可自动下载并部署所需模块。"
         }
         (EnUs, TelemetryPawnIoModulesMissingHint) => {
-            "PawnIO driver detected, but official signed modules (AMDFamily17.bin / IntelMSR.bin / LpcIO.bin) are missing. Place them in %APPDATA%\\AuraStudio\\pawnio\\modules\\ and click Refresh."
+            "PawnIO driver detected, but official signed modules are missing. Click Auto-Install PawnIO to download and deploy them automatically."
         }
         (ZhTw, TelemetryPawnIoModulesMissingHint) => {
-            "已偵測到 PawnIO 驅動，但缺少官方簽章模組（AMDFamily17.bin / IntelMSR.bin / LpcIO.bin）。請將模組放入 %APPDATA%\\AuraStudio\\pawnio\\modules\\ 後點擊「重新整理」。"
+            "已偵測到 PawnIO 驅動，但缺少官方簽章模組。點擊「自動安裝 PawnIO」即可自動下載並部署所需模組。"
         }
         (JaJp, TelemetryPawnIoModulesMissingHint) => {
-            "PawnIO ドライバを検出しましたが、署名済みモジュール（AMDFamily17.bin / IntelMSR.bin / LpcIO.bin）が不足しています。%APPDATA%\\AuraStudio\\pawnio\\modules\\ に配置して「更新」を押してください。"
+            "PawnIO ドライバを検出しましたが署名済みモジュールが不足しています。「PawnIO を自動インストール」で自動ダウンロード・配置できます。"
         }
 
         (ZhCn, TelemetryPawnIoErrorHint) => {
@@ -2065,6 +2122,53 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, ToastPawnIoDisabled) => "Disabled PawnIO — returned to pure user-mode",
         (ZhTw, ToastPawnIoDisabled) => "已關閉 PawnIO，已切回純使用者態安全模式",
         (JaJp, ToastPawnIoDisabled) => "PawnIO をオフにし、完全ユーザーモードへ戻しました",
+
+        (ZhCn, ToastPawnIoInstallSuccess) => {
+            "PawnIO 驱动与签名模块已就绪，正在读取 CPU 温度与主板风扇转速"
+        }
+        (EnUs, ToastPawnIoInstallSuccess) => {
+            "PawnIO driver & signed modules installed — reading CPU temp & fan RPM"
+        }
+        (ZhTw, ToastPawnIoInstallSuccess) => {
+            "PawnIO 驅動與簽章模組已就緒，正在讀取 CPU 溫度與主機板風扇轉速"
+        }
+        (JaJp, ToastPawnIoInstallSuccess) => {
+            "PawnIO ドライバと署名済みモジュールの導入が完了しました"
+        }
+
+        (ZhCn, ToastPawnIoInstallCancelled) => "已取消管理员授权（UAC），未完成 PawnIO 操作",
+        (EnUs, ToastPawnIoInstallCancelled) => {
+            "Administrator UAC prompt cancelled — PawnIO setup aborted"
+        }
+        (ZhTw, ToastPawnIoInstallCancelled) => "已取消系統管理員授權（UAC），未完成 PawnIO 操作",
+        (JaJp, ToastPawnIoInstallCancelled) => {
+            "管理者権限（UAC）がキャンセルされ、PawnIO の処理を中止しました"
+        }
+
+        (ZhCn, ToastPawnIoInstallFailed) => "PawnIO 自动安装失败",
+        (EnUs, ToastPawnIoInstallFailed) => "PawnIO auto-install failed",
+        (ZhTw, ToastPawnIoInstallFailed) => "PawnIO 自動安裝失敗",
+        (JaJp, ToastPawnIoInstallFailed) => "PawnIO の自動インストールに失敗しました",
+
+        (ZhCn, ToastPawnIoUninstallDone) => "PawnIO 驱动已卸载，已切回纯用户态模式",
+        (EnUs, ToastPawnIoUninstallDone) => "PawnIO driver uninstalled — returned to pure user-mode",
+        (ZhTw, ToastPawnIoUninstallDone) => "PawnIO 驅動已解除安裝，已切回純使用者態模式",
+        (JaJp, ToastPawnIoUninstallDone) => "PawnIO ドライバを削除し、完全ユーザーモードへ戻しました",
+    }
+}
+
+/// Localized progress label for an active `PawnIoInstallStage`.
+pub fn pawnio_stage_label(
+    lang: ResolvedLang,
+    stage: &crate::telemetry::PawnIoInstallStage,
+) -> &'static str {
+    use crate::telemetry::PawnIoInstallStage;
+    match stage {
+        PawnIoInstallStage::DownloadingDriver => tr(lang, TextKey::PawnIoStageDownloadingDriver),
+        PawnIoInstallStage::InstallingDriver => tr(lang, TextKey::PawnIoStageInstallingDriver),
+        PawnIoInstallStage::DownloadingModules => tr(lang, TextKey::PawnIoStageDownloadingModules),
+        PawnIoInstallStage::Uninstalling => tr(lang, TextKey::PawnIoStageUninstalling),
+        PawnIoInstallStage::Idle | PawnIoInstallStage::Failed(_) => "",
     }
 }
 
@@ -2966,8 +3070,19 @@ mod tests {
             TextKey::PawnIoStatusDriverMissing,
             TextKey::PawnIoStatusModulesMissing,
             TextKey::PawnIoStatusError,
+            TextKey::PawnIoStageDownloadingDriver,
+            TextKey::PawnIoStageInstallingDriver,
+            TextKey::PawnIoStageDownloadingModules,
+            TextKey::PawnIoStageUninstalling,
+            TextKey::BtnInstallPawnIo,
+            TextKey::BtnRetryInstall,
+            TextKey::BtnUninstallPawnIo,
             TextKey::ToastPawnIoEnabled,
             TextKey::ToastPawnIoDisabled,
+            TextKey::ToastPawnIoInstallSuccess,
+            TextKey::ToastPawnIoInstallCancelled,
+            TextKey::ToastPawnIoInstallFailed,
+            TextKey::ToastPawnIoUninstallDone,
             TextKey::TelemetryPawnIoDriverMissingHint,
             TextKey::TelemetryPawnIoModulesMissingHint,
             TextKey::TelemetryPawnIoErrorHint,

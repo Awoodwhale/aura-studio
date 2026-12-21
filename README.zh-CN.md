@@ -137,9 +137,9 @@
   - 调色时不想让桌面跟着乱闪，可打开 **「仅试看预览」** 沙盒：所有修改只在 3D 机箱里模拟，满意再点 **「应用到设备」** 写入硬件，不满意直接 **「撤销还原」**。
   - 随时点击工具栏 **「还原默认」**，一键回到当前预设的原始配色和速度参数。
 
-- **默认纯用户态，按需可选 PawnIO 直读**
-  - 默认关闭 PawnIO（`pawnio_enabled = false`），全程只走 Windows 自带 `HidUsb.sys`、NVIDIA 官方 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI 以及只读 HWiNFO64 共享内存 / LHM WMI，**不打包也不加载任何内核驱动**。
-  - 如果你不想常驻 HWiNFO64，又想直接查看 CPU 温度与散热器/机箱风扇转速，可以在 **设置 → PawnIO** 手动开启（需自行安装 `pawnio.eu` 官方签名驱动与签名模块）。
+- **默认纯用户态，一键可选 PawnIO 自动安装**
+  - 默认关闭 PawnIO（`pawnio_enabled = false`），全程只走 Windows 自带 `HidUsb.sys`、NVIDIA 官方 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI 以及只读 HWiNFO64 共享内存 / LHM WMI，**不安装也不加载任何 Ring-0 内核驱动**，兼容腾讯 ACE、Riot Vanguard、FACEIT、EAC、BattlEye。
+  - 如果你不想常驻 HWiNFO64，又想直接查看 CPU 温度与主板/机箱风扇转速，在 **应用设置 → PawnIO** 打开开关（或点击 **自动安装 PawnIO**）即可：Aura Studio 会**自动下载、校验数字签名并安装**官方签名的 `PawnIO_setup.exe`（经由标准 Windows UAC 确认）及官方签名 `.bin` 传感器模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`），全程无需手动下载。不想用时，在设置里点 **卸载驱动** 即可一键清理干净。
 
 - **顺手的原生桌面细节**
   - **深色 / 浅色 / 跟随系统** 主题 + **简体中文 / 繁體中文 / English / 日本語** 4 种界面语言（默认跟随 Windows 语言）。
@@ -156,7 +156,7 @@
 | **主板 ARGB 控光** | **ASUS Aura USB HID 控制器**<br>实测：`TUF GAMING B850M-PLUS WIFI7`（`0B05:1BED`）。支持 Gen1–Gen5（`0x18F3`、`0x1939`、`0x19AF`、`0x1AA6`、`0x1BED`、`0x1B29`）、老款控制器（`0x1867`、`0x1872`、`0x18A3`、`0x18A5`、`0x1889`）及新款华硕主板启发式探测。 | 纯用户态 Win32 HID（`HidUsb.sys`），无需安装华硕 `LightingService` 或 Armoury Crate。 |
 | **显卡 RGB 控光** | **NVIDIA RTX 显卡**：耕升 / 影驰 / 同德 `0x51` 与同德 / 耕升 `0x49` I2C 协议（实测耕升 RTX 5070 Ti `10B0:205C`）。 | 纯用户态动态加载 `nvapi64.dll` 走 100 kHz I2C；写入前强制核对 PCI ID 与只读 MCU 寄存器指纹，只写实时 RAM，绝不擦写显卡 Flash。 |
 | **显卡实时遥测** | **NVIDIA**（温度、负载、功耗、显存、独立风扇转速与停转识别）<br>**AMD Radeon / Intel**（通过 DXGI 读取基础信息，AMD 通过 ADL2 读取温度、负载与转速） | 纯用户态 `nvml.dll`（免管理员权限），非 N 卡自动回退至 Windows DXGI + 动态 `atiadlxx.dll`。 |
-| **CPU 温度与机箱风扇** | 主板 CPU 散热风扇、水泵、机箱风扇转速与 CPU 封装温度 | **默认（纯用户态）**：**HWiNFO64 共享内存**（`< 0.05 ms`，无反作弊冲突）或 **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**可选直读（设置 → PawnIO）**：自行安装 `pawnio.eu` 官方签名 **PawnIO** 驱动与签名模块后直读，无需运行 HWiNFO64。 |
+| **CPU 温度与机箱风扇** | 主板 CPU 散热风扇、水泵、机箱风扇转速与 CPU 封装温度 | **默认（纯用户态）**：**HWiNFO64 共享内存**（`< 0.05 ms`，无反作弊冲突）或 **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**可选直读（设置 → PawnIO）**：打开开关即可自动下载、校验签名并安装官方签名 **PawnIO** 驱动（`PawnIO_setup.exe`）与 `.bin` 模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`），无需常驻 HWiNFO64，设置内支持一键 **卸载驱动**。 |
 | **无硬件体验** | 任意 64 位 Windows 10 / 11 电脑 | 内置 **虚拟演示模式**（3 路虚拟主板 ARGB + 1 张虚拟 RTX 5070 Ti），无兼容硬件时自动进入，也可在设置中手动开关。 |
 
 ---
@@ -215,15 +215,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Laun
 - **LibreHardwareMonitor / OpenHardwareMonitor**：
   - 保持后台运行，回到 Aura Studio **「设备信息」** 页点 **「刷新设备」**，程序会自动通过 WMI 读取温度和转速。
 
-#### 方式 2：可选 PawnIO 直读（默认关闭，无需常驻 HWiNFO64）
+#### 方式 2：可选 PawnIO 直读（默认关闭，开启即自动安装）
 
-如果你想直接读取 CPU 温度与主板/散热器风扇转速，不想同时开着 HWiNFO64：
+如果你想直接读取 CPU 温度与主板/散热器风扇转速，不想同时开着 HWiNFO64，无需手动找安装包：
 
-1. 前往 [pawnio.eu](https://pawnio.eu/) 下载并安装官方签名的 **PawnIO** 驱动（`PawnIOLib.dll` 会依次在 `C:\Program Files\PawnIO\`、`%LOCALAPPDATA%\PawnIO\`、`%APPDATA%\AuraStudio\pawnio\` 及程序同目录查找），并获取官方签名模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`）。
-2. 将签名 `.bin` 模块放入 `%APPDATA%\AuraStudio\pawnio\modules\`（程序也会自动查找 `<exe_dir>\pawnio\`、`C:\Program Files\PawnIO\modules\` 和 `%LOCALAPPDATA%\PawnIO\modules\`）。
-3. 打开 Aura Studio 的 **「应用设置 → PawnIO」** 手动开启开关（部分环境下读取 PawnIO 设备可能需要以管理员身份运行；若未就绪会自动回退到 HWiNFO64 / WMI）。
+1. 打开 Aura Studio 的 **「应用设置 → PawnIO」** 开启开关（或在设置 /「设备信息」风扇卡片中点击 **「自动安装 PawnIO」**）。
+2. 如果本机尚未安装驱动或模块，Aura Studio 会自动从官方 GitHub 发布页下载签名版 `PawnIO_setup.exe`（`namazso/PawnIO.Setup`），校验文件头与 Windows Authenticode 数字签名，在您通过 Windows UAC 确认后完成安装，并自动下载部署官方签名 `.bin` 模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`，来自 `namazso/PawnIO.Modules`）到 `%APPDATA%\AuraStudio\pawnio\modules\`。
+3. 安装完成后会自动立即连接并显示 CPU 温度与主板/机箱风扇转速（若暂不可用会自动回退到 HWiNFO64 / WMI）。
+4. 随时可将开关关闭以立刻释放驱动句柄并回到纯用户态，或在 **应用设置** 里点击 **「卸载驱动」** 一键彻底移除 PawnIO。
 
-> **反作弊提示：** PawnIO 默认关闭（`pawnio_enabled = false`），Aura Studio 也不会自带或安装任何 `.sys` 驱动。关闭状态下程序完全不会加载 `PawnIOLib.dll` 或访问 `\\.\PawnIO`。虽然 PawnIO 是官方签名、按模块受限执行的驱动（不同于 `WinRing0`），但它依然运行在内核态；如果你常玩带严格反作弊的游戏（腾讯 ACE、Riot Vanguard、FACEIT、EAC、BattlEye），建议保持关闭。随时可在设置里关掉，句柄会立刻释放。
+> **反作弊提示：** PawnIO **默认关闭**（`pawnio_enabled = false`），Aura Studio 本体不内置任何 `.sys` 驱动。关闭状态下不会下载任何文件、不会安装驱动、不会加载 `PawnIOLib.dll`，也绝不访问 `\\.\PawnIO`。虽然 PawnIO 是官方签名、按模块受限执行的驱动（不同于 `WinRing0`），但它依然运行在内核态；如果您常玩带严格反作弊的游戏（腾讯 ACE、Riot Vanguard、FACEIT、EAC、BattlEye），建议保持关闭（或点击 **卸载驱动** 一键移除）。
 
 ---
 
@@ -236,7 +237,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Laun
 
 Windows 不允许普通用户态程序直接读写主板上的 SuperIO 传感器芯片（如 Nuvoton NCT679x / NCT6687D）和 CPU MSR 寄存器。想直接读就必须经过 Ring-0 内核驱动，而很多网游反作弊会拦截或警告这类驱动。
 
-因此 Aura Studio **默认保持纯用户态**（`pawnio_enabled = false`），通过 HWiNFO64 共享内存或 LibreHardwareMonitor WMI 读取；如果你不需要避开内核驱动且不想多开监控软件，可以在 **设置 → PawnIO** 手动启用外部安装的官方签名 PawnIO 驱动。
+因此 Aura Studio **默认保持纯用户态**（`pawnio_enabled = false`），通过 HWiNFO64 共享内存或 LibreHardwareMonitor WMI 读取；如果您不想多开监控软件，直接打开 **应用设置 → PawnIO** 开关，程序会自动下载、验签并安装官方签名 PawnIO 驱动与模块，不用时还能在设置里一键 **卸载驱动**。
 
 另外：如果多把机箱风扇插在普通 1 分 3 无源 PWM 分线器上，因为只有主风扇接通了 Pin 3 测速针脚，主板接口物理上原本就只能读出 1 个转速。
 
@@ -248,7 +249,7 @@ Windows 不允许普通用户态程序直接读写主板上的 SuperIO 传感器
 
 - **玩带严格反作弊的网游（ACE / Vanguard / FACEIT / EAC / BattlEye）**：保持 PawnIO 关闭，配合 **HWiNFO64 共享内存** 使用（延迟 `< 0.05 ms`）。
 - **平时已经开着 LibreHardwareMonitor / OpenHardwareMonitor**：保持 PawnIO 关闭，Aura Studio 会自动通过 WMI 读取。
-- **不想后台多开监控软件、希望直读 CPU 温度和机箱风扇**：自行安装 `pawnio.eu` 官方签名驱动与模块，然后在 **设置 → PawnIO** 开启。
+- **不想后台多开监控软件、希望直读 CPU 温度和机箱风扇**：直接在 **应用设置 → PawnIO** 打开开关，程序会自动下载、校验签名并经由 UAC 安装官方驱动与 `.bin` 模块，随时可一键 **卸载驱动**。
 
 </details>
 
@@ -328,7 +329,7 @@ flowchart LR
         GPU["NVML / DXGI / ADL2 (显卡温度与转速)"]
         AUDIO["WASAPI 音频峰值 (声波律动)"]
         SENS["HWiNFO64 SM2 / LHM WMI (默认)"]
-        PAWN["可选 PawnIO (默认关闭，手动开启)"]
+        PAWN["可选 PawnIO (默认关闭，开启自动安装)"]
     end
 
     NSH <--> STORE
@@ -384,7 +385,7 @@ aura-studio/
 │   ├── tray_win32.rs                # 独立 Win32 托盘线程、预设菜单、休眠唤醒与 USB 重连监听
 │   ├── hal/                         # ASUS Aura USB HID、NVIDIA NVAPI I2C、虚拟演示控制器
 │   ├── engine/                      # 30 FPS 灯光引擎、14 种灯效、Gamma 2.2 LUT、86 套预设、冲突防护
-│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/内存、HWiNFO64 SM2、LHM WMI、WASAPI、可选 PawnIO
+│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/内存、HWiNFO64 SM2、LHM WMI、WASAPI、可选 PawnIO 与自动安装器
 │   └── ui/                          # 无边框标题栏、可收缩侧边栏、3D 机箱画布与 4 个主页面
 ├── build.rs                         # 嵌入 Windows 图标与 PE 版本信息
 ├── Cargo.toml                       # Rust 2024 项目清单

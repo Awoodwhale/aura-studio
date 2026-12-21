@@ -1,6 +1,6 @@
 # Hardware Protocols, Telemetry Pipelines & Anti-Cheat Safety
 
-By default (`pawnio_enabled = false`), every hardware write and sensor read in Aura Studio runs strictly in **Windows user mode** using Microsoft inbox drivers, official vendor user-mode DLLs, and read-only shared memory/WMI. Users who want direct CPU temperature and Nuvoton SuperIO fan RPM without running HWiNFO64 can optionally opt into their own separately installed official signed **PawnIO** driver and signed modules from `pawnio.eu`. This document provides the byte-level protocol reference, ABI layouts, telemetry pipelines, optional PawnIO specification, anti-cheat notes, and the developer guide for adding new lighting controllers.
+By default (`pawnio_enabled = false`), every hardware write and sensor read in Aura Studio runs strictly in **Windows user mode** using Microsoft inbox drivers, official vendor user-mode DLLs, and read-only shared memory/WMI. Users who want direct CPU temperature and Nuvoton SuperIO fan RPM without running HWiNFO64 can optionally opt into **PawnIO** in Settings, where Aura Studio automatically downloads, Authenticode-verifies, and installs the official signed driver (via Windows UAC) and official signed `.bin` sensor modules, with a 1-click **Uninstall Driver** button to remove it anytime. This document provides the byte-level protocol reference, ABI layouts, telemetry pipelines, optional PawnIO reader and auto-installer specifications, anti-cheat notes, and the developer guide for adding new lighting controllers.
 
 ---
 
@@ -187,14 +187,35 @@ flowchart LR
   - Queries `SELECT Name, SensorType, Value, Parent FROM Sensor WHERE SensorType='Fan' OR SensorType='Temperature'` via `IWbemObjectAccess` (`WMI_NEXT_TIMEOUT_MS = 2000 ms`, capped at `2048` rows).
   - Rate-limited to `WMI_REPROBE_INTERVAL = 15 s` when absent so idle CPU stays near 0%; bypassed immediately when `force_probe == true` (manual Refresh or entering `Devices` page).
 
-### 3.4 Optional Opt-In PawnIO Telemetry (`src/telemetry/pawnio.rs`)
+### 3.4 Optional Opt-In PawnIO Telemetry & Auto-Installer (`src/telemetry/pawnio.rs`, `src/telemetry/pawnio_installer.rs`)
 
-Aura Studio never bundles or installs any `.sys` driver. When the user explicitly opts in via **Settings -> PawnIO** (`AppConfig.pawnio_enabled = true`), `aura-telemetry` activates `PawnIoReader` to read CPU temperature and Nuvoton SuperIO fan RPM via the user's separately installed official signed **PawnIO** driver and signed bytecode modules (`pawnio.eu`):
+Aura Studio never bundles any `.sys` kernel driver and never downloads, installs, or loads PawnIO unless the user explicitly opts in via **Settings -> PawnIO** (`AppConfig.pawnio_enabled = true`) or clicks **Auto-Install PawnIO**. When enabled, `aura-telemetry` activates `PawnIoReader` to read CPU temperature and Nuvoton SuperIO fan RPM via the official signed **PawnIO** driver (`namazso/PawnIO.Setup`) and signed bytecode modules (`namazso/PawnIO.Modules`):
 
 - **Strict Off-by-Default Invariant**:
-  - `PawnIoReader::disabled()` is completely inert while `enabled == false`: zero `LoadLibraryW("PawnIOLib.dll")`, zero `\\.\PawnIO` open calls, and zero Win32 ISA/PCI mutex opens.
+  - `PawnIoReader::disabled()` is completely inert while `enabled == false`: zero downloads, zero UAC prompts, zero `LoadLibraryW("PawnIOLib.dll")`, zero `\\.\PawnIO` open calls, and zero Win32 ISA/PCI mutex opens.
+  - Presence checks (`is_driver_installed()`, `has_required_modules()`, `needs_auto_install()`) use pure filesystem `is_file()` checks over `pawnio::find_dll_path()` / `pawnio::find_module_path()` and `C:\Program Files\PawnIO\uninstall.exe` — never loading any DLL.
   - Toggling `pawnio_enabled` back to `false` immediately drops all loaded modules, calls `pawnio_close` + `FreeLibrary`, and resets `TelemetrySnapshot.pawnio_state = PawnIoState::Disabled`.
-  - When enabled and the driver or modules are absent, re-probing is throttled to `PAWNIO_REPROBE_INTERVAL = 15 s` (bypassed on toggle or manual Refresh).
+  - When enabled and the driver or modules are absent, re-probing is throttled to `PAWNIO_REPROBE_INTERVAL = 15 s`, bypassed immediately by toggle, manual Refresh, or `TelemetryService::reset_pawnio_probe()` -> `PawnIoReader::force_reprobe()` upon auto-install completion.
+
+- **Zero-Friction Auto-Installer & 1-Click Uninstaller (`src/telemetry/pawnio_installer.rs`)**:
+  - Uses zero extra crates — strictly `std`, `serde_json`, already-enabled `windows` features (`Win32_UI_Shell`, `Win32_System_Threading`, `Win32_System_Registry`), and inbox Windows tools (`curl.exe`, `tar.exe`, `powershell.exe`) spawned with `CREATE_NO_WINDOW` (`0x0800_0000`).
+  - **Official Release Sources**:
+    - `PAWNIO_SETUP_URL`: `https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe`
+    - `PAWNIO_MODULES_API_URL`: `https://api.github.com/repos/namazso/PawnIO.Modules/releases/latest` (parses first HTTPS `.zip` asset via `extract_zip_url_from_release_json()`)
+    - `PAWNIO_MODULES_FALLBACK_URL`: `https://github.com/namazso/PawnIO.Modules/releases/download/0.2.12/release_0_2_12.zip`
+  - **Live Progress State Machine (`PawnIoInstallStage`)**: `Idle`, `DownloadingDriver`, `InstallingDriver`, `DownloadingModules`, `Uninstalling`, `Failed(String)` (`is_busy()` returns `true` for the four active stages). Structured errors use `PawnIoSetupError::{Cancelled, Message(String)}`.
+  - **Proxy-Resilient HTTPS Download (`download_file()`)**: invokes `System32\curl.exe -fsSL --retry 2 --connect-timeout 10 --max-time 60` (`CREATE_NO_WINDOW`). Environment proxies (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`) are honored natively; if direct download fails with no env proxy set, `read_windows_registry_proxy()` reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ProxyServer` (even when `ProxyEnable == 0`, supporting local proxy clients), normalizes plain or multi-protocol strings (`http=...;https=...`, `socks=...`) via `parse_proxy_server_reg()`, and retries with `--proxy`.
+  - **Pre-Execution Binary & Authenticode Verification (`verify_downloaded_installer()`)**:
+    1. Rejects files outside `100 KiB < size < 20 MiB` (`MIN_INSTALLER_BYTES`..`MAX_INSTALLER_BYTES`).
+    2. Verifies Windows PE magic `b"MZ"` via `validate_pe_header()`.
+    3. Runs hidden `System32\WindowsPowerShell\v1.0\powershell.exe` (`CREATE_NO_WINDOW`, passing the path via env var `AURA_PAWNIO_VERIFY_PATH`) to require `(Get-AuthenticodeSignature -LiteralPath $env:AURA_PAWNIO_VERIFY_PATH).Status -eq 'Valid'`. Setup is aborted if any check fails.
+  - **Elevated UAC Execution & RAII Cleanup (`run_elevated_and_wait()`)**:
+    - Launches via Win32 `ShellExecuteExW` (`SEE_MASK_NOCLOSEPROCESS`, `lpVerb = "runas"`, `lpParameters = "-install"`, `SW_SHOWNORMAL`), waits up to 5 minutes (`ELEVATED_WAIT_TIMEOUT_MS`) with `WaitForSingleObject`, inspects `GetExitCodeProcess`, maps `ERROR_CANCELLED` (`1223`) cleanly to `PawnIoSetupError::Cancelled`, closes the handle via `OwnedProcessHandle`, and removes `%TEMP%\AuraStudio\pawnio-install\` unconditionally via `TempDirGuard`.
+  - **Signed Module Deployment (`ensure_signed_modules()`)**:
+    - Downloads the modules ZIP, extracts it with hidden `System32\tar.exe -xf`, validates each binary's size (`65 B..=2 MiB`), and copies `AMDFamily17.bin`, `IntelMSR.bin`, and `LpcIO.bin` into `%APPDATA%\AuraStudio\pawnio\modules\`.
+  - **1-Click Uninstall (`uninstall_pawnio()`)**:
+    - Caller (`store::uninstall_pawnio_async()`) first disables `pawnio_enabled` and calls `TelemetryService::disable_pawnio_and_wait_unload(Duration::from_secs(2))` so `PawnIoReader` closes handles and unloads `PawnIOLib.dll` before uninstallation (preventing file-in-use locks).
+    - Invokes `C:\Program Files\PawnIO\uninstall.exe` (or `PawnIO_setup.exe -uninstall`, also checking the directory containing `PawnIOLib.dll`) elevated via `run_elevated_and_wait()`.
 
 - **Live Connection Status (`PawnIoState`)**:
   - `Disabled` (default)
@@ -250,7 +271,7 @@ Aura Studio ships **zero kernel drivers** and runs **100% pure user-mode by defa
 | CPU & RAM | Win32 Registry, `GetSystemTimes`, `GlobalMemoryStatusEx` | **None** | No | Zero conflict |
 | Audio Reactivity | Windows inbox WASAPI `IAudioMeterInformation` | **None** | No | Zero conflict |
 | MB Fans & CPU Temp (Default) | Read-only `OpenFileMappingW` (`HWiNFO64 SM2`) / WMI | **None** | No | Zero conflict |
-| MB Fans & CPU Temp (Opt-In PawnIO) | External official signed `PawnIOLib.dll` + signed `.bin` modules (`pawnio_enabled = true`) | **None bundled** (user-installed) | May require admin | **OFF by default** (zero contact when off). Signed restricted-module driver (not `WinRing0`), but still kernel-mode; leave **OFF** for strict anti-cheat games. |
+| MB Fans & CPU Temp (Opt-In PawnIO) | Official signed `PawnIOLib.dll` + signed `.bin` modules (`pawnio_enabled = true`; auto-downloaded & Authenticode-verified on demand) | **None bundled** (on-demand UAC install; 1-click uninstall) | UAC for install/uninstall; reads may need admin | **OFF by default** (zero download, zero DLL load, zero contact when off). Signed restricted-module driver (not `WinRing0`), but still kernel-mode; keep **OFF** (or uninstall) for strict anti-cheat games. |
 | ASUS Conflict Guard | Windows inbox `sc.exe query` (`CREATE_NO_WINDOW`) | **None** | Only to stop service | Zero conflict |
 
 ---

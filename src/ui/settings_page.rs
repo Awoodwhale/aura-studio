@@ -5,15 +5,16 @@ use nsh_core::prelude::*;
 
 use crate::engine::config::{AppTheme, CloseBehavior};
 use crate::engine::ControllerStatus;
-use crate::i18n::{Language, TextKey, tr};
+use crate::i18n::{self, Language, TextKey, tr};
 use crate::store;
-use crate::telemetry::PawnIoState;
+use crate::telemetry::{PawnIoInstallStage, PawnIoState};
 use crate::ui::controls::{
     action_button, card, refresh_devices_button, section_title, status_badge, styled_switch,
+    surface_button,
 };
 use crate::ui::icons::{
-    ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_SHIELD_ALERT, ICON_SHIELD_CHECK,
-    ICON_SUN, svg_icon_adaptive, svg_icon_adaptive_reactive,
+    ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_REFRESH, ICON_SHIELD_ALERT,
+    ICON_SHIELD_CHECK, ICON_SUN, ICON_TRASH, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -406,6 +407,18 @@ fn rendering_card() -> impl IntoElement {
 
 fn pawnio_switch_row() -> impl IntoElement {
     let state_sig = computed(|| store::state().with(|s| s.telemetry.get().pawnio_state));
+    let stage_sig = computed(store::pawnio_install_stage);
+    let driver_detected_sig = computed(store::pawnio_driver_installed);
+
+    let needs_install_action = move || {
+        store::pawnio_enabled()
+            && !stage_sig.get().is_busy()
+            && (matches!(
+                state_sig.get(),
+                PawnIoState::DriverNotInstalled | PawnIoState::ModulesMissing
+            ) || matches!(stage_sig.get(), PawnIoInstallStage::Failed(_)))
+    };
+    let can_uninstall = move || driver_detected_sig.get() && !stage_sig.get().is_busy();
 
     view()
         .w_full()
@@ -437,7 +450,13 @@ fn pawnio_switch_row() -> impl IntoElement {
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::text_primary()),
                         )
-                        .child(pawnio_status_pill(state_sig)),
+                        .child(
+                            when(
+                                move || stage_sig.get().is_busy(),
+                                move || pawnio_progress_pill(stage_sig),
+                            )
+                            .otherwise(move || pawnio_status_pill(state_sig)),
+                        ),
                 )
                 .child(
                     switch()
@@ -474,16 +493,94 @@ fn pawnio_switch_row() -> impl IntoElement {
             ),
         )
         .child(when(
-            move || matches!(state_sig.get(), PawnIoState::Error(_)),
             move || {
-                text(move || match state_sig.get() {
-                    PawnIoState::Error(msg) => msg,
-                    _ => String::new(),
+                matches!(stage_sig.get(), PawnIoInstallStage::Failed(_))
+                    || (!stage_sig.get().is_busy()
+                        && matches!(state_sig.get(), PawnIoState::Error(_)))
+            },
+            move || {
+                text(move || match stage_sig.get() {
+                    PawnIoInstallStage::Failed(msg) => msg,
+                    _ => match state_sig.get() {
+                        PawnIoState::Error(msg) => msg,
+                        _ => String::new(),
+                    },
                 })
                 .text_xs()
                 .text_color(theme::accent_amber())
             },
         ))
+        .child(when(
+            move || needs_install_action() || can_uninstall(),
+            move || {
+                view()
+                    .w_full()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .pt_1()
+                    .child(when(needs_install_action, move || {
+                        action_button(
+                            move || {
+                                let key = if matches!(stage_sig.get(), PawnIoInstallStage::Failed(_))
+                                {
+                                    TextKey::BtnRetryInstall
+                                } else {
+                                    TextKey::BtnInstallPawnIo
+                                };
+                                tr(store::lang(), key)
+                            },
+                            true,
+                            || store::install_pawnio_async(),
+                        )
+                    }))
+                    .child(when(can_uninstall, || {
+                        surface_button(28.0, 8.0, || store::uninstall_pawnio_async())
+                            .px_2p5()
+                            .gap_1p5()
+                            .child(svg_icon_adaptive(
+                                ICON_TRASH,
+                                12.0,
+                                theme::text_secondary(),
+                            ))
+                            .child(
+                                text(move || tr(store::lang(), TextKey::BtnUninstallPawnIo))
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::text_secondary()),
+                            )
+                    }))
+            },
+        ))
+}
+
+fn pawnio_progress_pill(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement {
+    view()
+        .px_2p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(theme::accent_cyan_dim())
+        .border_1()
+        .border_color(theme::accent_cyan())
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .child(
+            view()
+                .size(px(12.0))
+                .items_center()
+                .justify_center()
+                .child(svg_icon_adaptive(ICON_REFRESH, 11.0, theme::accent_cyan()))
+                .animate_spin(),
+        )
+        .child(
+            text(move || i18n::pawnio_stage_label(store::lang(), &stage_sig.get()))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::accent_cyan()),
+        )
 }
 
 fn pawnio_status_pill(state_sig: Memo<PawnIoState>) -> impl IntoElement {

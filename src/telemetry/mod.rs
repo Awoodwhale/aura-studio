@@ -20,14 +20,17 @@ pub mod gpu_fallback;
 pub mod motherboard_fans;
 pub mod nvml;
 pub mod pawnio;
+pub mod pawnio_installer;
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use audio::AudioPeakMeter;
 pub use motherboard_fans::{MotherboardFanTelemetry, MotherboardSensorsSnapshot};
 pub use pawnio::PawnIoState;
+pub use pawnio_installer::PawnIoInstallStage;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -99,6 +102,7 @@ struct ControlState {
     active_polling: bool,
     refresh_requested: bool,
     pawnio_enabled: bool,
+    pawnio_reprobe_requested: bool,
     shutdown: bool,
 }
 
@@ -107,6 +111,8 @@ pub struct TelemetryService {
     ctrl: Mutex<ControlState>,
     wake_cv: Condvar,
     snapshot: Mutex<TelemetrySnapshot>,
+    pawnio_active: AtomicBool,
+    poll_seq: AtomicU64,
 }
 
 static GLOBAL_TELEMETRY: OnceLock<Arc<TelemetryService>> = OnceLock::new();
@@ -139,10 +145,13 @@ impl TelemetryService {
                         active_polling: !start_minimized,
                         refresh_requested: !start_minimized,
                         pawnio_enabled: false,
+                        pawnio_reprobe_requested: false,
                         shutdown: false,
                     }),
                     wake_cv: Condvar::new(),
                     snapshot: Mutex::new(initial),
+                    pawnio_active: AtomicBool::new(false),
+                    poll_seq: AtomicU64::new(0),
                 });
                 Self::spawn_worker(Arc::clone(&svc));
                 svc
@@ -204,6 +213,32 @@ impl TelemetryService {
         self.wake_cv.notify_all();
     }
 
+    /// Clear PawnIO's reprobe cooldown so newly installed driver or `.bin` modules connect
+    /// immediately on the next poll without waiting 15 seconds.
+    pub fn reset_pawnio_probe(&self) {
+        {
+            let mut st = self.ctrl.lock().unwrap();
+            st.pawnio_reprobe_requested = true;
+            st.refresh_requested = true;
+        }
+        self.wake_cv.notify_all();
+    }
+
+    /// Monotonic counter incremented after each completed telemetry poll pass.
+    pub fn poll_seq(&self) -> u64 {
+        self.poll_seq.load(Ordering::Acquire)
+    }
+
+    /// Disable PawnIO and wait (on a background thread) until the telemetry worker has
+    /// closed all PawnIO handles and unloaded `PawnIOLib.dll` before invoking the uninstaller.
+    pub fn disable_pawnio_and_wait_unload(&self, timeout: Duration) {
+        self.set_pawnio_enabled(false);
+        let deadline = Instant::now() + timeout;
+        while self.pawnio_active.load(Ordering::Acquire) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Mirror the live audio peak amplitude (sampled by `AuraEngine` when `AudioReactive`
     /// is running) into `TelemetrySnapshot`.
     pub fn set_audio_peak(&self, peak: f32) {
@@ -230,23 +265,33 @@ impl TelemetryService {
                 let mut pawnio = pawnio::PawnIoReader::disabled();
 
                 loop {
-                    let (should_poll, force_probe, pawnio_enabled) = {
+                    let (should_poll, force_probe, pawnio_enabled, pawnio_reprobe) = {
                         let mut st = svc.ctrl.lock().unwrap();
-                        while !st.active_polling && !st.refresh_requested && !st.shutdown {
+                        while !st.active_polling
+                            && !st.refresh_requested
+                            && !st.pawnio_reprobe_requested
+                            && !st.shutdown
+                        {
                             st = svc.wake_cv.wait(st).unwrap();
                         }
                         if st.shutdown {
                             break;
                         }
                         let forced = st.refresh_requested;
+                        let reprobe = st.pawnio_reprobe_requested;
                         st.refresh_requested = false;
-                        (true, forced, st.pawnio_enabled)
+                        st.pawnio_reprobe_requested = false;
+                        (true, forced, st.pawnio_enabled, reprobe)
                     };
 
                     let pawnio_toggled = pawnio.is_enabled() != pawnio_enabled;
                     if pawnio_toggled {
                         pawnio.set_enabled(pawnio_enabled);
                     }
+                    if pawnio_reprobe {
+                        pawnio.force_reprobe();
+                    }
+                    svc.pawnio_active.store(pawnio.is_enabled(), Ordering::Release);
 
                     if should_poll {
                         let cpu_usage_pct = cpu.sample();
@@ -254,7 +299,8 @@ impl TelemetryService {
                             cpu_mem::read_memory_status();
                         let gpu = gpu_backend.poll();
                         let mb = if pawnio_enabled {
-                            let pawnio_snap = pawnio.poll(force_probe || pawnio_toggled);
+                            let pawnio_snap =
+                                pawnio.poll(force_probe || pawnio_toggled || pawnio_reprobe);
                             let pawnio_complete = pawnio_snap
                                 .as_ref()
                                 .is_some_and(|s| !s.fans.is_empty() && s.cpu_temp_c.is_some());
@@ -281,13 +327,14 @@ impl TelemetryService {
                             snap.fan_sensor_source = mb.source;
                             snap.pawnio_state = pawnio_state;
                         }
+                        svc.poll_seq.fetch_add(1, Ordering::Release);
                     }
 
                     let st = svc.ctrl.lock().unwrap();
                     if st.shutdown {
                         break;
                     }
-                    if st.active_polling && !st.refresh_requested {
+                    if st.active_polling && !st.refresh_requested && !st.pawnio_reprobe_requested {
                         let _ = svc.wake_cv.wait_timeout(st, POLL_INTERVAL);
                     }
                 }

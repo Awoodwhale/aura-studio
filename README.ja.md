@@ -137,9 +137,9 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
   - **プレビュー専用サンドボックス** を有効にすると、実機の LED を変更せず 3D ケース上だけで色や速度を試せます。確定時のみ **ハードウェアに適用**、取り消す場合は **破棄** をクリックするだけです。
   - ツールバーの **初期値に戻す** から、いつでも選択中プリセットの元の色・パラメータに戻せます。
 
-- **デフォルトは純粋ユーザーモード、PawnIO は任意オプトイン**
-  - 既定（`pawnio_enabled = false`）では Windows 標準 `HidUsb.sys`、NVIDIA 公式 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI、および読み取り専用 HWiNFO64 共有メモリ / LHM WMI のみを使用します。**カーネルドライバは一切同梱・ロードしません。**
-  - HWiNFO64 を常駐させずに CPU 温度とクーラー/ケースファンの回転数を直接取得したい場合は、ユーザーが別途 `pawnio.eu` の公式署名ドライバとモジュールを導入したうえで **設定 → PawnIO** から手動で有効化できます。
+- **デフォルトは純粋ユーザーモード、PawnIO はワンクリック自動導入に対応**
+  - 既定（`pawnio_enabled = false`）では Windows 標準 `HidUsb.sys`、NVIDIA 公式 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI、および読み取り専用 HWiNFO64 共有メモリ / LHM WMI のみを使用します。**Ring-0 カーネルドライバは一切導入・ロードされず**、Tencent ACE / Riot Vanguard / FACEIT / EAC / BattlEye と競合しません。
+  - HWiNFO64 を常駐させずに CPU 温度とマザーボード/ケースファン回転数を直接取得したい場合は、**設定 → PawnIO** のスイッチをオンにするだけ（または **PawnIO を自動インストール** をクリック）。公式署名済みの `PawnIO_setup.exe`（Windows 標準の UAC 確認あり）と署名済み `.bin` センサーモジュール（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`）を**自動でダウンロード・署名検証・インストール**するため、手動でファイルを探す必要はありません。設定画面の **ドライバ削除** ボタンからいつでも 1 クリックでアンインストールできます。
 
 - **デスクトップ常駐機能**
   - **ダーク / ライト / システム連動** テーマと **4 言語 UI**（English / 简体中文 / 繁體中文 / 日本語。既定は OS 言語に自動追従）。
@@ -156,7 +156,7 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
 | **マザーボード ARGB** | **ASUS Aura USB HID コントローラ**<br>実機確認: `TUF GAMING B850M-PLUS WIFI7`（`0B05:1BED`）。Gen1〜Gen5（`0x18F3`, `0x1939`, `0x19AF`, `0x1AA6`, `0x1BED`, `0x1B29`）、旧型（`0x1867`, `0x1872`, `0x18A3`, `0x18A5`, `0x1889`）、および新型 ASUS ボード向けヒューリスティック検出に対応。 | 純粋ユーザーモード Win32 HID（`HidUsb.sys`）。ASUS `LightingService` や Armoury Crate 不要。 |
 | **GPU RGB** | **NVIDIA RTX GPU**: Gainward / GALAX / Palit `0x51` および Palit / Gainward `0x49` I2C プロトコル（実機確認: Gainward RTX 5070 Ti `10B0:205C`）。 | 純粋ユーザーモードで `nvapi64.dll` を動的ロード（100 kHz I2C）。書き込み前に PCI ID と読み取り専用 MCU レジスタ指紋を検証し、揮発 RAM のみ更新（Flash 書き換えなし）。 |
 | **GPU テレメトリ** | **NVIDIA**（温度、使用率、消費電力、VRAM、個別ファン RPM、セミファンレス停止判定）<br>**AMD Radeon / Intel**（DXGI で基本情報取得、AMD は ADL2 で温度・使用率・ファン回転数に対応） | 純粋ユーザーモード `nvml.dll`（管理者権限不要）。非 NVIDIA 環境では Windows DXGI + 動的 `atiadlxx.dll` へフォールバック。 |
-| **CPU 温度・ケースファン** | マザーボードの CPU ファン、水冷ポンプ、ケースファン RPM、CPU パッケージ温度 | **デフォルト（ユーザーモード）**: **HWiNFO64 共有メモリ**（`< 0.05 ms`、アンチチート競合なし）または **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**任意オプトイン（設定 → PawnIO）**: 別途導入した `pawnio.eu` 公式署名 **PawnIO** ドライバ＋署名モジュールによる直接取得。 |
+| **CPU 温度・ケースファン** | マザーボードの CPU ファン、水冷ポンプ、ケースファン RPM、CPU パッケージ温度 | **デフォルト（ユーザーモード）**: **HWiNFO64 共有メモリ**（`< 0.05 ms`、アンチチート競合なし）または **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**任意オプトイン（設定 → PawnIO）**: オンにするだけで公式署名 **PawnIO** ドライバ（`PawnIO_setup.exe`）と `.bin` モジュール（`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`）を自動取得・Authenticode 検証・インストール。設定から 1 クリックで **ドライバ削除** 可能。 |
 | **実機なしでの試用** | 64-bit Windows 10 / 11 PC 全般 | 内蔵の **仮想デモモード**（仮想マザーボード 3 ゾーン + 仮想 RTX 5070 Ti）。対応機器がない場合は自動起動し、設定画面から手動切替も可能。 |
 
 ---
@@ -215,15 +215,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Laun
 - **LibreHardwareMonitor / OpenHardwareMonitor**：
   - バックグラウンドで起動したまま **デバイスを更新** を押すと、WMI 経由で自動取得されます。
 
-#### 方法 2: 任意 PawnIO による直接取得（既定オフ・HWiNFO64 不要）
+#### 方法 2: 任意 PawnIO による直接取得（既定オフ・ワンクリック自動セットアップ）
 
-HWiNFO64 を常駐させずに CPU 温度とマザーボード/ケースファン回転数を直接読み取りたい場合：
+HWiNFO64 を常駐させずに CPU 温度とマザーボード/ケースファン回転数を直接読み取りたい場合でも、手動ダウンロードは不要です：
 
-1. [pawnio.eu](https://pawnio.eu/) から公式署名の **PawnIO** ドライバ（`PawnIOLib.dll` は `C:\Program Files\PawnIO\`、`%LOCALAPPDATA%\PawnIO\`、`%APPDATA%\AuraStudio\pawnio\`、実行ファイル同一フォルダの順に検索）と公式署名モジュール（`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`）を導入します。
-2. 署名済み `.bin` モジュールを `%APPDATA%\AuraStudio\pawnio\modules\` へ配置します（`<exe_dir>\pawnio\`、`C:\Program Files\PawnIO\modules\`、`%LOCALAPPDATA%\PawnIO\modules\` も自動で検索します）。
-3. Aura Studio の **設定 → PawnIO** をオンにします（環境によっては管理者権限が必要な場合があります。利用できない場合は自動で HWiNFO64 / WMI へフォールバックします）。
+1. Aura Studio の **設定 → PawnIO** をオンにします（設定または **デバイス情報** のファンカードにある **PawnIO を自動インストール** を押しても同様に実行できます）。
+2. ドライバや署名モジュールが未導入の場合、Aura Studio が公式 GitHub リリースから `PawnIO_setup.exe`（`namazso/PawnIO.Setup`）を自動ダウンロードし、PE ヘッダと Windows Authenticode 署名を検証したうえで UAC 確認を経てインストールします。続けて公式署名 `.bin` モジュール（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`、`namazso/PawnIO.Modules`）を `%APPDATA%\AuraStudio\pawnio\modules\` に自動配置します。
+3. 完了すると即座に接続し、CPU 温度とマザーボード/ケースファン回転数を表示します（利用できない場合は自動で HWiNFO64 / WMI へフォールバックします）。
+4. やめたいときはスイッチをオフに戻せばハンドルが即座に閉じられ純粋ユーザーモードへ復帰します。ドライバ自体を消したい場合は **設定** の **ドライバ削除** ボタンで 1 クリック削除できます。
 
-> **アンチチートに関する注意：** PawnIO は既定でオフ（`pawnio_enabled = false`）であり、Aura Studio に `.sys` ドライバは一切同梱されていません。オフの状態では `PawnIOLib.dll` のロードも `\\.\PawnIO` へのアクセスも発生しません。PawnIO は `WinRing0` と異なり署名済みモジュールのみを実行する設計ですが、カーネルドライバであることには変わりありません。厳格なカーネル型アンチチート（Tencent ACE、Riot Vanguard、FACEIT、EAC、BattlEye）を使うゲームをプレイする場合は **オフのまま** にしてください。設定をオフに戻すとハンドルは即座に閉じられます。
+> **アンチチートに関する注意：** PawnIO は**既定でオフ**（`pawnio_enabled = false`）であり、Aura Studio に `.sys` ドライバは同梱されていません。オフのままではダウンロードも導入も行われず、`PawnIOLib.dll` のロードや `\\.\PawnIO` へのアクセスも一切発生しません。PawnIO は `WinRing0` と異なり署名済みモジュールのみを実行する設計ですが、カーネルドライバであることには変わりありません。厳格なカーネル型アンチチート（Tencent ACE、Riot Vanguard、FACEIT、EAC、BattlEye）を使うゲームをプレイする場合は**オフのまま**（または **ドライバ削除** でアンインストール）にしてください。
 
 ---
 
@@ -236,7 +237,7 @@ HWiNFO64 を常駐させずに CPU 温度とマザーボード/ケースファ�
 
 Windows では一般のユーザーモードアプリからマザーボード上の SuperIO チップ（Nuvoton NCT679x / NCT6687D など）や CPU MSR へ直接アクセスできません。直接読み取るには Ring-0 カーネルドライバが必要になり、競技系ゲームのアンチチートに検知・ブロックされるリスクが生じます。
 
-そのため Aura Studio は **既定で純粋ユーザーモード**（`pawnio_enabled = false`）を維持し、HWiNFO64 共有メモリや LibreHardwareMonitor WMI を使います。他ツールを常駐させたくない場合は、別途導入した公式署名 **PawnIO** を **設定 → PawnIO** から任意で有効化できます。
+そのため Aura Studio は **既定で純粋ユーザーモード**（`pawnio_enabled = false`）を維持し、HWiNFO64 共有メモリや LibreHardwareMonitor WMI を使います。他ツールを常駐させたくない場合は **設定 → PawnIO** をオンにするだけで公式署名ドライバとモジュールの取得・署名検証・インストールが自動完了し、不要になれば設定の **ドライバ削除** でいつでも 1 クリック削除できます。
 
 補足: 複数ファンをパッシブな PWM 分岐ケーブルに繋いでいる場合、Pin 3 の回転数信号は 1 台分しか戻らないため、マザーボードのヘッダ単位で 1 つの RPM のみが表示されます。
 
@@ -248,7 +249,7 @@ Windows では一般のユーザーモードアプリからマザーボード上
 
 - **厳格なアンチチート付きゲームを遊ぶ場合（ACE / Vanguard / FACEIT / EAC / BattlEye）**: PawnIO はオフのまま **HWiNFO64 共有メモリ** を推奨します（`< 0.05 ms`）。
 - **すでに LibreHardwareMonitor / OpenHardwareMonitor を動かしている場合**: PawnIO オフのまま WMI 経由で自動連携できます。
-- **別ソフトを常駐させず直接取得したい場合**: `pawnio.eu` の公式署名ドライバとモジュールを導入し、**設定 → PawnIO** を有効にしてください。
+- **別ソフトを常駐させず直接取得したい場合**: **設定 → PawnIO** をオンにしてください（UAC 確認を経て公式署名ドライバと `.bin` モジュールを自動取得・検証・導入します。いつでも **ドライバ削除** でアンインストール可能です）。
 
 </details>
 
@@ -328,7 +329,7 @@ flowchart LR
         GPU["NVML / DXGI / ADL2 (GPU 温度 & ファン)"]
         AUDIO["WASAPI ピークメータ (オーディオ連動)"]
         SENS["HWiNFO64 SM2 / LHM WMI (既定)"]
-        PAWN["任意 PawnIO (既定オフ・手動有効化)"]
+        PAWN["任意 PawnIO (既定オフ・自動導入対応)"]
     end
 
     NSH <--> STORE
@@ -384,7 +385,7 @@ aura-studio/
 │   ├── tray_win32.rs                # 専用 Win32 トレイスレッド、プリセットメニュー、復帰・USB 再接続監視
 │   ├── hal/                         # ASUS Aura USB HID、NVIDIA NVAPI I2C、仮想デモコントローラ
 │   ├── engine/                      # 30 FPS エンジン、14 モード、Gamma 2.2 LUT、86 プリセット、競合検出
-│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/メモリ、HWiNFO64 SM2、LHM WMI、WASAPI、任意 PawnIO
+│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/メモリ、HWiNFO64 SM2、LHM WMI、WASAPI、任意 PawnIO & 自動インストーラ
 │   └── ui/                          # フレームレスタイトルバー、折りたたみサイドバー、3D キャンバス、4 画面
 ├── build.rs                         # Windows アイコン＆PE バージョン埋め込み
 ├── Cargo.toml                       # Rust 2024 パッケージ定義

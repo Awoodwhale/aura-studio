@@ -20,12 +20,16 @@ use crate::engine::config::{EffectMode, ZoneConfig, ZoneKind};
 use crate::engine::ControllerStatus;
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store;
-use crate::telemetry::{GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry, PawnIoState};
-use crate::ui::controls::{card, labeled_slider, refresh_devices_button, section_title};
+use crate::telemetry::{
+    GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry, PawnIoInstallStage, PawnIoState,
+};
+use crate::ui::controls::{
+    action_button, card, labeled_slider, refresh_devices_button, section_title,
+};
 use crate::ui::icons::{
     self, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU, ICON_DEVICES, ICON_FAN,
-    ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY, ICON_SETTINGS, ICON_THERMOMETER, ICON_ZAP,
-    svg_icon_adaptive, svg_icon_adaptive_reactive,
+    ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY, ICON_REFRESH, ICON_SETTINGS, ICON_THERMOMETER,
+    ICON_ZAP, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -626,6 +630,18 @@ fn motherboard_fans_card() -> impl IntoElement {
     let fans_sig = computed(|| store::state().with(|s| s.telemetry.get().motherboard_fans));
     let source_sig = computed(|| store::state().with(|s| s.telemetry.get().fan_sensor_source));
     let pawnio_state_sig = computed(|| store::state().with(|s| s.telemetry.get().pawnio_state));
+    let stage_sig = computed(store::pawnio_install_stage);
+
+    let is_busy = move || stage_sig.get().is_busy();
+    let is_failed = move || matches!(stage_sig.get(), PawnIoInstallStage::Failed(_));
+    let can_auto_install = move || {
+        store::pawnio_enabled()
+            && !is_busy()
+            && (matches!(
+                pawnio_state_sig.get(),
+                PawnIoState::DriverNotInstalled | PawnIoState::ModulesMissing
+            ) || is_failed())
+    };
 
     card()
         .gap_3p5()
@@ -720,47 +736,112 @@ fn motherboard_fans_card() -> impl IntoElement {
                         )
                         .child(when(
                             move || {
-                                store::pawnio_enabled()
-                                    && matches!(
-                                        pawnio_state_sig.get(),
-                                        PawnIoState::DriverNotInstalled
-                                            | PawnIoState::ModulesMissing
-                                            | PawnIoState::Error(_)
-                                    )
+                                is_busy()
+                                    || (store::pawnio_enabled()
+                                        && (matches!(
+                                            pawnio_state_sig.get(),
+                                            PawnIoState::DriverNotInstalled
+                                                | PawnIoState::ModulesMissing
+                                                | PawnIoState::Error(_)
+                                        ) || is_failed()))
                             },
                             move || {
-                                text(move || {
-                                    let lang = store::lang();
-                                    match pawnio_state_sig.get() {
-                                        PawnIoState::DriverNotInstalled => {
-                                            tr(lang, TextKey::TelemetryPawnIoDriverMissingHint)
-                                                .to_string()
-                                        }
-                                        PawnIoState::ModulesMissing => {
-                                            tr(lang, TextKey::TelemetryPawnIoModulesMissingHint)
-                                                .to_string()
-                                        }
-                                        PawnIoState::Error(_) => {
-                                            tr(lang, TextKey::TelemetryPawnIoErrorHint).to_string()
-                                        }
-                                        _ => String::new(),
-                                    }
-                                })
-                                .text_xs()
-                                .text_color(theme::text_muted())
+                                view()
+                                    .w_full()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        when(is_busy, move || {
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .child(
+                                                    view()
+                                                        .size(px(13.0))
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .child(svg_icon_adaptive(
+                                                            ICON_REFRESH,
+                                                            12.0,
+                                                            theme::accent_cyan(),
+                                                        ))
+                                                        .animate_spin(),
+                                                )
+                                                .child(
+                                                    text(move || {
+                                                        i18n::pawnio_stage_label(
+                                                            store::lang(),
+                                                            &stage_sig.get(),
+                                                        )
+                                                    })
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(theme::accent_cyan()),
+                                                )
+                                        })
+                                        .otherwise(move || {
+                                            view().flex_1().min_w(px(0.0)).child(
+                                                text(move || {
+                                                    let lang = store::lang();
+                                                    match stage_sig.get() {
+                                                        PawnIoInstallStage::Failed(err) => err,
+                                                        _ => match pawnio_state_sig.get() {
+                                                            PawnIoState::DriverNotInstalled => tr(
+                                                                lang,
+                                                                TextKey::TelemetryPawnIoDriverMissingHint,
+                                                            )
+                                                            .to_string(),
+                                                            PawnIoState::ModulesMissing => tr(
+                                                                lang,
+                                                                TextKey::TelemetryPawnIoModulesMissingHint,
+                                                            )
+                                                            .to_string(),
+                                                            PawnIoState::Error(_) => tr(
+                                                                lang,
+                                                                TextKey::TelemetryPawnIoErrorHint,
+                                                            )
+                                                            .to_string(),
+                                                            _ => String::new(),
+                                                        },
+                                                    }
+                                                })
+                                                .text_xs()
+                                                .text_color(theme::text_muted()),
+                                            )
+                                        }),
+                                    )
+                                    .child(when(can_auto_install, move || {
+                                        view().flex_shrink_0().child(action_button(
+                                            move || {
+                                                let key = if is_failed() {
+                                                    TextKey::BtnRetryInstall
+                                                } else {
+                                                    TextKey::BtnInstallPawnIo
+                                                };
+                                                tr(store::lang(), key)
+                                            },
+                                            true,
+                                            || store::install_pawnio_async(),
+                                        ))
+                                    }))
                             },
                         ))
                 },
             )
             .otherwise(move || {
                 let is_pawnio_warn = move || {
-                    store::pawnio_enabled()
-                        && matches!(
+                    !is_busy()
+                        && store::pawnio_enabled()
+                        && (matches!(
                             pawnio_state_sig.get(),
                             PawnIoState::DriverNotInstalled
                                 | PawnIoState::ModulesMissing
                                 | PawnIoState::Error(_)
-                        )
+                        ) || is_failed())
                 };
 
                 view()
@@ -768,7 +849,9 @@ fn motherboard_fans_card() -> impl IntoElement {
                     .py_3()
                     .rounded(px(10.0))
                     .bg(move || {
-                        if is_pawnio_warn() {
+                        if is_busy() {
+                            theme::accent_cyan_dim()
+                        } else if is_pawnio_warn() {
                             theme::accent_warn_dim()
                         } else {
                             theme::bg_surface()
@@ -776,104 +859,172 @@ fn motherboard_fans_card() -> impl IntoElement {
                     })
                     .border_1()
                     .border_color(move || {
-                        if is_pawnio_warn() {
+                        if is_busy() {
+                            theme::accent_cyan()
+                        } else if is_pawnio_warn() {
                             theme::accent_amber()
                         } else {
                             theme::border_subtle()
                         }
                     })
                     .flex_row()
-                    .items_start()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
                     .gap_3()
                     .child(
                         view()
-                            .size(px(28.0))
-                            .flex_shrink_0()
-                            .rounded(px(7.0))
-                            .bg(move || {
-                                if is_pawnio_warn() {
-                                    theme::accent_warn_dim()
-                                } else {
-                                    theme::accent_cyan_dim()
-                                }
-                            })
-                            .items_center()
-                            .justify_center()
-                            .child(svg_icon_adaptive_reactive(ICON_INFO, 15.0, move || {
-                                if is_pawnio_warn() {
-                                    theme::accent_amber()
-                                } else {
-                                    theme::accent_cyan()
-                                }
-                            })),
-                    )
-                    .child(
-                        view()
+                            .flex_row()
+                            .items_start()
+                            .gap_3()
                             .flex_1()
-                            .min_w(px(0.0))
-                            .gap_1()
+                            .min_w(px(220.0))
                             .child(
-                                text(move || {
-                                    let lang = store::lang();
-                                    if store::pawnio_enabled() {
-                                        match pawnio_state_sig.get() {
-                                            PawnIoState::DriverNotInstalled => {
-                                                format!(
-                                                    "PawnIO · {}",
-                                                    tr(lang, TextKey::PawnIoStatusDriverMissing)
-                                                )
-                                            }
-                                            PawnIoState::ModulesMissing => {
-                                                format!(
-                                                    "PawnIO · {}",
-                                                    tr(lang, TextKey::PawnIoStatusModulesMissing)
-                                                )
-                                            }
-                                            PawnIoState::Error(_) => {
-                                                format!(
-                                                    "PawnIO · {}",
-                                                    tr(lang, TextKey::PawnIoStatusError)
-                                                )
-                                            }
-                                            _ => tr(lang, TextKey::TelemetryMbFansMissingTitle)
-                                                .to_string(),
+                                view()
+                                    .size(px(28.0))
+                                    .flex_shrink_0()
+                                    .rounded(px(7.0))
+                                    .bg(move || {
+                                        if is_busy() {
+                                            theme::accent_cyan_dim()
+                                        } else if is_pawnio_warn() {
+                                            theme::accent_warn_dim()
+                                        } else {
+                                            theme::accent_cyan_dim()
                                         }
-                                    } else {
-                                        tr(lang, TextKey::TelemetryMbFansMissingTitle).to_string()
-                                    }
-                                })
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::text_primary()),
+                                    })
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        when(is_busy, || {
+                                            view()
+                                                .size(px(15.0))
+                                                .items_center()
+                                                .justify_center()
+                                                .child(svg_icon_adaptive(
+                                                    ICON_REFRESH,
+                                                    15.0,
+                                                    theme::accent_cyan(),
+                                                ))
+                                                .animate_spin()
+                                        })
+                                        .otherwise(move || {
+                                            svg_icon_adaptive_reactive(ICON_INFO, 15.0, move || {
+                                                if is_pawnio_warn() {
+                                                    theme::accent_amber()
+                                                } else {
+                                                    theme::accent_cyan()
+                                                }
+                                            })
+                                        }),
+                                    ),
                             )
                             .child(
-                                text(move || {
-                                    let lang = store::lang();
-                                    if store::pawnio_enabled() {
-                                        match pawnio_state_sig.get() {
-                                            PawnIoState::DriverNotInstalled => {
-                                                tr(lang, TextKey::TelemetryPawnIoDriverMissingHint)
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .gap_1()
+                                    .child(
+                                        text(move || {
+                                            let lang = store::lang();
+                                            let st = stage_sig.get();
+                                            if st.is_busy() {
+                                                format!(
+                                                    "PawnIO · {}",
+                                                    i18n::pawnio_stage_label(lang, &st)
+                                                )
+                                            } else if matches!(st, PawnIoInstallStage::Failed(_)) {
+                                                format!(
+                                                    "PawnIO · {}",
+                                                    tr(lang, TextKey::ToastPawnIoInstallFailed)
+                                                )
+                                            } else if store::pawnio_enabled() {
+                                                match pawnio_state_sig.get() {
+                                                    PawnIoState::DriverNotInstalled => format!(
+                                                        "PawnIO · {}",
+                                                        tr(lang, TextKey::PawnIoStatusDriverMissing)
+                                                    ),
+                                                    PawnIoState::ModulesMissing => format!(
+                                                        "PawnIO · {}",
+                                                        tr(
+                                                            lang,
+                                                            TextKey::PawnIoStatusModulesMissing
+                                                        )
+                                                    ),
+                                                    PawnIoState::Error(_) => format!(
+                                                        "PawnIO · {}",
+                                                        tr(lang, TextKey::PawnIoStatusError)
+                                                    ),
+                                                    _ => tr(
+                                                        lang,
+                                                        TextKey::TelemetryMbFansMissingTitle,
+                                                    )
+                                                    .to_string(),
+                                                }
+                                            } else {
+                                                tr(lang, TextKey::TelemetryMbFansMissingTitle)
                                                     .to_string()
                                             }
-                                            PawnIoState::ModulesMissing => {
-                                                tr(lang, TextKey::TelemetryPawnIoModulesMissingHint)
-                                                    .to_string()
+                                        })
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::text_primary()),
+                                    )
+                                    .child(
+                                        text(move || {
+                                            let lang = store::lang();
+                                            match stage_sig.get() {
+                                                st if st.is_busy() => {
+                                                    tr(lang, TextKey::DescPawnIo).to_string()
+                                                }
+                                                PawnIoInstallStage::Failed(err) => err,
+                                                _ if store::pawnio_enabled() => {
+                                                    match pawnio_state_sig.get() {
+                                                        PawnIoState::DriverNotInstalled => tr(
+                                                            lang,
+                                                            TextKey::TelemetryPawnIoDriverMissingHint,
+                                                        )
+                                                        .to_string(),
+                                                        PawnIoState::ModulesMissing => tr(
+                                                            lang,
+                                                            TextKey::TelemetryPawnIoModulesMissingHint,
+                                                        )
+                                                        .to_string(),
+                                                        PawnIoState::Error(_) => tr(
+                                                            lang,
+                                                            TextKey::TelemetryPawnIoErrorHint,
+                                                        )
+                                                        .to_string(),
+                                                        _ => tr(
+                                                            lang,
+                                                            TextKey::TelemetryMbFansMissingBody,
+                                                        )
+                                                        .to_string(),
+                                                    }
+                                                }
+                                                _ => tr(lang, TextKey::TelemetryMbFansMissingBody)
+                                                    .to_string(),
                                             }
-                                            PawnIoState::Error(_) => {
-                                                tr(lang, TextKey::TelemetryPawnIoErrorHint)
-                                                    .to_string()
-                                            }
-                                            _ => tr(lang, TextKey::TelemetryMbFansMissingBody)
-                                                .to_string(),
-                                        }
-                                    } else {
-                                        tr(lang, TextKey::TelemetryMbFansMissingBody).to_string()
-                                    }
-                                })
-                                .text_xs()
-                                .text_color(theme::text_secondary()),
+                                        })
+                                        .text_xs()
+                                        .text_color(theme::text_secondary()),
+                                    ),
                             ),
                     )
+                    .child(when(can_auto_install, move || {
+                        view().flex_shrink_0().child(action_button(
+                            move || {
+                                let key = if is_failed() {
+                                    TextKey::BtnRetryInstall
+                                } else {
+                                    TextKey::BtnInstallPawnIo
+                                };
+                                tr(store::lang(), key)
+                            },
+                            true,
+                            || store::install_pawnio_async(),
+                        ))
+                    }))
             }),
         )
 }

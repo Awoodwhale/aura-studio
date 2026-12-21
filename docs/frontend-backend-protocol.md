@@ -76,6 +76,7 @@ sequenceDiagram
         Refresh->>Telem: refresh_now() (bypasses 15s WMI throttle)
         Refresh->>Engine: request_reconnect() (wakes aura-hid-engine)
         Refresh->>Guard: check_asus_conflict() (CREATE_NO_WINDOW sc.exe)
+        Refresh->>Refresh: pawnio_installer::is_driver_installed() (stat only)
         Engine->>Engine: discover_all_controllers(), reconcile topologies, rebuild routes
         Engine->>Engine: Update status_snapshot & advance frame_seq
         Refresh->>Refresh: Enforce MIN_REFRESH_SPIN_DURATION (450ms) floor
@@ -87,7 +88,7 @@ sequenceDiagram
             Store->>Store: rx.try_recv()
         end
         Store->>Store: apply_refresh_completion() inside batch(...)
-        Note over Store: Updates status, telemetry, asus_conflict, config (if zones changed), frame, is_refreshing = false, refresh_done_fmt toast
+        Note over Store: Updates status, telemetry, asus_conflict, pawnio_driver_detected, config (if zones changed), frame, is_refreshing = false, refresh_done_fmt toast
         Store-->>Page: Spinner stops (.animate_none()) + localized summary toast
     end
 ```
@@ -134,27 +135,76 @@ sequenceDiagram
     end
 ```
 
+### 1.4 Async PawnIO Auto-Install & 1-Click Uninstall Flow
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as settings_page.rs / devices_page.rs
+    participant Store as store.rs (UI Thread)
+    participant Setup as aura-pawnio-setup / uninstall (std::thread)
+    participant Inst as pawnio_installer.rs
+    participant Telem as TelemetryService (aura-telemetry)
+
+    alt Enable Toggle ON or Click Auto-Install / Retry
+        User->>UI: Toggle PawnIO ON or click Auto-Install PawnIO
+        UI->>Store: set_pawnio_enabled(true) / install_pawnio_async()
+        Store->>Store: Persist pawnio_enabled = true via AuraEngine
+        alt needs_auto_install() == false (driver & modules present)
+            Store->>Telem: reset_pawnio_probe()
+            Store-->>UI: ToastPawnIoEnabled + immediate telemetry probe
+        else needs_auto_install() == true (driver or .bin missing)
+            Note over Store: Guard: no-op if pawnio_install_stage.is_busy()
+            Store->>Store: Set pawnio_install_stage (DownloadingDriver / DownloadingModules)
+            Store->>Setup: Spawn "aura-pawnio-setup" with mpsc::Sender
+            Store->>Store: Owner::detached().run(|| spawn(async ...))
+            par Background Download, Verify & UAC Install
+                Setup->>Inst: auto_install_pawnio(on_stage)
+                Inst->>Setup: Emit DownloadingDriver -> curl.exe + PE MZ + Authenticode Valid
+                Inst->>Setup: Emit InstallingDriver -> ShellExecuteExW("runas", "-install") + cleanup
+                Inst->>Setup: Emit DownloadingModules -> tar.exe -> %APPDATA%\AuraStudio\pawnio\modules\
+                Setup->>Telem: On Ok: reset_pawnio_probe(), wait up to 2s for poll_seq() advance
+                Setup->>Store: Send PawnIoInstallEvent::Finished via mpsc
+            and UI-Thread Detached Consumer (50ms poll)
+                Store->>Store: Drain Stage/Finished inside batch(...)
+                Note over Store: Updates pawnio_install_stage, pawnio_driver_detected, telemetry, localized toast
+                Store-->>UI: Spinner stops -> Connected badge or Retry Install button
+            end
+        end
+    else Click 1-Click Uninstall Driver
+        User->>UI: Click Uninstall Driver in Settings
+        UI->>Store: uninstall_pawnio_async()
+        Store->>Store: Set pawnio_enabled = false, pawnio_install_stage = Uninstalling
+        Store->>Setup: Spawn "aura-pawnio-uninstall" with mpsc::Sender
+        Setup->>Telem: disable_pawnio_and_wait_unload(2s) (closes handles & FreeLibrary)
+        Setup->>Inst: uninstall_pawnio() (elevated uninstall.exe / PawnIO_setup.exe -uninstall)
+        Setup->>Telem: refresh_now() + wait poll_seq() advance
+        Setup->>Store: Send PawnIoUninstallResult via mpsc -> batch(...) on UI thread
+        Store-->>UI: Stage -> Idle, pawnio_driver_detected updated, ToastPawnIoUninstallDone
+    end
+```
+
 ---
 
 ## 2. Complete `AppStore` Reactive Signal Inventory (`src/store.rs`)
 
-`AppStore` is registered as an NSH global reactive container accessed via `store::state()` (`global::<AppStore>()`). All 22 fields are NSH `Signal<T>` instances owned exclusively by the UI main thread:
+`AppStore` is registered as an NSH global reactive container accessed via `store::state()` (`global::<AppStore>()`). All 24 fields are NSH `Signal<T>` instances owned exclusively by the UI main thread:
 
 | # | Field | Type | Default (`AppStore::default()`) | Primary Writers | Primary Readers | Cadence |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | `page` | `Signal<AppPage>` | `AppPage::Studio` | `set_page`, `open_studio_for_zone`, `open_presets_guide` | `ui/mod.rs`, `titlebar.rs`, `sidebar.rs`, `refresh_frame_if_needed` | User click |
 | 2 | `presets_tab` | `Signal<PresetsSubView>` | `PresetsSubView::Gallery` | `set_presets_tab`, `open_presets_guide` | `presets_page.rs` | User click |
-| 3 | `config` | `Signal<AppConfig>` | `AuraEngine::global().config()` | All live config mutators (including `set_pawnio_enabled`), `refresh_status_and_telemetry`, `apply_refresh_completion` | All pages, `titlebar.rs`, `sidebar.rs`, `lib.rs` | On edit / topology change |
+| 3 | `config` | `Signal<AppConfig>` | `AuraEngine::global().config()` | All live config mutators (`set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async`), `refresh_status_and_telemetry`, `apply_refresh_completion` | All pages, `titlebar.rs`, `sidebar.rs`, `lib.rs` | On edit / topology change |
 | 4 | `status` | `Signal<DeviceStatusSnapshot>` | `AuraEngine::global().status_snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion` | `sidebar.rs`, `devices_page.rs`, `settings_page.rs` | 1 Hz / refresh |
 | 5 | `frame` | `Signal<LiveFrameSnapshot>` | `render_sync_frame(&cfg, &base, &telem)` | `refresh_frame_if_needed`, `force_refresh_frame`, `apply_refresh_completion` | **ONLY** `preview.rs` (expanded 3D stage) | Gated 30 FPS / on edit |
-| 6 | `telemetry` | `Signal<TelemetrySnapshot>` | `TelemetryService::global().snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion` | `devices_page.rs`, `settings_page.rs` (`pawnio_state`), `studio_page.rs` (reactive cards) | 1 Hz / refresh |
+| 6 | `telemetry` | `Signal<TelemetrySnapshot>` | `TelemetryService::global().snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion`, `install_pawnio_async`, `uninstall_pawnio_async` | `devices_page.rs`, `settings_page.rs` (`pawnio_state`), `studio_page.rs` (reactive cards) | 1 Hz / refresh |
 | 7 | `target` | `Signal<EditTarget>` | `Global` if `sync_all` else first enabled `Zone(id)` | `set_target`, `open_studio_for_zone`, `apply_preset*`, `reset_to_preset_default` | `studio_page.rs`, `preview.rs` | User click / preset apply |
 | 8 | `autostart` | `Signal<bool>` | `autostart::is_autostart_enabled()` | `set_autostart` | `settings_page.rs` | User toggle |
 | 9 | `main_open` | `Signal<bool>` | `!start_minimized` (`--minimized`) | `show_main_window`, `lib.rs::on_open_change` | `lib.rs` (`window.open`), `refresh_frame_if_needed` | Window show/hide |
 | 10 | `color_slot` | `Signal<u8>` | `0` (`0`=primary, `1`=secondary, `2`=tertiary) | `set_color_slot` | `studio_page.rs` (Color Studio) | User click |
 | 11 | `effect_category` | `Signal<EffectCategory>` | `EffectCategory::All` | `set_effect_category` | `studio_page.rs` (Effect Modes grid) | User click |
 | 12 | `vibe_filter` | `Signal<String>` | `"all"` | `set_vibe_filter` | `presets_page.rs` | User click |
-| 13 | `toast_msg` | `Signal<Option<String>>` | `None` | Mutators, `apply_refresh_completion`, `clear_toast` | `ui/mod.rs` (`floating_toast_overlay`, 4 s auto-dismiss) | Event-driven |
+| 13 | `toast_msg` | `Signal<Option<String>>` | `None` | Mutators, `apply_refresh_completion`, `install_pawnio_async`, `uninstall_pawnio_async`, `clear_toast` | `ui/mod.rs` (`floating_toast_overlay`, 4 s auto-dismiss) | Event-driven |
 | 14 | `asus_conflict` | `Signal<AsusConflictStatus>` | `asus_guard::check_asus_conflict()` | `refresh_asus_conflict`, `stop_asus_lighting_service`, `apply_refresh_completion` | `ui/mod.rs` banner, `sidebar.rs` dot, `settings_page.rs` | 5 s / refresh |
 | 15 | `preview_stage_w` | `Signal<f32>` | `920.0` | `preview.rs` canvas `.on_layout` | `preview.rs` (survives tab switches) | Layout change |
 | 16 | `content_w` | `Signal<f32>` | `980.0` | `ui/mod.rs` scroll `.on_layout` (`set_content_w`, `> 2pt` delta) | Responsive grids in `mod.rs`, `studio_page`, `presets_page`, `devices_page` | Window/sidebar resize |
@@ -164,6 +214,8 @@ sequenceDiagram
 | 20 | `draft_anim_time` | `Signal<f32>` | `0.0` | `refresh_frame_if_needed` (`+= 1.0 / 30.0`) | `refresh_frame_if_needed`, `force_refresh_frame`, `apply_refresh_completion` | Gated 30 FPS (sandbox only) |
 | 21 | `show_tuning_tutorial` | `Signal<bool>` | `false` | `toggle_tuning_tutorial` | `studio_page.rs` | User toggle |
 | 22 | `is_refreshing` | `Signal<bool>` | `false` | `refresh_devices`, `apply_refresh_completion` | `controls.rs::refresh_devices_button` | On refresh |
+| 23 | `pawnio_install_stage` | `Signal<PawnIoInstallStage>` | `PawnIoInstallStage::Idle` | `set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async` | `settings_page.rs` (progress pill, retry/uninstall buttons), `devices_page.rs` (banner) | During setup/uninstall |
+| 24 | `pawnio_driver_detected` | `Signal<bool>` | `pawnio_installer::is_driver_installed()` | `set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async`, `apply_refresh_completion` | `settings_page.rs` (1-click Uninstall Driver button) | On setup/uninstall/refresh |
 
 ---
 
@@ -187,18 +239,23 @@ sequenceDiagram
 
 > **NEVER read or mutate any NSH `Signal` (or call `store::state()`) from a background `std::thread`.**
 
-NSH `0.10.1` reactive tracking state is thread-local to the UI main thread. Calling `.get()` or `.set()` on a `Signal` from `aura-hid-engine`, `aura-telemetry`, `aura-win32-tray`, or `aura-refresh` causes undefined reactive behavior or panics. Always use one of the three verified cross-thread bridges:
+NSH `0.10.1` reactive tracking state is thread-local to the UI main thread. Calling `.get()` or `.set()` on a `Signal` from `aura-hid-engine`, `aura-telemetry`, `aura-win32-tray`, `aura-refresh`, `aura-pawnio-setup`, or `aura-pawnio-uninstall` causes undefined reactive behavior or panics. Always use one of the three verified cross-thread bridges:
 
 1. **Snapshot `Mutex` + UI `set_interval`**: Background thread writes to `Mutex<Snapshot>`; UI thread polls and diffs inside `app_shell` (`33 ms` / `1 s`).
 2. **Command Queue `Mutex<VecDeque<T>>` + UI `set_interval`**: Background Win32 thread pushes enum commands; UI thread drains every `80 ms` (`lib.rs`).
-3. **One-Shot `mpsc::channel` + `Owner::detached()` + `batch(...)`**: Blocking task runs on a named `std::thread`, sends result over `mpsc`, and UI thread consumes it asynchronously inside `Owner::detached().run(|| spawn(async move { ... }))` and coalesces all signal updates in `batch(|| ...)`.
+3. **One-Shot / Streaming `mpsc::channel` + `Owner::detached()` + `batch(...)`**: Blocking task runs on a named `std::thread`, sends stage updates/results over `mpsc`, and UI thread consumes them asynchronously inside `Owner::detached().run(|| spawn(async move { ... }))` and coalesces all signal updates in `batch(|| ...)`.
 
-### Optional PawnIO Toggle Bridge (`store::set_pawnio_enabled`)
+### Optional PawnIO Toggle, Auto-Install & Uninstall Bridge (`store.rs`)
 
 Toggling **Settings -> PawnIO** calls `store::set_pawnio_enabled(enabled: bool)`:
 1. Calls `AuraEngine::global().set_pawnio_enabled(enabled)`, which updates `AppConfig.pawnio_enabled`, marks the debounced `config.json` save dirty, and notifies `TelemetryService::global().set_pawnio_enabled(enabled)`.
-2. When `enabled == true`, `TelemetryService` wakes `aura-telemetry` immediately to probe `PawnIOLib.dll` and signed `.bin` modules; when `enabled == false`, `TelemetryService` resets `TelemetrySnapshot.pawnio_state = PawnIoState::Disabled` immediately and `aura-telemetry` calls `pawnio_close` + `FreeLibrary` on wake.
-3. Updates `s.config`, refreshes `s.telemetry`, and displays the localized toast (`ToastPawnIoEnabled` / `ToastPawnIoDisabled`). On process boot, `AuraEngine::global()` syncs `config.pawnio_enabled` into `TelemetryService::global().set_pawnio_enabled(...)` so saved user opt-in persists across restarts while fresh installs always start `false`.
+2. When `enabled == true`:
+   - Checks `pawnio_installer::needs_auto_install()` (pure file stat, zero DLL load).
+   - If `true` (missing `PawnIOLib.dll` or missing required `.bin` modules), invokes `store::install_pawnio_async()`, which spawns `"aura-pawnio-setup"` and streams `PawnIoInstallStage` transitions (`DownloadingDriver` -> `InstallingDriver` -> `DownloadingModules` -> `Idle` / `Failed`) back to the UI thread over `mpsc` + `Owner::detached()` + `batch(...)`. On success, it calls `TelemetryService::reset_pawnio_probe()`, waits up to 2 s for `poll_seq()` to advance, and shows `ToastPawnIoInstallSuccess`.
+   - If `false` (already installed), calls `TelemetryService::reset_pawnio_probe()`, refreshes `s.telemetry` immediately (plus a detached 160 ms follow-up refresh), and shows `ToastPawnIoEnabled`.
+3. When `enabled == false`, `TelemetryService` resets `TelemetrySnapshot.pawnio_state = PawnIoState::Disabled` immediately, `aura-telemetry` calls `pawnio_close` + `FreeLibrary` on wake, and the UI displays `ToastPawnIoDisabled`.
+4. Clicking **Uninstall Driver** calls `store::uninstall_pawnio_async()`, which immediately sets `pawnio_enabled = false` and `pawnio_install_stage = Uninstalling`, waits for `TelemetryService::disable_pawnio_and_wait_unload(Duration::from_secs(2))` on `"aura-pawnio-uninstall"` so `PawnIOLib.dll` is unloaded cleanly, executes `pawnio_installer::uninstall_pawnio()`, refreshes telemetry, updates `pawnio_driver_detected`, and shows `ToastPawnIoUninstallDone`.
+5. On process boot, `AuraEngine::global()` syncs `config.pawnio_enabled` into `TelemetryService::global().set_pawnio_enabled(...)` so saved user opt-in persists across restarts while fresh installs always start `false` (zero download, zero DLL load).
 
 ---
 
@@ -225,7 +282,7 @@ Defined in `src/engine/config.rs`, saved via `serde_json::to_string_pretty` with
 | `theme` | `AppTheme` | `Dark` | `System`, `Dark`, `Light`. |
 | `gamma_correction` | `bool` | `true` | Enables hardware-only `GAMMA_22_LUT` perceptual curve. |
 | `demo_mode` | `bool` | `false` | Forces `[VirtualDemoController, VirtualDemoGpuController]`. |
-| `pawnio_enabled` | `bool` | `false` | Opt-in toggle for external official signed PawnIO hardware telemetry (`src/telemetry/pawnio.rs`). When `false`, Aura Studio never loads `PawnIOLib.dll` or touches `\\.\PawnIO`. |
+| `pawnio_enabled` | `bool` | `false` | Opt-in toggle for official signed PawnIO hardware telemetry (`src/telemetry/pawnio.rs`, `pawnio_installer.rs`). When `false`, Aura Studio never downloads, installs, loads `PawnIOLib.dll`, or touches `\\.\PawnIO`. Turning ON triggers automatic download, Authenticode verification, and UAC-confirmed install if driver or `.bin` modules are missing. |
 | `preview_collapsed` | `bool` | `false` | Collapses 3D preview into 44pt zero-GPU ambient ribbon. |
 | `sidebar_collapsed` | `bool` | `false` | Collapses left rail (`220px <-> 64px`). |
 | `chassis_proportions` | `ChassisProportions` | `{ width: 0.64, height: 0.88 }` | User-resized 3D chassis proportions (`width ∈ [0.58, 1.35]`, `height ∈ [0.78, 1.32]`). |

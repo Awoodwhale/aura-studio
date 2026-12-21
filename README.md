@@ -137,9 +137,9 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
   - Turn on **Preview-Only Sandbox** to experiment in the 3D preview without writing to hardware; click **Apply to Hardware** when ready or **Discard** to revert.
   - Click **Reset Default** anytime to restore the current preset's original colors and timing.
 
-- **Pure User-Mode by Default, Optional PawnIO Opt-In**
-  - By default (`pawnio_enabled = false`), Aura Studio uses only Windows inbox `HidUsb.sys`, NVIDIA `nvapi64.dll` / `nvml.dll`, DXGI / AMD ADL2, WASAPI, and read-only HWiNFO64 Shared Memory / LHM WMI. **Zero kernel driver is bundled or loaded.**
-  - Need direct CPU temperature and motherboard/case fan RPM without running HWiNFO64? You can explicitly opt in under **Settings → PawnIO** using your own separately installed official signed driver and modules from `pawnio.eu`.
+- **Pure User-Mode by Default, 1-Click Optional PawnIO**
+  - By default (`pawnio_enabled = false`), Aura Studio uses only Windows inbox `HidUsb.sys`, NVIDIA `nvapi64.dll` / `nvml.dll`, DXGI / AMD ADL2, WASAPI, and read-only HWiNFO64 Shared Memory / LHM WMI. **Zero Ring-0 kernel driver is installed or loaded**, keeping it safe with Tencent ACE, Riot Vanguard, FACEIT, EAC, and BattlEye.
+  - Want direct CPU temperature and motherboard/case fan RPM without running HWiNFO64? Flip the **PawnIO** switch ON in **Settings** (or click **Auto-Install PawnIO**): Aura Studio automatically downloads, Authenticode-verifies, and installs the official signed `PawnIO_setup.exe` (via a standard Windows UAC prompt) along with the official signed `.bin` sensor modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) — no manual downloading needed. Settings also includes a 1-click **Uninstall Driver** button to remove PawnIO cleanly anytime.
 
 - **Native Desktop Convenience**
   - **Dark / Light / System** themes and **4 UI languages** (English, Simplified Chinese, Traditional Chinese, Japanese; auto-detects Windows locale by default).
@@ -156,7 +156,7 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
 | **Motherboard ARGB** | **ASUS Aura USB HID controllers**<br>Verified on `TUF GAMING B850M-PLUS WIFI7` (`0B05:1BED`). Supports Gen1–Gen5 (`0x18F3`, `0x1939`, `0x19AF`, `0x1AA6`, `0x1BED`, `0x1B29`), legacy controllers (`0x1867`, `0x1872`, `0x18A3`, `0x18A5`, `0x1889`), and heuristic discovery for newer Aura boards. | Pure user-mode Win32 HID (`HidUsb.sys`). No ASUS `LightingService` or Armoury Crate required. |
 | **GPU RGB** | **NVIDIA RTX GPUs** using Gainward / GALAX / Palit `0x51` and Palit / Gainward `0x49` I2C protocols (verified on Gainward RTX 5070 Ti `10B0:205C`). | Pure user-mode dynamic `nvapi64.dll` at 100 kHz I2C. Requires both PCI ID and read-only MCU register fingerprint match before writing; writes live RAM only (never flashes EEPROM). |
 | **GPU Telemetry** | **NVIDIA** (temp, load, power, VRAM, per-fan RPM & zero-RPM detection)<br>**AMD Radeon / Intel** (basic info via DXGI; AMD edge temp, load, and fan RPM via ADL2) | Pure user-mode `nvml.dll` (no admin needed), falling back to Windows DXGI + dynamic `atiadlxx.dll`. |
-| **CPU Temp & Case / Cooler Fans** | Motherboard CPU, AIO pump, and chassis fan headers + CPU package temp | **Default (pure user-mode)**: **HWiNFO64 Shared Memory** (`< 0.05 ms`, anti-cheat safe) or **LibreHardwareMonitor / OpenHardwareMonitor WMI**.<br>**Optional opt-in (`Settings → PawnIO`)**: Official signed **PawnIO** driver + signed modules (`pawnio.eu`) for direct reads without HWiNFO64. |
+| **CPU Temp & Case / Cooler Fans** | Motherboard CPU, AIO pump, and chassis fan headers + CPU package temp | **Default (pure user-mode)**: **HWiNFO64 Shared Memory** (`< 0.05 ms`, anti-cheat safe) or **LibreHardwareMonitor / OpenHardwareMonitor WMI**.<br>**Optional opt-in (`Settings → PawnIO`)**: Toggle ON to automatically download, Authenticode-verify, and install the official signed **PawnIO** driver (`PawnIO_setup.exe`) and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) for direct reads without HWiNFO64, with 1-click **Uninstall Driver** in Settings. |
 | **No Hardware / Offline Tryout** | Any 64-bit Windows 10 / 11 PC | Built-in **Virtual Demo Mode** (3 motherboard ARGB zones + 1 virtual RTX 5070 Ti), enabled automatically if no supported controller is found or manually in Settings. |
 
 ---
@@ -215,15 +215,16 @@ Start silently in the system tray (no window shown; ideal for autostart):
 - **LibreHardwareMonitor / OpenHardwareMonitor**:
   - Keep it running in the background and click **Refresh Devices** on the **Devices** page; Aura Studio reads sensors automatically over WMI.
 
-#### Method 2: Direct Read via Optional PawnIO (Off by Default)
+#### Method 2: Direct Read via Optional PawnIO (Off by Default, Automatic 1-Click Setup)
 
-If you want CPU temperature and cooler/case fan RPM directly inside Aura Studio **without keeping HWiNFO64 running**:
+If you want CPU temperature and cooler/case fan RPM directly inside Aura Studio **without keeping HWiNFO64 running**, you don't have to download anything manually:
 
-1. Install the official signed **PawnIO** driver (`PawnIOLib.dll` in `C:\Program Files\PawnIO\`, `%LOCALAPPDATA%\PawnIO\`, `%APPDATA%\AuraStudio\pawnio\`, or next to `aura-studio.exe`) and official signed modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) from [pawnio.eu](https://pawnio.eu/).
-2. Place the signed `.bin` modules in `%APPDATA%\AuraStudio\pawnio\modules\` (also searched: `<exe_dir>\pawnio\`, `C:\Program Files\PawnIO\modules\`, `%LOCALAPPDATA%\PawnIO\modules\`).
-3. Open **Settings → PawnIO** in Aura Studio and turn it on (depending on your PawnIO installation, reading hardware sensors may require running Aura Studio as Administrator; if PawnIO is unavailable, Aura Studio falls back to HWiNFO64 / WMI automatically).
+1. Open **Settings → PawnIO** and turn the switch **ON** (or click **Auto-Install PawnIO** in **Settings** or the **Devices** fan card).
+2. If the driver or modules aren't on your system yet, Aura Studio automatically downloads the official signed `PawnIO_setup.exe` (`namazso/PawnIO.Setup`), verifies its PE header and Windows Authenticode signature, runs the installer after your Windows UAC confirmation, and deploys the official signed `.bin` sensor modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin` from `namazso/PawnIO.Modules`) to `%APPDATA%\AuraStudio\pawnio\modules\`.
+3. Once finished, Aura Studio connects immediately and shows live CPU temp and motherboard/case fan RPM (falling back to HWiNFO64 / WMI if unavailable).
+4. Want to go back anytime? Toggle PawnIO **OFF** to close all driver handles immediately, or click **Uninstall Driver** in **Settings** to cleanly remove PawnIO in one click.
 
-> **Anti-cheat note:** PawnIO is off by default (`pawnio_enabled = false`), and Aura Studio never bundles or installs any `.sys` driver. When off, Aura Studio never loads `PawnIOLib.dll` or opens `\\.\PawnIO`. Although PawnIO is an official signed, restricted-module driver (unlike `WinRing0`), it is still a kernel driver—keep it **off** if you play games protected by strict kernel anti-cheats (Tencent ACE, Riot Vanguard, FACEIT, EAC, BattlEye). Toggling it off closes all handles immediately.
+> **Anti-cheat note:** PawnIO is **OFF by default** (`pawnio_enabled = false`), and Aura Studio bundles no `.sys` kernel driver. While OFF, Aura Studio downloads nothing, installs nothing, never loads `PawnIOLib.dll`, and never touches `\\.\PawnIO`. Although PawnIO is an official signed, restricted-module driver (unlike `WinRing0`), it is still a kernel driver—keep it **off** (or remove it with **Uninstall Driver**) if you play games protected by strict kernel anti-cheats (Tencent ACE, Riot Vanguard, FACEIT, EAC, BattlEye).
 
 ---
 
@@ -236,7 +237,7 @@ If you want CPU temperature and cooler/case fan RPM directly inside Aura Studio 
 
 Windows blocks standard user-mode programs from accessing motherboard SuperIO sensor chips (such as Nuvoton NCT679x/NCT6687D) and CPU MSRs directly. Reading them directly requires a Ring-0 kernel driver, which many competitive game anti-cheats flag or block.
 
-Aura Studio stays **pure user-mode by default** (`pawnio_enabled = false`) and reads CPU/fan data safely from HWiNFO64 Shared Memory or LibreHardwareMonitor WMI. If you prefer direct reads without running another monitor, you can opt into the separately installed official signed **PawnIO** driver under **Settings → PawnIO**.
+Aura Studio stays **pure user-mode by default** (`pawnio_enabled = false`) and reads CPU/fan data safely from HWiNFO64 Shared Memory or LibreHardwareMonitor WMI. If you prefer direct reads without running another monitor, toggle **Settings → PawnIO** on—Aura Studio automatically downloads, signature-verifies, and installs the official signed PawnIO driver and modules via Windows UAC, and gives you a 1-click **Uninstall Driver** button whenever you want it removed.
 
 Note: if multiple case fans share a passive 3-way PWM splitter, only one fan connects the Pin 3 tachometer wire, so the motherboard header physically reports a single RPM for that group.
 
@@ -248,7 +249,7 @@ Note: if multiple case fans share a passive 3-way PWM splitter, only one fan con
 
 - **Play games with strict anti-cheat (ACE, Vanguard, FACEIT, EAC, BattlEye)**: Leave PawnIO **off** and use **HWiNFO64 Shared Memory** (fastest, `< 0.05 ms`).
 - **Already run LibreHardwareMonitor / OpenHardwareMonitor**: Leave PawnIO **off**; Aura Studio detects its WMI sensors automatically.
-- **Want direct CPU temp + motherboard fan RPM with no second app running**: Install the official signed PawnIO driver and modules from `pawnio.eu` and opt in under **Settings → PawnIO**.
+- **Want direct CPU temp + motherboard fan RPM with no second app running**: Turn on **Settings → PawnIO** (Aura Studio automatically downloads, Authenticode-verifies, and installs the official signed driver and `.bin` modules after UAC confirmation, with 1-click **Uninstall Driver** anytime).
 
 </details>
 
@@ -328,7 +329,7 @@ flowchart LR
         GPU["NVML / DXGI / ADL2 (GPU Temp & Fans)"]
         AUDIO["WASAPI Peak Meter (Audio Reactive)"]
         SENS["HWiNFO64 SM2 / LHM WMI (Default)"]
-        PAWN["Optional PawnIO (Opt-In, Off by Default)"]
+        PAWN["Optional PawnIO (Off by Default, Auto-Setup)"]
     end
 
     NSH <--> STORE
@@ -384,7 +385,7 @@ aura-studio/
 │   ├── tray_win32.rs                # Dedicated Win32 tray thread, preset menus, power/USB reconnect
 │   ├── hal/                         # ASUS Aura USB HID, NVIDIA NVAPI I2C, Virtual Demo controllers
 │   ├── engine/                      # 30 FPS engine, 14 effects, Gamma 2.2 LUT, 86 presets, ASUS guard
-│   ├── telemetry/                   # NVML/ADL2/DXGI, CPU/RAM, HWiNFO64 SM2, LHM WMI, WASAPI, optional PawnIO
+│   ├── telemetry/                   # NVML/ADL2/DXGI, CPU/RAM, HWiNFO64 SM2, LHM WMI, WASAPI, optional PawnIO & auto-installer
 │   └── ui/                          # Frameless titlebar, collapsible sidebar, 3D chassis canvas, 4 pages
 ├── build.rs                         # Win32 icon & PE version metadata embedding
 ├── Cargo.toml                       # Rust 2024 package manifest
