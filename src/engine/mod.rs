@@ -348,6 +348,7 @@ impl AuraEngine {
                 let ui_visible = !start_minimized;
 
                 let telemetry = TelemetryService::global();
+                telemetry.set_pawnio_enabled(initial_cfg.pawnio_enabled);
                 telemetry.set_active_polling(ui_visible || initial_cfg.uses_temperature_sync());
 
                 let engine = Arc::new(Self {
@@ -395,7 +396,7 @@ impl AuraEngine {
     }
 
     pub fn update_config<F: FnOnce(&mut AppConfig)>(&self, f: F) -> AppConfig {
-        let (updated, ui_visible) = {
+        let (updated, ui_visible, pawnio_changed) = {
             let mut st = self.state.lock().unwrap();
             let old_led_sig: Vec<(String, u16, bool)> = st
                 .config
@@ -404,6 +405,7 @@ impl AuraEngine {
                 .map(|z| (z.id.clone(), z.led_count, z.enabled))
                 .collect();
             let old_demo = st.config.demo_mode;
+            let old_pawnio = st.config.pawnio_enabled;
 
             f(&mut st.config);
 
@@ -421,10 +423,14 @@ impl AuraEngine {
                 st.reconnect_requested = true;
                 st.pad_next_frame = true;
             }
+            let pawnio_changed = st.config.pawnio_enabled != old_pawnio;
             st.dirty = true;
             st.save_dirty_since = Some(Instant::now());
-            (st.config.clone(), st.ui_visible)
+            (st.config.clone(), st.ui_visible, pawnio_changed)
         };
+        if pawnio_changed {
+            TelemetryService::global().set_pawnio_enabled(updated.pawnio_enabled);
+        }
         Self::sync_telemetry_polling(ui_visible, &updated);
         self.wake_cv.notify_all();
         updated
@@ -450,6 +456,14 @@ impl AuraEngine {
         self.update_config(|cfg| {
             cfg.gamma_correction = enabled;
         })
+    }
+
+    pub fn set_pawnio_enabled(&self, enabled: bool) -> AppConfig {
+        let updated = self.update_config(|cfg| {
+            cfg.pawnio_enabled = enabled;
+        });
+        TelemetryService::global().set_pawnio_enabled(enabled);
+        updated
     }
 
     pub fn set_preview_collapsed(&self, collapsed: bool) -> AppConfig {

@@ -1,5 +1,5 @@
 //! Multi-language (i18n) catalog, system locale detection, and NSH locale synchronization
-//! for Aura Studio v2.
+//! for Aura Studio.
 //!
 //! Supported display languages:
 //! - Simplified Chinese (`zh-CN`)
@@ -283,7 +283,7 @@ fn detect_env_locale_tag() -> Option<String> {
     None
 }
 
-/// Every static user-facing UI string key in Aura Studio v2.
+/// Every static user-facing UI string key in Aura Studio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextKey {
     // Window, Brand & System Tray
@@ -439,6 +439,13 @@ pub enum TextKey {
     DescGammaCorrection,
     SwitchDemoMode,
     DescDemoMode,
+    SwitchPawnIo,
+    DescPawnIo,
+    PawnIoStatusDisabled,
+    PawnIoStatusConnected,
+    PawnIoStatusDriverMissing,
+    PawnIoStatusModulesMissing,
+    PawnIoStatusError,
     DiagVendorProduct,
     DiagFirmware,
     DiagProtocol,
@@ -452,7 +459,7 @@ pub enum TextKey {
     AboutDescription,
     AboutVersion,
 
-    // Aura Studio v3 — 3D Chassis, Sandbox Preview, Tuning Tutorial, Fan RPMs & Clean Devices
+    // 3D Chassis, Sandbox Preview, Tuning Tutorial, Fan RPMs & Clean Devices
     Preview3dBadge,
     BtnEditLayout,
     BtnDoneLayout,
@@ -491,6 +498,9 @@ pub enum TextKey {
     TelemetryFanZeroRpm,
     TelemetryMbFansMissingTitle,
     TelemetryMbFansMissingBody,
+    TelemetryPawnIoDriverMissingHint,
+    TelemetryPawnIoModulesMissingHint,
+    TelemetryPawnIoErrorHint,
     TelemetrySensorSource,
     ZoneStatusOn,
     ZoneStatusOff,
@@ -520,6 +530,8 @@ pub enum TextKey {
     ToastLightingServiceStopped,
     ToastCloseHideToTray,
     ToastCloseQuitApp,
+    ToastPawnIoEnabled,
+    ToastPawnIoDisabled,
 }
 
 impl TextKey {
@@ -663,6 +675,13 @@ impl TextKey {
         TextKey::DescGammaCorrection,
         TextKey::SwitchDemoMode,
         TextKey::DescDemoMode,
+        TextKey::SwitchPawnIo,
+        TextKey::DescPawnIo,
+        TextKey::PawnIoStatusDisabled,
+        TextKey::PawnIoStatusConnected,
+        TextKey::PawnIoStatusDriverMissing,
+        TextKey::PawnIoStatusModulesMissing,
+        TextKey::PawnIoStatusError,
         TextKey::DiagVendorProduct,
         TextKey::DiagFirmware,
         TextKey::DiagProtocol,
@@ -713,6 +732,9 @@ impl TextKey {
         TextKey::TelemetryFanZeroRpm,
         TextKey::TelemetryMbFansMissingTitle,
         TextKey::TelemetryMbFansMissingBody,
+        TextKey::TelemetryPawnIoDriverMissingHint,
+        TextKey::TelemetryPawnIoModulesMissingHint,
+        TextKey::TelemetryPawnIoErrorHint,
         TextKey::TelemetrySensorSource,
         TextKey::ZoneStatusOn,
         TextKey::ZoneStatusOff,
@@ -740,6 +762,8 @@ impl TextKey {
         TextKey::ToastLightingServiceStopped,
         TextKey::ToastCloseHideToTray,
         TextKey::ToastCloseQuitApp,
+        TextKey::ToastPawnIoEnabled,
+        TextKey::ToastPawnIoDisabled,
     ];
 }
 
@@ -1518,6 +1542,49 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
             "オン：仮想 PC（ファン・ストリップ・水冷・GPU）を表示し、実機無しでも全エフェクトと 3D 筐体を試せます。オフ：接続済みの実機 RGB ハードウェアを直接制御します。"
         }
 
+        (ZhCn, SwitchPawnIo) => "PawnIO 硬件传感器支持（可选）",
+        (EnUs, SwitchPawnIo) => "PawnIO Hardware Sensors (Optional)",
+        (ZhTw, SwitchPawnIo) => "PawnIO 硬體感測器支援（選用）",
+        (JaJp, SwitchPawnIo) => "PawnIO ハードウェアセンサー（任意）",
+
+        (ZhCn, DescPawnIo) => {
+            "关闭（默认）：纯用户态运行，不加载任何驱动，100% 兼容反作弊。开启：调用系统已安装的官方签名 PawnIO 驱动与模块，直接读取 CPU 温度与主板/机箱风扇转速，无需常驻 HWiNFO64。"
+        }
+        (EnUs, DescPawnIo) => {
+            "OFF (default): 100% user-mode and anti-cheat safe with zero driver contact. ON: Uses your installed official signed PawnIO driver and modules to read CPU temperature and motherboard/case fan RPM directly without running HWiNFO64."
+        }
+        (ZhTw, DescPawnIo) => {
+            "關閉（預設）：純使用者態運作，不載入任何驅動，100% 相容反作弊。開啟：呼叫系統已安裝的官方簽章 PawnIO 驅動與模組，直接讀取 CPU 溫度與主機板/機殼風扇轉速，無需常駐 HWiNFO64。"
+        }
+        (JaJp, DescPawnIo) => {
+            "オフ（既定）：完全ユーザーモードで動作し、ドライバには一切触れずアンチチート安全です。オン：導入済みの公式署名済み PawnIO ドライバとモジュールを使い、HWiNFO64 無しで CPU 温度とマザーボード／ケースファン RPM を直接取得します。"
+        }
+
+        (ZhCn, PawnIoStatusDisabled) => "已关闭 · 纯用户态",
+        (EnUs, PawnIoStatusDisabled) => "Disabled · User-Mode",
+        (ZhTw, PawnIoStatusDisabled) => "已關閉 · 純使用者態",
+        (JaJp, PawnIoStatusDisabled) => "オフ · ユーザーモード",
+
+        (ZhCn, PawnIoStatusConnected) => "已连接",
+        (EnUs, PawnIoStatusConnected) => "Connected",
+        (ZhTw, PawnIoStatusConnected) => "已連線",
+        (JaJp, PawnIoStatusConnected) => "接続済み",
+
+        (ZhCn, PawnIoStatusDriverMissing) => "未安装驱动",
+        (EnUs, PawnIoStatusDriverMissing) => "Driver Not Installed",
+        (ZhTw, PawnIoStatusDriverMissing) => "未安裝驅動",
+        (JaJp, PawnIoStatusDriverMissing) => "ドライバ未導入",
+
+        (ZhCn, PawnIoStatusModulesMissing) => "缺少签名模块",
+        (EnUs, PawnIoStatusModulesMissing) => "Modules Missing",
+        (ZhTw, PawnIoStatusModulesMissing) => "缺少簽章模組",
+        (JaJp, PawnIoStatusModulesMissing) => "モジュール不足",
+
+        (ZhCn, PawnIoStatusError) => "连接异常",
+        (EnUs, PawnIoStatusError) => "Connection Error",
+        (ZhTw, PawnIoStatusError) => "連線異常",
+        (JaJp, PawnIoStatusError) => "接続エラー",
+
         (_, DiagVendorProduct) => "USB VID : PID",
 
         (ZhCn, DiagFirmware) => "控制器固件",
@@ -1622,7 +1689,7 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, ToastRefreshDoneNone) => "重新整理完成：未偵測到已連線的燈光控制器",
         (JaJp, ToastRefreshDoneNone) => "更新完了：接続済みのライティングコントローラが見つかりません",
 
-        // Aura Studio v3 — 3D Chassis, Sandbox Preview, Tutorial, Motherboard Fans & Clean Devices
+        // 3D Chassis, Sandbox Preview, Tutorial, Motherboard Fans & Clean Devices
         (ZhCn, Preview3dBadge) => "3D 交互机箱",
         (EnUs, Preview3dBadge) => "3D Interactive Case",
         (ZhTw, Preview3dBadge) => "3D 互動機殼",
@@ -1825,16 +1892,55 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, TelemetryMbFansMissingTitle) => "マザーボードファンセンサー未検出",
 
         (ZhCn, TelemetryMbFansMissingBody) => {
-            "Windows 默认屏蔽了主板测速芯片（如 Nuvoton NCT6701D）的用户态读取。在不安装高危内核驱动的前提下，只需在后台运行 HWiNFO64（开启 Shared Memory 共享内存）或 LibreHardwareMonitor，点击右上角「刷新设备」即可实时显示 CPU、机箱风扇与水冷泵转速。"
+            "Windows 默认屏蔽了主板测速芯片的用户态读取。您可以后台运行 HWiNFO64（开启 Shared Memory 共享内存）或 LibreHardwareMonitor，或在「应用设置」中按需开启可选的 PawnIO 硬件传感器，然后点击右上角「刷新设备」。"
         }
         (EnUs, TelemetryMbFansMissingBody) => {
-            "Windows restricts direct user-mode reads from motherboard SuperIO chips. While keeping Aura Studio 100% free of Ring-0 kernel drivers, simply run HWiNFO64 (with Shared Memory enabled) or LibreHardwareMonitor in the background and click Refresh to stream live CPU, case fan, and AIO pump RPMs here."
+            "Windows restricts direct user-mode reads from motherboard SuperIO chips. Run HWiNFO64 (with Shared Memory enabled) or LibreHardwareMonitor in the background, or opt into PawnIO hardware sensors in Settings, then click Refresh."
         }
         (ZhTw, TelemetryMbFansMissingBody) => {
-            "Windows 預設屏蔽了主機板測速晶片的使用者態讀取。在不安裝高危核心驅動的前提下，只需在背景執行 HWiNFO64（開啟 Shared Memory 共享記憶體）或 LibreHardwareMonitor，點擊右上角「重新整理」即可即時顯示 CPU、機殼風扇與水冷泵轉速。"
+            "Windows 預設屏蔽了主機板測速晶片的使用者態讀取。您可以背景執行 HWiNFO64（開啟 Shared Memory 共享記憶體）或 LibreHardwareMonitor，或在「應用程式設定」中按需開啟選用的 PawnIO 硬體感測器，然後點擊右上角「重新整理」。"
         }
         (JaJp, TelemetryMbFansMissingBody) => {
-            "Windows ではユーザーモードからマザーボードの SuperIO チップへ直接アクセスできません。Aura Studio をゼロカーネルドライバのまま保つため、HWiNFO64（Shared Memory 有効）または LibreHardwareMonitor を起動して右上の「更新」を押すと CPU・ケース・水冷ファンの RPM がリアルタイム表示されます。"
+            "Windows ではユーザーモードからマザーボードの SuperIO チップへ直接アクセスできません。HWiNFO64（Shared Memory 有効）または LibreHardwareMonitor を起動するか、設定で任意の PawnIO ハードウェアセンサーを有効にして右上の「更新」を押してください。"
+        }
+
+        (ZhCn, TelemetryPawnIoDriverMissingHint) => {
+            "已启用 PawnIO，但未在系统中检测到 PawnIOLib.dll 或 PawnIO 驱动。请先安装官方签名版 PawnIO，或在「应用设置」中关闭此项并改用 HWiNFO64 / LibreHardwareMonitor。"
+        }
+        (EnUs, TelemetryPawnIoDriverMissingHint) => {
+            "PawnIO is enabled, but PawnIOLib.dll or the PawnIO driver was not found. Install the official signed PawnIO driver, or disable PawnIO in Settings to use HWiNFO64 / LibreHardwareMonitor."
+        }
+        (ZhTw, TelemetryPawnIoDriverMissingHint) => {
+            "已啟用 PawnIO，但未在系統中偵測到 PawnIOLib.dll 或 PawnIO 驅動。請先安裝官方簽章版 PawnIO，或在「應用程式設定」中關閉此項並改用 HWiNFO64 / LibreHardwareMonitor。"
+        }
+        (JaJp, TelemetryPawnIoDriverMissingHint) => {
+            "PawnIO が有効ですが PawnIOLib.dll または PawnIO ドライバが見つかりません。公式署名版 PawnIO を導入するか、設定でオフにして HWiNFO64 / LibreHardwareMonitor をご利用ください。"
+        }
+
+        (ZhCn, TelemetryPawnIoModulesMissingHint) => {
+            "已检测到 PawnIO 驱动，但缺少官方签名模块（AMDFamily17.bin / IntelMSR.bin / LpcIO.bin）。请将模块放入 %APPDATA%\\AuraStudio\\pawnio\\modules\\ 后点击「刷新设备」。"
+        }
+        (EnUs, TelemetryPawnIoModulesMissingHint) => {
+            "PawnIO driver detected, but official signed modules (AMDFamily17.bin / IntelMSR.bin / LpcIO.bin) are missing. Place them in %APPDATA%\\AuraStudio\\pawnio\\modules\\ and click Refresh."
+        }
+        (ZhTw, TelemetryPawnIoModulesMissingHint) => {
+            "已偵測到 PawnIO 驅動，但缺少官方簽章模組（AMDFamily17.bin / IntelMSR.bin / LpcIO.bin）。請將模組放入 %APPDATA%\\AuraStudio\\pawnio\\modules\\ 後點擊「重新整理」。"
+        }
+        (JaJp, TelemetryPawnIoModulesMissingHint) => {
+            "PawnIO ドライバを検出しましたが、署名済みモジュール（AMDFamily17.bin / IntelMSR.bin / LpcIO.bin）が不足しています。%APPDATA%\\AuraStudio\\pawnio\\modules\\ に配置して「更新」を押してください。"
+        }
+
+        (ZhCn, TelemetryPawnIoErrorHint) => {
+            "PawnIO 传感器读取失败（可能需要管理员权限），当前已自动回退到用户态数据源。"
+        }
+        (EnUs, TelemetryPawnIoErrorHint) => {
+            "PawnIO sensor access failed (Administrator privileges may be required); falling back to user-mode sources."
+        }
+        (ZhTw, TelemetryPawnIoErrorHint) => {
+            "PawnIO 感測器讀取失敗（可能需要管理員權限），目前已自動回退至使用者態資料來源。"
+        }
+        (JaJp, TelemetryPawnIoErrorHint) => {
+            "PawnIO センサーの読み取りに失敗しました（管理者権限が必要な場合があります）。ユーザーモード取得元へフォールバックしています。"
         }
 
         (ZhCn, TelemetrySensorSource) => "数据来源",
@@ -1949,6 +2055,16 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, ToastCloseQuitApp) => "Window close will quit Aura Studio directly",
         (ZhTw, ToastCloseQuitApp) => "已設為：關閉視窗時直接結束程式",
         (JaJp, ToastCloseQuitApp) => "ウィンドウを閉じるとアプリを直接終了します",
+
+        (ZhCn, ToastPawnIoEnabled) => "已启用 PawnIO 硬件传感器，正在检测驱动与签名模块...",
+        (EnUs, ToastPawnIoEnabled) => "Enabled PawnIO hardware sensors, probing driver & signed modules...",
+        (ZhTw, ToastPawnIoEnabled) => "已啟用 PawnIO 硬體感測器，正在偵測驅動與簽章模組...",
+        (JaJp, ToastPawnIoEnabled) => "PawnIO ハードウェアセンサーを有効にしました。ドライバとモジュールを検出中...",
+
+        (ZhCn, ToastPawnIoDisabled) => "已关闭 PawnIO，已切回纯用户态安全模式",
+        (EnUs, ToastPawnIoDisabled) => "Disabled PawnIO — returned to pure user-mode",
+        (ZhTw, ToastPawnIoDisabled) => "已關閉 PawnIO，已切回純使用者態安全模式",
+        (JaJp, ToastPawnIoDisabled) => "PawnIO をオフにし、完全ユーザーモードへ戻しました",
     }
 }
 
@@ -2122,7 +2238,7 @@ pub fn effect_category_label(lang: ResolvedLang, category_id: &str) -> &'static 
 }
 
 // ---------------------------------------------------------------------------
-// Vibe Tags, Built-In Presets (All 20 Curated Presets) & Zone Kinds
+// Vibe Tags, Built-In Presets & Zone Kinds
 // ---------------------------------------------------------------------------
 
 /// Localized label for a preset gallery vibe tag (`"All"`, `"Cyberpunk"`, `"Nordic"`,
@@ -2213,8 +2329,8 @@ pub fn temp_source_label(lang: ResolvedLang, source_id: &str) -> &'static str {
     }
 }
 
-/// Localized display name for all 20 curated v2 built-in preset IDs (plus graceful v1
-/// legacy ID fallback), falling back to `fallback` for user-created custom presets.
+/// Localized display name for all built-in preset IDs (plus legacy v1 ID fallback),
+/// falling back to `fallback` for user-created custom presets.
 pub fn preset_name<'a>(lang: ResolvedLang, preset_id: &str, fallback: &'a str) -> &'a str {
     use ResolvedLang::*;
 
@@ -2838,5 +2954,35 @@ mod tests {
             refresh_done_fmt(ResolvedLang::JaJp, 2, 2, false),
             "更新完了：2/2 台のデバイスが準備完了"
         );
+    }
+
+    #[test]
+    fn pawnio_keys_are_registered_and_localized_across_all_languages() {
+        const PAWNIO_KEYS: &[TextKey] = &[
+            TextKey::SwitchPawnIo,
+            TextKey::DescPawnIo,
+            TextKey::PawnIoStatusDisabled,
+            TextKey::PawnIoStatusConnected,
+            TextKey::PawnIoStatusDriverMissing,
+            TextKey::PawnIoStatusModulesMissing,
+            TextKey::PawnIoStatusError,
+            TextKey::ToastPawnIoEnabled,
+            TextKey::ToastPawnIoDisabled,
+            TextKey::TelemetryPawnIoDriverMissingHint,
+            TextKey::TelemetryPawnIoModulesMissingHint,
+            TextKey::TelemetryPawnIoErrorHint,
+        ];
+        for &key in PAWNIO_KEYS {
+            assert!(
+                TextKey::ALL.contains(&key),
+                "PawnIO TextKey missing from TextKey::ALL: {key:?}"
+            );
+            for &lang in ResolvedLang::ALL {
+                assert!(
+                    !tr(lang, key).trim().is_empty(),
+                    "Empty translation for ({lang:?}, {key:?})"
+                );
+            }
+        }
     }
 }

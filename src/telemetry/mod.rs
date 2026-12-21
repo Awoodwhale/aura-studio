@@ -1,9 +1,13 @@
-//! Safe, zero-kernel-driver multi-vendor system & GPU telemetry service.
+//! Multi-vendor system, GPU, CPU, and cooling fan telemetry service.
 //!
-//! Provides:
+//! Pure user-mode by default (zero kernel drivers loaded):
 //! - Live NVIDIA GPU telemetry via dynamically loaded `nvml.dll` (zero admin rights).
 //! - Universal AMD Radeon (optional dynamic `atiadlxx.dll` ADL2 + DXGI) and Intel Arc / iGPU
 //!   (Windows DXGI) GPU fallback when NVML is absent.
+//! - Motherboard & case fan RPM + CPU temperature via HWiNFO64 Shared Memory (`SM2`) and
+//!   LibreHardwareMonitor / OpenHardwareMonitor WMI.
+//! - Optional opt-in PawnIO hardware telemetry (`pawnio_enabled = false` by default) via
+//!   the user's installed signed `PawnIOLib.dll` and official signed `.bin` modules.
 //! - CPU brand string (`ProcessorNameString`), logical core count, live CPU usage %
 //!   (`GetSystemTimes`), and RAM usage (`GlobalMemoryStatusEx`).
 //! - WASAPI `AudioPeakMeter` (`IAudioMeterInformation::GetPeakValue()`).
@@ -15,6 +19,7 @@ pub mod cpu_mem;
 pub mod gpu_fallback;
 pub mod motherboard_fans;
 pub mod nvml;
+pub mod pawnio;
 
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
@@ -22,6 +27,7 @@ use std::time::Duration;
 
 pub use audio::AudioPeakMeter;
 pub use motherboard_fans::{MotherboardFanTelemetry, MotherboardSensorsSnapshot};
+pub use pawnio::PawnIoState;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -59,6 +65,7 @@ pub struct TelemetrySnapshot {
     pub gpu: Option<GpuTelemetry>,
     pub motherboard_fans: Vec<MotherboardFanTelemetry>,
     pub fan_sensor_source: Option<String>,
+    pub pawnio_state: PawnIoState,
     pub audio_peak: f32,
 }
 
@@ -91,6 +98,7 @@ impl GpuBackend {
 struct ControlState {
     active_polling: bool,
     refresh_requested: bool,
+    pawnio_enabled: bool,
     shutdown: bool,
 }
 
@@ -121,6 +129,7 @@ impl TelemetryService {
                     gpu: None,
                     motherboard_fans: Vec::new(),
                     fan_sensor_source: None,
+                    pawnio_state: PawnIoState::Disabled,
                     audio_peak: 0.0,
                 };
                 let start_minimized =
@@ -129,6 +138,7 @@ impl TelemetryService {
                     ctrl: Mutex::new(ControlState {
                         active_polling: !start_minimized,
                         refresh_requested: !start_minimized,
+                        pawnio_enabled: false,
                         shutdown: false,
                     }),
                     wake_cv: Condvar::new(),
@@ -157,6 +167,29 @@ impl TelemetryService {
             }
             prev != active
         };
+        if changed {
+            self.wake_cv.notify_all();
+        }
+    }
+
+    /// Enable or disable optional signed PawnIO hardware telemetry.
+    ///
+    /// Disabled by default (`false`). Enabling triggers an immediate probe and telemetry
+    /// refresh; disabling immediately closes any open PawnIO handles and unloads `PawnIOLib.dll`.
+    pub fn set_pawnio_enabled(&self, enabled: bool) {
+        let changed = {
+            let mut st = self.ctrl.lock().unwrap();
+            let prev = st.pawnio_enabled;
+            st.pawnio_enabled = enabled;
+            if prev != enabled {
+                st.refresh_requested = true;
+            }
+            prev != enabled
+        };
+        if !enabled {
+            let mut snap = self.snapshot.lock().unwrap();
+            snap.pawnio_state = PawnIoState::Disabled;
+        }
         if changed {
             self.wake_cv.notify_all();
         }
@@ -194,9 +227,10 @@ impl TelemetryService {
                 let mut cpu = cpu_mem::CpuUsageSampler::new();
                 let gpu_backend = GpuBackend::open();
                 let mut mb_fans = motherboard_fans::MotherboardFanReader::new();
+                let mut pawnio = pawnio::PawnIoReader::disabled();
 
                 loop {
-                    let (should_poll, force_probe) = {
+                    let (should_poll, force_probe, pawnio_enabled) = {
                         let mut st = svc.ctrl.lock().unwrap();
                         while !st.active_polling && !st.refresh_requested && !st.shutdown {
                             st = svc.wake_cv.wait(st).unwrap();
@@ -206,15 +240,34 @@ impl TelemetryService {
                         }
                         let forced = st.refresh_requested;
                         st.refresh_requested = false;
-                        (true, forced)
+                        (true, forced, st.pawnio_enabled)
                     };
+
+                    let pawnio_toggled = pawnio.is_enabled() != pawnio_enabled;
+                    if pawnio_toggled {
+                        pawnio.set_enabled(pawnio_enabled);
+                    }
 
                     if should_poll {
                         let cpu_usage_pct = cpu.sample();
                         let (ram_used_mb, ram_total_mb, ram_load_pct) =
                             cpu_mem::read_memory_status();
                         let gpu = gpu_backend.poll();
-                        let mb = mb_fans.poll(force_probe);
+                        let mb = if pawnio_enabled {
+                            let pawnio_snap = pawnio.poll(force_probe || pawnio_toggled);
+                            let pawnio_complete = pawnio_snap
+                                .as_ref()
+                                .is_some_and(|s| !s.fans.is_empty() && s.cpu_temp_c.is_some());
+                            if pawnio_complete {
+                                pawnio_snap.unwrap_or_default()
+                            } else {
+                                let usermode = mb_fans.poll(force_probe);
+                                motherboard_fans::merge_pawnio_and_usermode(pawnio_snap, usermode)
+                            }
+                        } else {
+                            mb_fans.poll(force_probe)
+                        };
+                        let pawnio_state = pawnio.state().clone();
 
                         {
                             let mut snap = svc.snapshot.lock().unwrap();
@@ -226,6 +279,7 @@ impl TelemetryService {
                             snap.gpu = gpu;
                             snap.motherboard_fans = mb.fans;
                             snap.fan_sensor_source = mb.source;
+                            snap.pawnio_state = pawnio_state;
                         }
                     }
 

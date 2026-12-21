@@ -492,6 +492,38 @@ pub fn set_demo_mode(enabled: bool) {
     refresh_status_and_telemetry();
 }
 
+pub fn pawnio_enabled() -> bool {
+    state().with(|s| s.config.get().pawnio_enabled)
+}
+
+pub fn set_pawnio_enabled(enabled: bool) {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().set_pawnio_enabled(enabled);
+    let key = if enabled {
+        TextKey::ToastPawnIoEnabled
+    } else {
+        TextKey::ToastPawnIoDisabled
+    };
+    state().with(|s| {
+        s.config.set(cfg);
+        s.toast_msg.set(Some(tr(cur_lang, key).to_string()));
+    });
+    refresh_status_and_telemetry();
+
+    // Refresh once more shortly after the telemetry worker finishes probing PawnIOLib.dll
+    // so the Settings status badge reflects the live connection state without waiting 1s.
+    if enabled && nsh_core::prelude::try_os().is_some() {
+        Owner::detached().run(|| {
+            spawn(async {
+                timer(Duration::from_millis(160)).await;
+                refresh_status_and_telemetry();
+            });
+        });
+    }
+}
+
 pub fn set_autostart(enabled: bool) {
     let cur_lang = state()
         .with(|s| s.config.get_untracked().language)

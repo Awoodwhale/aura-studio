@@ -1,5 +1,5 @@
-//! Persistent v2 configuration, dynamic multi-controller topology reconciliation,
-//! studio effect settings, 20 curated designer presets, and lossless v1 migration.
+//! Persistent application configuration, dynamic multi-controller topology reconciliation,
+//! studio effect settings, built-in preset catalog refresh, and lossless legacy config migration.
 
 use std::fs;
 use std::path::PathBuf;
@@ -75,7 +75,7 @@ impl EffectCategory {
     ];
 }
 
-/// All 14 studio lighting effects supported by Aura Studio v2.
+/// All 14 studio lighting effects supported by Aura Studio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum EffectMode {
     // Essential
@@ -226,8 +226,8 @@ fn default_max_leds() -> u16 {
     120
 }
 
-/// Per-effect studio configuration (v2). Every new v2 field uses `#[serde(default)]`
-/// for lossless deserialization of v1 configs.
+/// Per-effect lighting configuration. Optional fields use `#[serde(default)]`
+/// for lossless deserialization of older config files.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EffectConfig {
     pub mode: EffectMode,
@@ -512,6 +512,9 @@ pub struct AppConfig {
     pub gamma_correction: bool,
     #[serde(default)]
     pub demo_mode: bool,
+    /// Optional signed PawnIO hardware telemetry backend (OFF by default for anti-cheat safety).
+    #[serde(default)]
+    pub pawnio_enabled: bool,
     #[serde(default)]
     pub preview_collapsed: bool,
     #[serde(default)]
@@ -547,6 +550,7 @@ impl Default for AppConfig {
             theme: AppTheme::Dark,
             gamma_correction: true,
             demo_mode: false,
+            pawnio_enabled: false,
             preview_collapsed: false,
             sidebar_collapsed: false,
             chassis_proportions: ChassisProportions::default(),
@@ -555,7 +559,7 @@ impl Default for AppConfig {
     }
 }
 
-/// Returns all 20 curated designer presets from [`crate::engine::presets_catalog`].
+/// Returns all canonical built-in presets from [`crate::engine::presets_catalog`].
 pub fn builtin_presets() -> Vec<Preset> {
     crate::engine::presets_catalog::all_builtin_presets()
 }
@@ -592,8 +596,8 @@ impl AppConfig {
         }
     }
 
-    /// Deserialize a v2 OR legacy v1 `config.json` string with lossless automatic migration
-    /// and idempotent built-in preset catalog refresh (12 -> 20 curated presets).
+    /// Deserialize a current or legacy `config.json` string with lossless automatic migration
+    /// and idempotent built-in preset catalog refresh.
     pub fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
         let clean_raw = raw.trim_start_matches('\u{FEFF}');
         let mut value: serde_json::Value = serde_json::from_str(clean_raw)?;
@@ -644,7 +648,7 @@ impl AppConfig {
             preset.channel_effects.clear();
         }
 
-        // Idempotent built-in preset refresh: guarantee all 20 canonical built-in presets
+        // Idempotent built-in preset refresh: guarantee every canonical built-in preset
         // while preserving every user custom preset and keeping `active_preset_id` valid.
         let mut custom_presets: Vec<Preset> = cfg
             .presets
@@ -888,8 +892,8 @@ mod tests {
     };
 
     #[test]
-    fn migrate_12_v2_presets_to_20_canonical_presets_idempotently() {
-        // Construct a legacy v2 config snapshot containing only the original 12 built-ins
+    fn migrate_legacy_12_presets_to_canonical_catalog_idempotently() {
+        // Construct a legacy config snapshot containing only the original 12 built-ins
         // plus one user custom preset.
         let mut old_cfg = AppConfig::default();
         old_cfg.presets = builtin_presets()
@@ -911,8 +915,8 @@ mod tests {
         });
         old_cfg.active_preset_id = Some("neon-tokyo".to_string());
 
-        let json_v2_12 = serde_json::to_string(&old_cfg).unwrap();
-        let migrated = AppConfig::from_json_str(&json_v2_12).expect("12->50 migration succeeds");
+        let json_legacy = serde_json::to_string(&old_cfg).unwrap();
+        let migrated = AppConfig::from_json_str(&json_legacy).expect("legacy preset migration succeeds");
 
         // All canonical built-ins + 1 preserved custom preset
         assert_eq!(migrated.presets.len(), PRESET_CATALOG.len() + 1);
@@ -1073,5 +1077,35 @@ mod tests {
         assert_eq!(clamped.x, 0.08);
         assert_eq!(clamped.y, 0.90);
         assert_eq!(clamped.mount, ChassisMount::GpuVertical);
+    }
+
+    #[test]
+    fn pawnio_enabled_defaults_false_and_roundtrips() {
+        let default_cfg = AppConfig::default();
+        assert!(!default_cfg.pawnio_enabled);
+
+        // Legacy JSON missing `pawnio_enabled` must default to false (100% opt-in).
+        let legacy_json = serde_json::json!({
+            "master_power": true,
+            "sync_all": true,
+            "global_effect": EffectConfig::default(),
+            "active_preset_id": "aurora-borealis"
+        })
+        .to_string();
+        let from_legacy = AppConfig::from_json_str(&legacy_json).expect("legacy config parses");
+        assert!(!from_legacy.pawnio_enabled);
+
+        // Explicit `true` and `false` values round-trip faithfully.
+        let mut enabled_cfg = AppConfig::default();
+        enabled_cfg.pawnio_enabled = true;
+        let loaded_on =
+            AppConfig::from_json_str(&serde_json::to_string(&enabled_cfg).unwrap()).unwrap();
+        assert!(loaded_on.pawnio_enabled);
+
+        let mut disabled_cfg = loaded_on;
+        disabled_cfg.pawnio_enabled = false;
+        let loaded_off =
+            AppConfig::from_json_str(&serde_json::to_string(&disabled_cfg).unwrap()).unwrap();
+        assert!(!loaded_off.pawnio_enabled);
     }
 }

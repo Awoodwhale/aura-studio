@@ -3,8 +3,9 @@
 //! Displays:
 //! 1. Multi-vendor GPU Telemetry Card (NVIDIA NVML Temp/Load/Power/VRAM/Per-Fan RPM & %,
 //!    Zero-RPM stop detection, AMD ADL/DXGI, Intel DXGI) with adaptive Light & Dark styling.
-//! 2. Pure User-Mode Motherboard & Case Fan RPM Card (HWiNFO64 Shared Memory +
-//!    LibreHardwareMonitor/OpenHardwareMonitor WMI fallback, zero Ring-0 kernel drivers).
+//! 2. Motherboard & Case Fan RPM Card (pure user-mode HWiNFO64 Shared Memory +
+//!    LibreHardwareMonitor/OpenHardwareMonitor WMI by default, plus optional opt-in
+//!    signed PawnIO hardware sensor support when enabled in Settings).
 //! 3. System Processor (with live CPU package/Tctl temperature when available) & Memory Cards.
 //! 4. Connected Lighting Controllers & clean two-layer Zone Cards:
 //!    - Primary face: hardware icon, live RGB status dot, friendly name, human status subtitle,
@@ -19,7 +20,7 @@ use crate::engine::config::{EffectMode, ZoneConfig, ZoneKind};
 use crate::engine::ControllerStatus;
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store;
-use crate::telemetry::{GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry};
+use crate::telemetry::{GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry, PawnIoState};
 use crate::ui::controls::{card, labeled_slider, refresh_devices_button, section_title};
 use crate::ui::icons::{
     self, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU, ICON_DEVICES, ICON_FAN,
@@ -618,12 +619,13 @@ fn no_gpu_card() -> impl IntoElement {
 }
 
 // ---------------------------------------------------------------------------
-// Motherboard & Case Fan RPM Card (Pure User-Mode HWiNFO64 / LHM WMI)
+// Motherboard & Case Fan RPM Card (HWiNFO64 / LHM WMI + Opt-In PawnIO)
 // ---------------------------------------------------------------------------
 
 fn motherboard_fans_card() -> impl IntoElement {
     let fans_sig = computed(|| store::state().with(|s| s.telemetry.get().motherboard_fans));
     let source_sig = computed(|| store::state().with(|s| s.telemetry.get().fan_sensor_source));
+    let pawnio_state_sig = computed(|| store::state().with(|s| s.telemetry.get().pawnio_state));
 
     card()
         .gap_3p5()
@@ -697,30 +699,89 @@ fn motherboard_fans_card() -> impl IntoElement {
                 move || {
                     view()
                         .w_full()
-                        .grid()
-                        .grid_cols(move || {
-                            if store::content_w() < 620.0 {
-                                1u16
-                            } else {
-                                2u16
-                            }
-                        })
                         .gap_2p5()
-                        .child(each(
-                            move || fans_sig.get(),
-                            |f| f.name.clone(),
-                            |fan_sig, _| mb_fan_tile(fan_sig),
+                        .child(
+                            view()
+                                .w_full()
+                                .grid()
+                                .grid_cols(move || {
+                                    if store::content_w() < 620.0 {
+                                        1u16
+                                    } else {
+                                        2u16
+                                    }
+                                })
+                                .gap_2p5()
+                                .child(each(
+                                    move || fans_sig.get(),
+                                    |f| f.name.clone(),
+                                    |fan_sig, _| mb_fan_tile(fan_sig),
+                                )),
+                        )
+                        .child(when(
+                            move || {
+                                store::pawnio_enabled()
+                                    && matches!(
+                                        pawnio_state_sig.get(),
+                                        PawnIoState::DriverNotInstalled
+                                            | PawnIoState::ModulesMissing
+                                            | PawnIoState::Error(_)
+                                    )
+                            },
+                            move || {
+                                text(move || {
+                                    let lang = store::lang();
+                                    match pawnio_state_sig.get() {
+                                        PawnIoState::DriverNotInstalled => {
+                                            tr(lang, TextKey::TelemetryPawnIoDriverMissingHint)
+                                                .to_string()
+                                        }
+                                        PawnIoState::ModulesMissing => {
+                                            tr(lang, TextKey::TelemetryPawnIoModulesMissingHint)
+                                                .to_string()
+                                        }
+                                        PawnIoState::Error(_) => {
+                                            tr(lang, TextKey::TelemetryPawnIoErrorHint).to_string()
+                                        }
+                                        _ => String::new(),
+                                    }
+                                })
+                                .text_xs()
+                                .text_color(theme::text_muted())
+                            },
                         ))
                 },
             )
-            .otherwise(|| {
+            .otherwise(move || {
+                let is_pawnio_warn = move || {
+                    store::pawnio_enabled()
+                        && matches!(
+                            pawnio_state_sig.get(),
+                            PawnIoState::DriverNotInstalled
+                                | PawnIoState::ModulesMissing
+                                | PawnIoState::Error(_)
+                        )
+                };
+
                 view()
                     .px_3p5()
                     .py_3()
                     .rounded(px(10.0))
-                    .bg(theme::bg_surface())
+                    .bg(move || {
+                        if is_pawnio_warn() {
+                            theme::accent_warn_dim()
+                        } else {
+                            theme::bg_surface()
+                        }
+                    })
                     .border_1()
-                    .border_color(theme::border_subtle())
+                    .border_color(move || {
+                        if is_pawnio_warn() {
+                            theme::accent_amber()
+                        } else {
+                            theme::border_subtle()
+                        }
+                    })
                     .flex_row()
                     .items_start()
                     .gap_3()
@@ -729,10 +790,22 @@ fn motherboard_fans_card() -> impl IntoElement {
                             .size(px(28.0))
                             .flex_shrink_0()
                             .rounded(px(7.0))
-                            .bg(theme::accent_cyan_dim())
+                            .bg(move || {
+                                if is_pawnio_warn() {
+                                    theme::accent_warn_dim()
+                                } else {
+                                    theme::accent_cyan_dim()
+                                }
+                            })
                             .items_center()
                             .justify_center()
-                            .child(svg_icon_adaptive(ICON_INFO, 15.0, theme::accent_cyan())),
+                            .child(svg_icon_adaptive_reactive(ICON_INFO, 15.0, move || {
+                                if is_pawnio_warn() {
+                                    theme::accent_amber()
+                                } else {
+                                    theme::accent_cyan()
+                                }
+                            })),
                     )
                     .child(
                         view()
@@ -741,7 +814,33 @@ fn motherboard_fans_card() -> impl IntoElement {
                             .gap_1()
                             .child(
                                 text(move || {
-                                    tr(store::lang(), TextKey::TelemetryMbFansMissingTitle)
+                                    let lang = store::lang();
+                                    if store::pawnio_enabled() {
+                                        match pawnio_state_sig.get() {
+                                            PawnIoState::DriverNotInstalled => {
+                                                format!(
+                                                    "PawnIO · {}",
+                                                    tr(lang, TextKey::PawnIoStatusDriverMissing)
+                                                )
+                                            }
+                                            PawnIoState::ModulesMissing => {
+                                                format!(
+                                                    "PawnIO · {}",
+                                                    tr(lang, TextKey::PawnIoStatusModulesMissing)
+                                                )
+                                            }
+                                            PawnIoState::Error(_) => {
+                                                format!(
+                                                    "PawnIO · {}",
+                                                    tr(lang, TextKey::PawnIoStatusError)
+                                                )
+                                            }
+                                            _ => tr(lang, TextKey::TelemetryMbFansMissingTitle)
+                                                .to_string(),
+                                        }
+                                    } else {
+                                        tr(lang, TextKey::TelemetryMbFansMissingTitle).to_string()
+                                    }
                                 })
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -749,7 +848,27 @@ fn motherboard_fans_card() -> impl IntoElement {
                             )
                             .child(
                                 text(move || {
-                                    tr(store::lang(), TextKey::TelemetryMbFansMissingBody)
+                                    let lang = store::lang();
+                                    if store::pawnio_enabled() {
+                                        match pawnio_state_sig.get() {
+                                            PawnIoState::DriverNotInstalled => {
+                                                tr(lang, TextKey::TelemetryPawnIoDriverMissingHint)
+                                                    .to_string()
+                                            }
+                                            PawnIoState::ModulesMissing => {
+                                                tr(lang, TextKey::TelemetryPawnIoModulesMissingHint)
+                                                    .to_string()
+                                            }
+                                            PawnIoState::Error(_) => {
+                                                tr(lang, TextKey::TelemetryPawnIoErrorHint)
+                                                    .to_string()
+                                            }
+                                            _ => tr(lang, TextKey::TelemetryMbFansMissingBody)
+                                                .to_string(),
+                                        }
+                                    } else {
+                                        tr(lang, TextKey::TelemetryMbFansMissingBody).to_string()
+                                    }
                                 })
                                 .text_xs()
                                 .text_color(theme::text_secondary()),
@@ -1465,7 +1584,7 @@ fn zone_card(zone_sig: ReadSignal<ZoneConfig>) -> impl IntoElement {
                                         ),
                                 )
                                 .child(
-                                    // Clear human status subtitle ("运行中 · 极光丝绸" / "已关闭")
+                                    // Human-readable zone status subtitle (e.g. "Active · Aurora Silk" or "Off")
                                     text(move || {
                                         let lang = store::lang();
                                         let (active, mode, _) = zone_status_sig.get();

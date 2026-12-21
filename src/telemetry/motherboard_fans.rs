@@ -1,11 +1,15 @@
 //! Pure user-mode motherboard & case fan RPM + CPU temperature telemetry.
 //!
-//! Zero Ring-0 kernel drivers and zero Administrator privileges required:
+//! By default, Aura Studio uses zero kernel drivers and zero Administrator privileges:
 //! 1. **HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`)** — `< 0.05 ms` read via
 //!    `OpenFileMappingW` + `MapViewOfFile` with strict bounds checks and RAII cleanup.
 //! 2. **LibreHardwareMonitor / OpenHardwareMonitor WMI fallback** — pure user-mode COM/WMI
 //!    query against `root\LibreHardwareMonitor` (fallback `root\OpenHardwareMonitor`),
 //!    rate-limited to once every 15 seconds when absent so idle CPU stays near 0%.
+//!
+//! When the user explicitly enables the optional signed PawnIO backend in Settings,
+//! [`merge_pawnio_and_usermode`] prioritizes PawnIO readings and falls back seamlessly
+//! to the user-mode providers above for any unavailable sensor.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -791,6 +795,36 @@ impl MotherboardFanReader {
     }
 }
 
+/// Combine optional PawnIO readings with pure user-mode fallback readings.
+///
+/// Priority:
+/// - When PawnIO produces readings, PawnIO values take precedence (`source: "PawnIO"`).
+/// - If PawnIO only supplied CPU temperature (for example, on a board without a Nuvoton
+///   SuperIO chip), user-mode fans from HWiNFO64 / LHM WMI are preserved alongside it.
+/// - If PawnIO returned `None`, the user-mode snapshot is returned unchanged.
+pub fn merge_pawnio_and_usermode(
+    pawnio: Option<MotherboardSensorsSnapshot>,
+    usermode: MotherboardSensorsSnapshot,
+) -> MotherboardSensorsSnapshot {
+    let Some(mut p) = pawnio else {
+        return usermode;
+    };
+    if !p.fans.is_empty() {
+        if p.cpu_temp_c.is_none() {
+            p.cpu_temp_c = usermode.cpu_temp_c;
+        }
+        return p;
+    }
+    if !usermode.fans.is_empty() {
+        return MotherboardSensorsSnapshot {
+            fans: usermode.fans,
+            cpu_temp_c: p.cpu_temp_c.or(usermode.cpu_temp_c),
+            source: usermode.source.or(p.source),
+        };
+    }
+    p
+}
+
 // ---------------------------------------------------------------------------
 // Comprehensive Synthetic Unit Tests (Zero Hardware / Zero Drivers Required)
 // ---------------------------------------------------------------------------
@@ -1110,5 +1144,49 @@ mod tests {
         }
         // Second non-forced poll exercises the fast idle / cached path cleanly.
         let _ = reader.poll(false);
+    }
+
+    #[test]
+    fn merge_pawnio_and_usermode_respects_priority_and_partial_fallbacks() {
+        let usermode = MotherboardSensorsSnapshot {
+            fans: vec![MotherboardFanTelemetry {
+                name: "CHA_FAN1".to_string(),
+                rpm: 950,
+            }],
+            cpu_temp_c: Some(52.0),
+            source: Some("HWiNFO64 Shared Memory".to_string()),
+        };
+
+        // 1. PawnIO disabled / unavailable -> pure user-mode passes through
+        assert_eq!(
+            merge_pawnio_and_usermode(None, usermode.clone()),
+            usermode
+        );
+
+        // 2. Full PawnIO readings override user-mode completely
+        let full_pawnio = MotherboardSensorsSnapshot {
+            fans: vec![MotherboardFanTelemetry {
+                name: "CPU_FAN".to_string(),
+                rpm: 1250,
+            }],
+            cpu_temp_c: Some(58.5),
+            source: Some("PawnIO".to_string()),
+        };
+        assert_eq!(
+            merge_pawnio_and_usermode(Some(full_pawnio.clone()), usermode.clone()),
+            full_pawnio
+        );
+
+        // 3. Partial PawnIO (CPU temp only) keeps user-mode fans + PawnIO CPU temp
+        let cpu_only_pawnio = MotherboardSensorsSnapshot {
+            fans: Vec::new(),
+            cpu_temp_c: Some(61.0),
+            source: Some("PawnIO".to_string()),
+        };
+        let merged = merge_pawnio_and_usermode(Some(cpu_only_pawnio), usermode);
+        assert_eq!(merged.fans.len(), 1);
+        assert_eq!(merged.fans[0].name, "CHA_FAN1");
+        assert_eq!(merged.cpu_temp_c, Some(61.0));
+        assert_eq!(merged.source.as_deref(), Some("HWiNFO64 Shared Memory"));
     }
 }

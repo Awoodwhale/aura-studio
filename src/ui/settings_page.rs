@@ -1,12 +1,13 @@
 //! Adaptive Light & Dark SaaS Settings, Rendering Pipeline, Hardware Diagnostics & Service Guard page.
 
-use nsh_base::button;
+use nsh_base::{button, switch};
 use nsh_core::prelude::*;
 
 use crate::engine::config::{AppTheme, CloseBehavior};
 use crate::engine::ControllerStatus;
 use crate::i18n::{Language, TextKey, tr};
 use crate::store;
+use crate::telemetry::PawnIoState;
 use crate::ui::controls::{
     action_button, card, refresh_devices_button, section_title, status_badge, styled_switch,
 };
@@ -400,6 +401,151 @@ fn rendering_card() -> impl IntoElement {
             || store::state().with(|s| s.config.get().demo_mode),
             store::set_demo_mode,
         ))
+        .child(pawnio_switch_row())
+}
+
+fn pawnio_switch_row() -> impl IntoElement {
+    let state_sig = computed(|| store::state().with(|s| s.telemetry.get().pawnio_state));
+
+    view()
+        .w_full()
+        .rounded(px(10.0))
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .px_3p5()
+        .py_3()
+        .gap_2()
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(
+                            text(move || tr(store::lang(), TextKey::SwitchPawnIo))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::text_primary()),
+                        )
+                        .child(pawnio_status_pill(state_sig)),
+                )
+                .child(
+                    switch()
+                        .checked(store::pawnio_enabled)
+                        .on_change(|v: &bool| store::set_pawnio_enabled(*v))
+                        .cursor_pointer()
+                        .flex_shrink_0()
+                        .track_style(|s| {
+                            s.w(px(38.0))
+                                .h(px(20.0))
+                                .p(px(2.0))
+                                .rounded_full()
+                                .bg(theme::bg_track())
+                                .border_1()
+                                .border_color(theme::border_default())
+                                .checked(|c| {
+                                    c.bg(theme::accent_cyan())
+                                        .border_color(theme::accent_cyan())
+                                })
+                        })
+                        .thumb_style(|s| {
+                            s.size(px(14.0))
+                                .rounded_full()
+                                .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
+                                .checked(|c| c.translate_x(px(18.0)))
+                        }),
+                ),
+        )
+        .child(
+            view().w_full().min_w(px(0.0)).pr_2().child(
+                text(move || tr(store::lang(), TextKey::DescPawnIo))
+                    .text_xs()
+                    .text_color(theme::text_secondary()),
+            ),
+        )
+        .child(when(
+            move || matches!(state_sig.get(), PawnIoState::Error(_)),
+            move || {
+                text(move || match state_sig.get() {
+                    PawnIoState::Error(msg) => msg,
+                    _ => String::new(),
+                })
+                .text_xs()
+                .text_color(theme::accent_amber())
+            },
+        ))
+}
+
+fn pawnio_status_pill(state_sig: Memo<PawnIoState>) -> impl IntoElement {
+    let colors = move || match state_sig.get() {
+        PawnIoState::Disabled => (
+            theme::text_secondary(),
+            theme::bg_elevated(),
+            theme::border_default(),
+        ),
+        PawnIoState::Connected { .. } => (
+            theme::accent_emerald(),
+            theme::accent_emerald_dim(),
+            theme::accent_emerald(),
+        ),
+        PawnIoState::DriverNotInstalled | PawnIoState::ModulesMissing => (
+            theme::accent_amber(),
+            theme::accent_warn_dim(),
+            theme::accent_amber(),
+        ),
+        PawnIoState::Error(_) => (
+            theme::accent_danger(),
+            theme::accent_danger_dim(),
+            theme::accent_danger(),
+        ),
+    };
+
+    view()
+        .px_2p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(move || colors().1)
+        .border_1()
+        .border_color(move || colors().2)
+        .items_center()
+        .justify_center()
+        .child(
+            text(move || {
+                let lang = store::lang();
+                match state_sig.get() {
+                    PawnIoState::Disabled => tr(lang, TextKey::PawnIoStatusDisabled).to_string(),
+                    PawnIoState::Connected { version } => {
+                        let base = tr(lang, TextKey::PawnIoStatusConnected);
+                        if version.is_empty() || version == "unknown" {
+                            base.to_string()
+                        } else {
+                            format!("{base} · v{version}")
+                        }
+                    }
+                    PawnIoState::DriverNotInstalled => {
+                        tr(lang, TextKey::PawnIoStatusDriverMissing).to_string()
+                    }
+                    PawnIoState::ModulesMissing => {
+                        tr(lang, TextKey::PawnIoStatusModulesMissing).to_string()
+                    }
+                    PawnIoState::Error(_) => tr(lang, TextKey::PawnIoStatusError).to_string(),
+                }
+            })
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .tabular_nums()
+            .text_color(move || colors().0),
+        )
 }
 
 fn rendering_switch_row(
@@ -764,7 +910,13 @@ fn about_card() -> impl IntoElement {
                     theme::BG_SURFACE,
                 ))
                 .child(status_badge(
-                    || "Zero Kernel Drivers".to_string(),
+                    || {
+                        if store::pawnio_enabled() {
+                            "Opt-In PawnIO".to_string()
+                        } else {
+                            "Zero Kernel Drivers".to_string()
+                        }
+                    },
                     theme::ACCENT_EMERALD,
                     theme::ACCENT_EMERALD_DIM,
                 ))
