@@ -97,17 +97,32 @@
   <sub><strong>預設頁面</strong> · 色票即時預覽、分類篩選、顯示卡獨立套用與自訂預設儲存</sub>
 </div>
 
-### 裝置遙測與應用程式設定
+### 裝置遙測、水冷泵速與 BIOS 調速曲線
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/devices.png" alt="Aura Studio 裝置資訊與遙測" width="100%" /><br />
-      <sub><strong>裝置資訊</strong> · 免系統管理員權限讀取 RTX 顯示卡溫度 / 負載 / 功耗 / 記憶體與獨立風扇轉速，以及 CPU / 記憶體、主機板風扇、華碩 BIOS Q-Fan 唯讀調速曲線與 ARGB 分區設定</sub>
+      <img src="docs/screenshots/devices.png" alt="Aura Studio 裝置資訊與即時散熱" width="100%" /><br />
+      <sub><strong>裝置資訊與即時散熱</strong> · 免系統管理員讀取 RTX 顯示卡遙測、<code>AIO_PUMP</code> 水冷泵速與機殼風扇 RPM/PWM 佔空比，以及閒置介面狀態</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings.png" alt="Aura Studio 應用程式設定與診斷" width="100%" /><br />
-      <sub><strong>應用程式設定</strong> · 主題與 4 種語言切換、關閉行為、開機靜默系統匣、<code>Ctrl+Alt+L</code>、Gamma 2.2、可選 PawnIO 與衝突診斷</sub>
+      <img src="docs/screenshots/devices-curves.png" alt="Aura Studio 唯讀 BIOS 風扇調速曲線" width="100%" /><br />
+      <sub><strong>唯讀 BIOS 調速曲線</strong> · 直接呈現硬體 SmartFan IV 與華碩 BIOS Q-Fan 溫控曲線與即時 CPU 溫度標線</sub>
+    </td>
+  </tr>
+</table>
+
+### 字體排版、設定與關於
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="Aura Studio 字體排版與應用程式設定" width="100%" /><br />
+      <sub><strong>一般偏好與字體排版</strong> · 主題與 4 種語言、系統匣行為、5 套精選字體與即時預覽、全域字級縮放與本機字體匯入</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings-about.png" alt="Aura Studio 硬體診斷與關於頁面" width="100%" /><br />
+      <sub><strong>硬體診斷與關於</strong> · 控制器底層診斷、華碩衝突防護以及開源專案資訊、作者主頁與倉庫快捷入口</sub>
     </td>
   </tr>
 </table>

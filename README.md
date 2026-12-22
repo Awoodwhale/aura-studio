@@ -97,17 +97,32 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
   <sub><strong>Presets Page</strong> · Live palette swatches, category filters, GPU-only apply, and custom preset saving</sub>
 </div>
 
-### Devices, Telemetry & Settings
+### Devices, AIO Pump & Read-Only BIOS Fan Curves
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/devices.png" alt="Aura Studio Devices and Telemetry" width="100%" /><br />
-      <sub><strong>Devices</strong> · Non-admin RTX GPU telemetry (temp, load, power, VRAM, per-fan RPM), CPU/RAM, motherboard fans, read-only ASUS BIOS Q-Fan curves, and ARGB zone setup</sub>
+      <img src="docs/screenshots/devices.png" alt="Aura Studio Devices and Live Cooling Telemetry" width="100%" /><br />
+      <sub><strong>Devices &amp; Live Cooling</strong> · Non-admin RTX GPU telemetry, live <code>AIO_PUMP</code> &amp; chassis fan RPM/PWM %, and detected idle headers</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings.png" alt="Aura Studio Settings and Diagnostics" width="100%" /><br />
-      <sub><strong>Settings</strong> · Theme &amp; 4-language switch, tray close behavior, autostart, <code>Ctrl+Alt+L</code>, Gamma 2.2, optional PawnIO, and conflict diagnostics</sub>
+      <img src="docs/screenshots/devices-curves.png" alt="Aura Studio Read-Only BIOS Q-Fan Curves" width="100%" /><br />
+      <sub><strong>Read-Only BIOS Fan Curves</strong> · Hardware SmartFan IV &amp; ASUS BIOS Q-Fan curves with live CPU temperature crosshair</sub>
+    </td>
+  </tr>
+</table>
+
+### Typography, Settings & About
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="Aura Studio Typography and Settings" width="100%" /><br />
+      <sub><strong>General &amp; Typography</strong> · Theme, 4 languages, tray behavior, 5 curated font presets with live preview, global text scale, and custom font import</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings-about.png" alt="Aura Studio Diagnostics and About Showcase" width="100%" /><br />
+      <sub><strong>Diagnostics &amp; About</strong> · Controller diagnostics, ASUS service guard, and open-source project showcase with quick repository links</sub>
     </td>
   </tr>
 </table>

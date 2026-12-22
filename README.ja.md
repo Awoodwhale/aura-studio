@@ -97,17 +97,32 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
   <sub><strong>プリセット画面</strong> · カラーパレット表示、カテゴリ絞り込み、GPU 単体適用、カスタムプリセット保存</sub>
 </div>
 
-### デバイス情報・テレメトリ & 設定
+### デバイス計測・水冷ポンプ & 読取専用 BIOS ファンカーブ
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/devices.png" alt="Aura Studio デバイス情報とテレメトリ" width="100%" /><br />
-      <sub><strong>デバイス情報</strong> · 管理者権限不要で RTX GPU の温度 / 使用率 / 電力 / VRAM / 各ファン RPM を取得。CPU・メモリ・マザーボードファン・ASUS BIOS Q-Fan 読み取り専用カーブ・ARGB ゾーン管理</sub>
+      <img src="docs/screenshots/devices.png" alt="Aura Studio デバイス情報とリアルタイム冷却計測" width="100%" /><br />
+      <sub><strong>デバイス情報と冷却計測</strong> · 管理者権限不要の RTX GPU 計測、<code>AIO_PUMP</code>・ケースファンの RPM / PWM %、未接続ヘッダー一覧</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings.png" alt="Aura Studio 設定と診断" width="100%" /><br />
-      <sub><strong>設定</strong> · テーマ・4 言語切替、終了動作、自動起動、<code>Ctrl+Alt+L</code>、Gamma 2.2、任意 PawnIO、競合診断</sub>
+      <img src="docs/screenshots/devices-curves.png" alt="Aura Studio 読取専用 BIOS ファンカーブ" width="100%" /><br />
+      <sub><strong>読取専用 BIOS ファンカーブ</strong> · SmartFan IV・ASUS BIOS Q-Fan の温度カーブと現在の CPU 温度ラインをリアルタイム表示</sub>
+    </td>
+  </tr>
+</table>
+
+### フォント設定・環境設定 & About
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="Aura Studio フォントとアプリ設定" width="100%" /><br />
+      <sub><strong>一般設定とフォント管理</strong> · テーマ・4 言語切替、トレイ動作、5 種類の書体プリセット＆プレビュー、文字サイズ倍率、ローカルフォント読込</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings-about.png" alt="Aura Studio 診断と About 画面" width="100%" /><br />
+      <sub><strong>ハードウェア診断と About</strong> · コントローラー診断、ASUS 競合ガード、リポジトリ・作者情報へのクイックリンク</sub>
     </td>
   </tr>
 </table>

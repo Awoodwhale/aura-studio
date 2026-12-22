@@ -97,17 +97,32 @@
   <sub><strong>预设页</strong> · 色板实时预览、分类筛选、显卡单独应用与自定义预设保存</sub>
 </div>
 
-### 设备遥测与设置
+### 设备遥测、水冷泵速与 BIOS 调速曲线
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/devices.png" alt="Aura Studio 设备信息与遥测" width="100%" /><br />
-      <sub><strong>设备信息</strong> · 免管理员读取 RTX 显卡温度 / 负载 / 功耗 / 显存与独立风扇转速，以及 CPU / 内存、主板风扇、华硕 BIOS Q-Fan 只读调速曲线和 ARGB 分区配置</sub>
+      <img src="docs/screenshots/devices.png" alt="Aura Studio 设备信息与散热遥测" width="100%" /><br />
+      <sub><strong>设备信息与实时散热</strong> · 免管理员读取 RTX 显卡遥测、<code>AIO_PUMP</code> 水冷泵速与机箱风扇 RPM/PWM 占空比，以及空闲接口状态</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings.png" alt="Aura Studio 应用设置与诊断" width="100%" /><br />
-      <sub><strong>应用设置</strong> · 主题与 4 种界面语言、关闭行为、开机静默托盘、<code>Ctrl+Alt+L</code>、Gamma 2.2、可选 PawnIO 与冲突诊断</sub>
+      <img src="docs/screenshots/devices-curves.png" alt="Aura Studio 只读 BIOS 风扇调速曲线" width="100%" /><br />
+      <sub><strong>只读 BIOS 调速曲线</strong> · 直接呈现硬件 SmartFan IV 与华硕 BIOS Q-Fan 温控曲线及实时 CPU 温度标线</sub>
+    </td>
+  </tr>
+</table>
+
+### 字体排版、设置与关于
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="Aura Studio 字体排版与应用设置" width="100%" /><br />
+      <sub><strong>常规偏好与字体排版</strong> · 主题与 4 种语言、托盘行为、5 套精选字体与实时预览、全局字号缩放以及本地字体导入</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings-about.png" alt="Aura Studio 硬件诊断与关于页" width="100%" /><br />
+      <sub><strong>硬件诊断与关于</strong> · 控制器底层诊断、华硕冲突防护以及开源项目信息、作者主页与仓库快捷入口</sub>
     </td>
   </tr>
 </table>
