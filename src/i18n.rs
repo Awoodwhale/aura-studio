@@ -572,6 +572,40 @@ pub enum TextKey {
     ToastPawnIoInstallFailed,
     ToastPawnIoUninstallDone,
     ToastRepoUrlCopied,
+
+    // Typography & Custom Fonts
+    SettingsGroupTypography,
+    LabelFontPreset,
+    LabelFontScale,
+    LabelCustomFont,
+    BadgeRecommended,
+    FontPresetModernSansTitle,
+    FontPresetModernSansDesc,
+    FontPresetNotoSansTitle,
+    FontPresetNotoSansDesc,
+    FontPresetTechGeometricTitle,
+    FontPresetTechGeometricDesc,
+    FontPresetDevMonoTitle,
+    FontPresetDevMonoDesc,
+    FontPresetEditorialSerifTitle,
+    FontPresetEditorialSerifDesc,
+    FontScaleCompact,
+    FontScaleStandard,
+    FontScaleComfortable,
+    FontScaleLarge,
+    BtnImportFontFile,
+    BtnBrowseSystemFonts,
+    BtnHideSystemFonts,
+    BtnResetFontDefault,
+    PlaceholderSearchFonts,
+    FontSpecimenLabel,
+    FontSpecimenHeadline,
+    FontSpecimenBody,
+    FontNoMatches,
+    FontActiveCustomLabel,
+    ToastFontUpdated,
+    ToastFontReset,
+    ToastFontImportFailed,
 }
 
 impl TextKey {
@@ -844,6 +878,38 @@ impl TextKey {
         TextKey::ToastPawnIoInstallFailed,
         TextKey::ToastPawnIoUninstallDone,
         TextKey::ToastRepoUrlCopied,
+        TextKey::SettingsGroupTypography,
+        TextKey::LabelFontPreset,
+        TextKey::LabelFontScale,
+        TextKey::LabelCustomFont,
+        TextKey::BadgeRecommended,
+        TextKey::FontPresetModernSansTitle,
+        TextKey::FontPresetModernSansDesc,
+        TextKey::FontPresetNotoSansTitle,
+        TextKey::FontPresetNotoSansDesc,
+        TextKey::FontPresetTechGeometricTitle,
+        TextKey::FontPresetTechGeometricDesc,
+        TextKey::FontPresetDevMonoTitle,
+        TextKey::FontPresetDevMonoDesc,
+        TextKey::FontPresetEditorialSerifTitle,
+        TextKey::FontPresetEditorialSerifDesc,
+        TextKey::FontScaleCompact,
+        TextKey::FontScaleStandard,
+        TextKey::FontScaleComfortable,
+        TextKey::FontScaleLarge,
+        TextKey::BtnImportFontFile,
+        TextKey::BtnBrowseSystemFonts,
+        TextKey::BtnHideSystemFonts,
+        TextKey::BtnResetFontDefault,
+        TextKey::PlaceholderSearchFonts,
+        TextKey::FontSpecimenLabel,
+        TextKey::FontSpecimenHeadline,
+        TextKey::FontSpecimenBody,
+        TextKey::FontNoMatches,
+        TextKey::FontActiveCustomLabel,
+        TextKey::ToastFontUpdated,
+        TextKey::ToastFontReset,
+        TextKey::ToastFontImportFailed,
     ];
 }
 
@@ -2398,6 +2464,179 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, BiosFanSuperIoBadge) => "Hardware Curve · Read-Only",
         (ZhTw, BiosFanSuperIoBadge) => "硬體即時曲線 · 唯讀",
         (JaJp, BiosFanSuperIoBadge) => "ハードウェア曲線・読取専用",
+
+        // Typography & Custom Fonts
+        (ZhCn, SettingsGroupTypography) => "字体与排版",
+        (EnUs, SettingsGroupTypography) => "Typography & Fonts",
+        (ZhTw, SettingsGroupTypography) => "字體與排版",
+        (JaJp, SettingsGroupTypography) => "フォントとタイポグラフィ",
+
+        (ZhCn, LabelFontPreset) => "界面字体方案",
+        (EnUs, LabelFontPreset) => "Interface Font",
+        (ZhTw, LabelFontPreset) => "介面字體方案",
+        (JaJp, LabelFontPreset) => "UI フォント",
+
+        (ZhCn, LabelFontScale) => "全局字号缩放",
+        (EnUs, LabelFontScale) => "Text Size",
+        (ZhTw, LabelFontScale) => "全域字級縮放",
+        (JaJp, LabelFontScale) => "文字サイズ",
+
+        (ZhCn, LabelCustomFont) => "自定义字体",
+        (EnUs, LabelCustomFont) => "Custom Font",
+        (ZhTw, LabelCustomFont) => "自訂字體",
+        (JaJp, LabelCustomFont) => "カスタムフォント",
+
+        (ZhCn, BadgeRecommended) => "推荐",
+        (EnUs, BadgeRecommended) => "Recommended",
+        (ZhTw, BadgeRecommended) => "推薦",
+        (JaJp, BadgeRecommended) => "おすすめ",
+
+        (ZhCn, FontPresetModernSansTitle) => "现代无衬线",
+        (EnUs, FontPresetModernSansTitle) => "Modern Sans",
+        (ZhTw, FontPresetModernSansTitle) => "現代無襯線",
+        (JaJp, FontPresetModernSansTitle) => "モダンサンセリフ",
+
+        (ZhCn, FontPresetModernSansDesc) => "Segoe UI Variable + 思源黑体，清爽利落",
+        (EnUs, FontPresetModernSansDesc) => "Segoe UI Variable + Noto Sans, crisp and balanced",
+        (ZhTw, FontPresetModernSansDesc) => "Segoe UI Variable + 思源黑體，清爽俐落",
+        (JaJp, FontPresetModernSansDesc) => "Segoe UI Variable + 源ノ角ゴシック、軽快で整った視認性",
+
+        (ZhCn, FontPresetNotoSansTitle) => "思源黑体",
+        (EnUs, FontPresetNotoSansTitle) => "Noto Sans",
+        (ZhTw, FontPresetNotoSansTitle) => "思源黑體",
+        (JaJp, FontPresetNotoSansTitle) => "源ノ角ゴシック",
+
+        (ZhCn, FontPresetNotoSansDesc) => "中英统一比例，字重层次细腻",
+        (EnUs, FontPresetNotoSansDesc) => "Unified Source Han Sans across Latin & CJK",
+        (ZhTw, FontPresetNotoSansDesc) => "中英統一比例，字重層次細膩",
+        (JaJp, FontPresetNotoSansDesc) => "和欧の均整が取れた繊細なウェイト表現",
+
+        (ZhCn, FontPresetTechGeometricTitle) => "硬核几何",
+        (EnUs, FontPresetTechGeometricTitle) => "Tech Geometric",
+        (ZhTw, FontPresetTechGeometricTitle) => "硬核幾何",
+        (JaJp, FontPresetTechGeometricTitle) => "テックジオメトリック",
+
+        (ZhCn, FontPresetTechGeometricDesc) => "DIN 工业几何数字与标题，极客主机风",
+        (EnUs, FontPresetTechGeometricDesc) => "DIN-1451 geometric precision for hardware metrics",
+        (ZhTw, FontPresetTechGeometricDesc) => "DIN 工業幾何數字與標題，極客主機風",
+        (JaJp, FontPresetTechGeometricDesc) => "DIN-1451 の工業的ジオメトリ、計測数値が際立つ造形",
+
+        (ZhCn, FontPresetDevMonoTitle) => "极客等宽",
+        (EnUs, FontPresetDevMonoTitle) => "Developer Mono",
+        (ZhTw, FontPresetDevMonoTitle) => "極客等寬",
+        (JaJp, FontPresetDevMonoTitle) => "デベロッパー等幅",
+
+        (ZhCn, FontPresetDevMonoDesc) => "Cascadia 等宽数字与代码质感，遥测对齐",
+        (EnUs, FontPresetDevMonoDesc) => "Cascadia Mono numerals paired with clean CJK",
+        (ZhTw, FontPresetDevMonoDesc) => "Cascadia 等寬數字與程式碼質感，遙測整齊對齊",
+        (JaJp, FontPresetDevMonoDesc) => "Cascadia Mono の等幅数字で計測値が端正に揃う",
+
+        (ZhCn, FontPresetEditorialSerifTitle) => "人文衬线",
+        (EnUs, FontPresetEditorialSerifTitle) => "Editorial Serif",
+        (ZhTw, FontPresetEditorialSerifTitle) => "人文襯線",
+        (JaJp, FontPresetEditorialSerifTitle) => "エディトリアル明朝",
+
+        (ZhCn, FontPresetEditorialSerifDesc) => "思源宋体高对比衬线，克制优雅",
+        (EnUs, FontPresetEditorialSerifDesc) => "High-contrast Noto Serif with refined rhythm",
+        (ZhTw, FontPresetEditorialSerifDesc) => "思源宋體高對比襯線，克制優雅",
+        (JaJp, FontPresetEditorialSerifDesc) => "源ノ明朝の高コントラストで品格ある佇まい",
+
+        (ZhCn, FontScaleCompact) => "紧凑 92%",
+        (EnUs, FontScaleCompact) => "Compact 92%",
+        (ZhTw, FontScaleCompact) => "緊湊 92%",
+        (JaJp, FontScaleCompact) => "コンパクト 92%",
+
+        (ZhCn, FontScaleStandard) => "标准 100%",
+        (EnUs, FontScaleStandard) => "Standard 100%",
+        (ZhTw, FontScaleStandard) => "標準 100%",
+        (JaJp, FontScaleStandard) => "標準 100%",
+
+        (ZhCn, FontScaleComfortable) => "舒适 108%",
+        (EnUs, FontScaleComfortable) => "Comfortable 108%",
+        (ZhTw, FontScaleComfortable) => "舒適 108%",
+        (JaJp, FontScaleComfortable) => "ゆったり 108%",
+
+        (ZhCn, FontScaleLarge) => "大号 115%",
+        (EnUs, FontScaleLarge) => "Large 115%",
+        (ZhTw, FontScaleLarge) => "大號 115%",
+        (JaJp, FontScaleLarge) => "大きめ 115%",
+
+        (ZhCn, BtnImportFontFile) => "导入字体文件 (.ttf / .otf)",
+        (EnUs, BtnImportFontFile) => "Import Font File (.ttf / .otf)",
+        (ZhTw, BtnImportFontFile) => "匯入字體檔案 (.ttf / .otf)",
+        (JaJp, BtnImportFontFile) => "フォント読込 (.ttf / .otf)",
+
+        (ZhCn, BtnBrowseSystemFonts) => "选择系统字体",
+        (EnUs, BtnBrowseSystemFonts) => "System Fonts",
+        (ZhTw, BtnBrowseSystemFonts) => "選擇系統字體",
+        (JaJp, BtnBrowseSystemFonts) => "システムフォント",
+
+        (ZhCn, BtnHideSystemFonts) => "收起系统字体",
+        (EnUs, BtnHideSystemFonts) => "Hide Fonts",
+        (ZhTw, BtnHideSystemFonts) => "收合系統字體",
+        (JaJp, BtnHideSystemFonts) => "一覧を閉じる",
+
+        (ZhCn, BtnResetFontDefault) => "恢复默认",
+        (EnUs, BtnResetFontDefault) => "Reset Default",
+        (ZhTw, BtnResetFontDefault) => "還原預設",
+        (JaJp, BtnResetFontDefault) => "既定に戻す",
+
+        (ZhCn, PlaceholderSearchFonts) => "搜索已安装的字体名称...",
+        (EnUs, PlaceholderSearchFonts) => "Search installed fonts...",
+        (ZhTw, PlaceholderSearchFonts) => "搜尋已安裝的字體名稱...",
+        (JaJp, PlaceholderSearchFonts) => "インストール済みフォントを検索...",
+
+        (ZhCn, FontSpecimenLabel) => "实时排版预览",
+        (EnUs, FontSpecimenLabel) => "Live Typography Preview",
+        (ZhTw, FontSpecimenLabel) => "即時排版預覽",
+        (JaJp, FontSpecimenLabel) => "リアルタイム書体プレビュー",
+
+        (ZhCn, FontSpecimenHeadline) => "Aura Studio · 光效与硬件监控控制台",
+        (EnUs, FontSpecimenHeadline) => "Aura Studio · ARGB Lighting & Telemetry",
+        (ZhTw, FontSpecimenHeadline) => "Aura Studio · 光效與硬體監控主控台",
+        (JaJp, FontSpecimenHeadline) => "Aura Studio · ARGB ライティング＆計測",
+
+        (ZhCn, FontSpecimenBody) => {
+            "实时同步 6 颗机箱风扇与 RTX 5070 Ti · AIO_PUMP 1,692 RPM · 46.5°C · #00F0FF"
+        }
+        (EnUs, FontSpecimenBody) => {
+            "Syncing 6 case fans & RTX 5070 Ti live · AIO_PUMP 1,692 RPM · 46.5°C · #00F0FF"
+        }
+        (ZhTw, FontSpecimenBody) => {
+            "即時同步 6 顆機殼風扇與 RTX 5070 Ti · AIO_PUMP 1,692 RPM · 46.5°C · #00F0FF"
+        }
+        (JaJp, FontSpecimenBody) => {
+            "ケースファン 6 基と RTX 5070 Ti を同期 · AIO_PUMP 1,692 RPM · 46.5°C · #00F0FF"
+        }
+
+        (ZhCn, FontNoMatches) => "未找到匹配的系统字体",
+        (EnUs, FontNoMatches) => "No matching system fonts found",
+        (ZhTw, FontNoMatches) => "找不到相符的系統字體",
+        (JaJp, FontNoMatches) => "一致するフォントが見つかりません",
+
+        (ZhCn, FontActiveCustomLabel) => "当前自定义",
+        (EnUs, FontActiveCustomLabel) => "Active Custom",
+        (ZhTw, FontActiveCustomLabel) => "目前自訂",
+        (JaJp, FontActiveCustomLabel) => "適用中のカスタム",
+
+        (ZhCn, ToastFontUpdated) => "已切换界面字体",
+        (EnUs, ToastFontUpdated) => "Updated interface font",
+        (ZhTw, ToastFontUpdated) => "已切換介面字體",
+        (JaJp, ToastFontUpdated) => "フォントを変更しました",
+
+        (ZhCn, ToastFontReset) => "已恢复默认推荐字体",
+        (EnUs, ToastFontReset) => "Restored default typography",
+        (ZhTw, ToastFontReset) => "已還原預設推薦字體",
+        (JaJp, ToastFontReset) => "既定のフォントに戻しました",
+
+        (ZhCn, ToastFontImportFailed) => "字体文件加载失败，请确认是有效的 TTF / OTF 字体",
+        (EnUs, ToastFontImportFailed) => {
+            "Failed to load font file — please select a valid TTF / OTF font"
+        }
+        (ZhTw, ToastFontImportFailed) => "字體檔案載入失敗，請確認為有效的 TTF / OTF 字體",
+        (JaJp, ToastFontImportFailed) => {
+            "フォントの読み込みに失敗しました（有効な TTF / OTF を選択してください）"
+        }
     }
 }
 
@@ -3406,6 +3645,57 @@ mod tests {
             assert!(
                 TextKey::ALL.contains(&key),
                 "About showcase TextKey missing from TextKey::ALL: {key:?}"
+            );
+            for &lang in ResolvedLang::ALL {
+                let value = tr(lang, key);
+                assert!(
+                    !value.trim().is_empty(),
+                    "Empty translation for ({lang:?}, {key:?})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn typography_keys_are_registered_and_localized_across_all_languages() {
+        const TYPOGRAPHY_KEYS: &[TextKey] = &[
+            TextKey::SettingsGroupTypography,
+            TextKey::LabelFontPreset,
+            TextKey::LabelFontScale,
+            TextKey::LabelCustomFont,
+            TextKey::BadgeRecommended,
+            TextKey::FontPresetModernSansTitle,
+            TextKey::FontPresetModernSansDesc,
+            TextKey::FontPresetNotoSansTitle,
+            TextKey::FontPresetNotoSansDesc,
+            TextKey::FontPresetTechGeometricTitle,
+            TextKey::FontPresetTechGeometricDesc,
+            TextKey::FontPresetDevMonoTitle,
+            TextKey::FontPresetDevMonoDesc,
+            TextKey::FontPresetEditorialSerifTitle,
+            TextKey::FontPresetEditorialSerifDesc,
+            TextKey::FontScaleCompact,
+            TextKey::FontScaleStandard,
+            TextKey::FontScaleComfortable,
+            TextKey::FontScaleLarge,
+            TextKey::BtnImportFontFile,
+            TextKey::BtnBrowseSystemFonts,
+            TextKey::BtnHideSystemFonts,
+            TextKey::BtnResetFontDefault,
+            TextKey::PlaceholderSearchFonts,
+            TextKey::FontSpecimenLabel,
+            TextKey::FontSpecimenHeadline,
+            TextKey::FontSpecimenBody,
+            TextKey::FontNoMatches,
+            TextKey::FontActiveCustomLabel,
+            TextKey::ToastFontUpdated,
+            TextKey::ToastFontReset,
+            TextKey::ToastFontImportFailed,
+        ];
+        for &key in TYPOGRAPHY_KEYS {
+            assert!(
+                TextKey::ALL.contains(&key),
+                "Typography TextKey missing from TextKey::ALL: {key:?}"
             );
             for &lang in ResolvedLang::ALL {
                 let value = tr(lang, key);

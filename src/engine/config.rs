@@ -462,6 +462,74 @@ impl AppTheme {
     pub const ALL: &'static [AppTheme] = &[AppTheme::System, AppTheme::Dark, AppTheme::Light];
 }
 
+/// Curated UI typography presets persisted in `config.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum FontPreset {
+    #[default]
+    ModernSans,
+    NotoSans,
+    TechGeometric,
+    DevMono,
+    EditorialSerif,
+    Custom,
+}
+
+impl FontPreset {
+    pub const BUILTIN: &'static [FontPreset] = &[
+        FontPreset::ModernSans,
+        FontPreset::NotoSans,
+        FontPreset::TechGeometric,
+        FontPreset::DevMono,
+        FontPreset::EditorialSerif,
+    ];
+
+    pub const ALL: &'static [FontPreset] = &[
+        FontPreset::ModernSans,
+        FontPreset::NotoSans,
+        FontPreset::TechGeometric,
+        FontPreset::DevMono,
+        FontPreset::EditorialSerif,
+        FontPreset::Custom,
+    ];
+}
+
+/// Global UI font-scale preset persisted in `config.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum FontScalePreset {
+    Compact,
+    #[default]
+    Standard,
+    Comfortable,
+    Large,
+}
+
+impl FontScalePreset {
+    pub const ALL: &'static [FontScalePreset] = &[
+        FontScalePreset::Compact,
+        FontScalePreset::Standard,
+        FontScalePreset::Comfortable,
+        FontScalePreset::Large,
+    ];
+
+    pub const fn factor(self) -> f32 {
+        match self {
+            FontScalePreset::Compact => 0.92,
+            FontScalePreset::Standard => 1.00,
+            FontScalePreset::Comfortable => 1.08,
+            FontScalePreset::Large => 1.15,
+        }
+    }
+
+    pub const fn percent(self) -> u16 {
+        match self {
+            FontScalePreset::Compact => 92,
+            FontScalePreset::Standard => 100,
+            FontScalePreset::Comfortable => 108,
+            FontScalePreset::Large => 115,
+        }
+    }
+}
+
 /// Legacy v1 channel schema used exclusively when migrating v1 `config.json`.
 #[derive(Debug, Clone, Deserialize)]
 struct LegacyChannelConfig {
@@ -508,6 +576,14 @@ pub struct AppConfig {
     pub language: Language,
     #[serde(default)]
     pub theme: AppTheme,
+    #[serde(default)]
+    pub font_preset: FontPreset,
+    #[serde(default)]
+    pub font_scale: FontScalePreset,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_font_family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_font_path: Option<String>,
     #[serde(default = "default_true")]
     pub gamma_correction: bool,
     #[serde(default)]
@@ -548,6 +624,10 @@ impl Default for AppConfig {
             close_behavior: CloseBehavior::MinimizeToTray,
             language: Language::Auto,
             theme: AppTheme::Dark,
+            font_preset: FontPreset::ModernSans,
+            font_scale: FontScalePreset::Standard,
+            custom_font_family: None,
+            custom_font_path: None,
             gamma_correction: true,
             demo_mode: false,
             pawnio_enabled: false,
@@ -1107,5 +1187,65 @@ mod tests {
         let loaded_off =
             AppConfig::from_json_str(&serde_json::to_string(&disabled_cfg).unwrap()).unwrap();
         assert!(!loaded_off.pawnio_enabled);
+    }
+
+    #[test]
+    fn font_settings_default_cleanly_from_legacy_json_and_roundtrip() {
+        let default_cfg = AppConfig::default();
+        assert_eq!(default_cfg.font_preset, FontPreset::ModernSans);
+        assert_eq!(default_cfg.font_scale, FontScalePreset::Standard);
+        assert_eq!(default_cfg.custom_font_family, None);
+        assert_eq!(default_cfg.custom_font_path, None);
+
+        assert_eq!(FontPreset::BUILTIN.len(), 5);
+        assert!(!FontPreset::BUILTIN.contains(&FontPreset::Custom));
+        assert_eq!(FontPreset::ALL.len(), 6);
+        assert_eq!(FontPreset::ALL.last(), Some(&FontPreset::Custom));
+
+        assert_eq!(FontScalePreset::ALL.len(), 4);
+        assert_eq!(FontScalePreset::Compact.percent(), 92);
+        assert_eq!(FontScalePreset::Standard.percent(), 100);
+        assert_eq!(FontScalePreset::Comfortable.percent(), 108);
+        assert_eq!(FontScalePreset::Large.percent(), 115);
+        assert!((FontScalePreset::Compact.factor() - 0.92).abs() < 1e-6);
+        assert!((FontScalePreset::Standard.factor() - 1.00).abs() < 1e-6);
+        assert!((FontScalePreset::Comfortable.factor() - 1.08).abs() < 1e-6);
+        assert!((FontScalePreset::Large.factor() - 1.15).abs() < 1e-6);
+
+        // Legacy JSON missing all typography fields must deserialize cleanly to defaults.
+        let legacy_json = serde_json::json!({
+            "master_power": true,
+            "sync_all": true,
+            "global_effect": EffectConfig::default(),
+            "active_preset_id": "aurora-borealis"
+        })
+        .to_string();
+        let from_legacy = AppConfig::from_json_str(&legacy_json).expect("legacy config parses");
+        assert_eq!(from_legacy.font_preset, FontPreset::ModernSans);
+        assert_eq!(from_legacy.font_scale, FontScalePreset::Standard);
+        assert_eq!(from_legacy.custom_font_family, None);
+        assert_eq!(from_legacy.custom_font_path, None);
+
+        // Optional custom font fields should be omitted when None.
+        let default_json = serde_json::to_string(&default_cfg).unwrap();
+        assert!(!default_json.contains("custom_font_family"));
+        assert!(!default_json.contains("custom_font_path"));
+
+        // Explicit custom font settings round-trip faithfully.
+        let mut custom_cfg = AppConfig::default();
+        custom_cfg.font_preset = FontPreset::Custom;
+        custom_cfg.font_scale = FontScalePreset::Comfortable;
+        custom_cfg.custom_font_family = Some("Inter".to_string());
+        custom_cfg.custom_font_path = Some(r"C:\Fonts\Inter-Variable.ttf".to_string());
+
+        let custom_json = serde_json::to_string(&custom_cfg).unwrap();
+        let loaded = AppConfig::from_json_str(&custom_json).expect("custom font config parses");
+        assert_eq!(loaded.font_preset, FontPreset::Custom);
+        assert_eq!(loaded.font_scale, FontScalePreset::Comfortable);
+        assert_eq!(loaded.custom_font_family.as_deref(), Some("Inter"));
+        assert_eq!(
+            loaded.custom_font_path.as_deref(),
+            Some(r"C:\Fonts\Inter-Variable.ttf")
+        );
     }
 }

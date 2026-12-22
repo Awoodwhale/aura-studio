@@ -152,6 +152,10 @@ svg_icons! {
     ICON_TAG => r#"<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".6" fill="currentColor"/>"#,
     ICON_BUG => r#"<path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/>"#,
     ICON_MESSAGE => r#"<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>"#,
+    // Typography & Custom Fonts
+    ICON_TYPE => r#"<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>"#,
+    ICON_UPLOAD => r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>"#,
+    ICON_SEARCH => r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>"#,
     @aliases
     ICON_CPU => ICON_DEVICES,
     ICON_MEMORY => ICON_RAM,
@@ -198,5 +202,23 @@ mod tests {
         assert_eq!(icon_for_zone_kind("ram"), ICON_RAM);
         assert_eq!(icon_for_zone_kind("gpu"), ICON_GPU);
         assert_eq!(icon_for_zone_kind("custom"), ICON_CUSTOM_ZONE);
+    }
+
+    #[test]
+    fn typography_icons_are_registered_and_valid() {
+        for &(name, markup) in &[
+            ("ICON_TYPE", ICON_TYPE),
+            ("ICON_UPLOAD", ICON_UPLOAD),
+            ("ICON_SEARCH", ICON_SEARCH),
+        ] {
+            assert!(
+                ALL_ICONS.iter().any(|&(n, m)| n == name && m == markup),
+                "{name} missing from ALL_ICONS"
+            );
+            assert!(
+                nsh_core::svg::drawing(markup).is_ok(),
+                "{name} failed nsh_core::svg::drawing parse"
+            );
+        }
     }
 }

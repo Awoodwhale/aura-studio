@@ -3,6 +3,7 @@
 //! Splits low-frequency controller/telemetry snapshots from high-frequency 30 FPS LED frames
 //! so collapsed previews, non-Studio pages, and static/off effects cause zero idle GPU redraws.
 
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -12,7 +13,7 @@ use crate::engine::asus_guard::{self, AsusConflictStatus};
 use crate::engine::autostart;
 use crate::engine::config::{
     AppConfig, AppTheme, ChassisProportions, ChassisSlotLayout, CloseBehavior, EffectCategory,
-    EffectConfig, EffectMode, Preset, ZoneConfig,
+    EffectConfig, EffectMode, FontPreset, FontScalePreset, Preset, ZoneConfig,
 };
 use crate::engine::effects::{RenderContext, render_effect};
 use crate::engine::{AuraEngine, ControllerStatus, DeviceStatusSnapshot, LiveFrameSnapshot};
@@ -21,6 +22,7 @@ use crate::telemetry::pawnio_installer::{
     self, DownloadProgress, PawnIoInstallStage, PawnIoSetupError,
 };
 use crate::telemetry::{PawnIoState, TelemetryService, TelemetrySnapshot};
+use crate::ui::fonts;
 
 /// Primary 4-section SaaS desktop navigation pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,6 +248,264 @@ pub fn set_app_theme(theme: AppTheme) {
     state().with(|s| {
         s.config.set(cfg);
         s.toast_msg.set(Some(tr(cur_lang, key).to_string()));
+    });
+}
+
+/// Reactive read of the user's persisted typography preset.
+pub fn font_preset() -> FontPreset {
+    state().with(|s| s.config.get().font_preset)
+}
+
+/// Reactive read of the user's persisted global UI text scale preset.
+pub fn font_scale() -> FontScalePreset {
+    state().with(|s| s.config.get().font_scale)
+}
+
+/// Reactive read of the active custom font family name, if any.
+pub fn custom_font_family() -> Option<String> {
+    state().with(|s| s.config.get().custom_font_family)
+}
+
+/// Reactive read of the persisted local custom font file path, if any.
+pub fn custom_font_path() -> Option<String> {
+    state().with(|s| s.config.get().custom_font_path)
+}
+
+/// Reactive active CSS font fallback stack resolved from `font_preset` and `custom_font_family`.
+pub fn resolved_font_stack() -> String {
+    state().with(|s| {
+        let cfg = s.config.get();
+        fonts::resolved_font_stack(cfg.font_preset, cfg.custom_font_family.as_deref())
+    })
+}
+
+/// Reactive Direct2D `Painter::font(...)` shorthand formatted with the active typography stack.
+pub fn canvas_font_spec(weight: u16, size_px: f32) -> String {
+    state().with(|s| {
+        let cfg = s.config.get();
+        fonts::canvas_font_spec(
+            weight,
+            size_px,
+            cfg.font_preset,
+            cfg.custom_font_family.as_deref(),
+        )
+    })
+}
+
+/// Persist and activate one of the curated typography presets.
+pub fn set_font_preset(preset: FontPreset) {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.font_preset = preset;
+    });
+    state().with(|s| {
+        s.config.set(cfg);
+        s.toast_msg
+            .set(Some(tr(cur_lang, TextKey::ToastFontUpdated).to_string()));
+    });
+}
+
+/// Persist and activate a global UI text scale preset (`92%` / `100%` / `108%` / `115%`).
+pub fn set_font_scale(scale: FontScalePreset) {
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.font_scale = scale;
+    });
+    state().with(|s| {
+        s.config.set(cfg);
+    });
+}
+
+/// Persist and activate an installed Windows system font family as the custom UI typeface.
+pub fn set_custom_system_font(family: &str) {
+    let Some(clean_family) = fonts::sanitize_font_family_name(family) else {
+        return;
+    };
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.font_preset = FontPreset::Custom;
+        c.custom_font_family = Some(clean_family.clone());
+        c.custom_font_path = None;
+    });
+    state().with(|s| {
+        s.config.set(cfg);
+        s.toast_msg
+            .set(Some(tr(cur_lang, TextKey::ToastFontUpdated).to_string()));
+    });
+}
+
+/// Restore the default recommended typography (`ModernSans`, `Standard` 100%, no custom font).
+pub fn reset_font_defaults() {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.font_preset = FontPreset::ModernSans;
+        c.font_scale = FontScalePreset::Standard;
+        c.custom_font_family = None;
+        c.custom_font_path = None;
+    });
+    state().with(|s| {
+        s.config.set(cfg);
+        s.toast_msg
+            .set(Some(tr(cur_lang, TextKey::ToastFontReset).to_string()));
+    });
+}
+
+fn is_valid_custom_font_file_size(len: u64) -> bool {
+    len > 0 && len <= fonts::MAX_CUSTOM_FONT_BYTES as u64
+}
+
+fn show_font_import_failed_toast() {
+    state().with(|s| {
+        let cur_lang = s.config.get_untracked().language.resolve();
+        s.toast_msg
+            .set(Some(tr(cur_lang, TextKey::ToastFontImportFailed).to_string()));
+    });
+}
+
+/// Open the native Windows file picker to import a local `.ttf`/`.otf`/`.ttc`/`.woff`/`.woff2`
+/// font file, register it dynamically with NSH DirectWrite, and persist its family + path.
+pub fn import_custom_font_file() {
+    if nsh_core::prelude::try_os().is_none() {
+        return;
+    }
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+
+    Owner::detached().run(move || {
+        spawn(async move {
+            let dialog = nsh_core::file_dialog::OpenDialog::files()
+                .title(tr(cur_lang, TextKey::BtnImportFontFile))
+                .filter(nsh_core::file_dialog::FileFilter::new(
+                    "Fonts",
+                    ["ttf", "otf", "ttc", "woff", "woff2"],
+                ));
+
+            let picked = match pick_paths(dialog).await {
+                Ok(Some(paths)) => paths,
+                Ok(None) => return,
+                Err(err) => {
+                    log::warn!("Font file dialog failed: {err}");
+                    show_font_import_failed_toast();
+                    return;
+                }
+            };
+
+            let Some(path) = picked.into_iter().next() else {
+                return;
+            };
+
+            let valid_size = std::fs::metadata(&path)
+                .map(|m| m.is_file() && is_valid_custom_font_file_size(m.len()))
+                .unwrap_or(false);
+            if !valid_size {
+                log::warn!(
+                    "Rejected custom font file (missing, empty, or > {} bytes): {}",
+                    fonts::MAX_CUSTOM_FONT_BYTES,
+                    path.display()
+                );
+                show_font_import_failed_toast();
+                return;
+            }
+
+            let bytes = match std::fs::read(&path) {
+                Ok(data) if is_valid_custom_font_file_size(data.len() as u64) => data,
+                Ok(_) => {
+                    show_font_import_failed_toast();
+                    return;
+                }
+                Err(err) => {
+                    log::warn!("Failed to read custom font file {}: {err}", path.display());
+                    show_font_import_failed_toast();
+                    return;
+                }
+            };
+
+            match register_font(bytes).await {
+                Ok(raw_family) => {
+                    let Some(clean_family) = fonts::sanitize_font_family_name(&raw_family) else {
+                        log::warn!("Imported font reported invalid family name: {raw_family:?}");
+                        show_font_import_failed_toast();
+                        return;
+                    };
+                    let path_str = path.to_string_lossy().to_string();
+                    let cfg = AuraEngine::global().update_config(|c| {
+                        c.font_preset = FontPreset::Custom;
+                        c.custom_font_family = Some(clean_family.clone());
+                        c.custom_font_path = Some(path_str.clone());
+                    });
+                    state().with(|s| {
+                        let lang = s.config.get_untracked().language.resolve();
+                        s.config.set(cfg);
+                        s.toast_msg
+                            .set(Some(tr(lang, TextKey::ToastFontUpdated).to_string()));
+                    });
+                }
+                Err(err) => {
+                    log::warn!(
+                        "Failed to register custom font {}: {err}",
+                        path.display()
+                    );
+                    show_font_import_failed_toast();
+                }
+            }
+        });
+    });
+}
+
+/// Re-register a previously imported local font file on application boot without ever blocking
+/// or failing startup if the file was moved or deleted.
+pub fn bootstrap_custom_font_on_startup() {
+    if nsh_core::prelude::try_os().is_none() {
+        return;
+    }
+    let Some(path_str) = state().with(|s| s.config.get_untracked().custom_font_path) else {
+        return;
+    };
+    let path = Path::new(&path_str);
+    let meta_ok = std::fs::metadata(path)
+        .map(|m| m.is_file() && is_valid_custom_font_file_size(m.len()))
+        .unwrap_or(false);
+    if !meta_ok {
+        log::warn!(
+            "Skipping startup custom font bootstrap (missing or oversized): {path_str}"
+        );
+        return;
+    }
+
+    Owner::detached().run(move || {
+        spawn(async move {
+            let bytes = match std::fs::read(&path_str) {
+                Ok(data) if is_valid_custom_font_file_size(data.len() as u64) => data,
+                Ok(_) => {
+                    log::warn!(
+                        "Skipping startup custom font bootstrap (invalid size): {path_str}"
+                    );
+                    return;
+                }
+                Err(err) => {
+                    log::warn!(
+                        "Failed to read custom font on startup ({path_str}): {err}"
+                    );
+                    return;
+                }
+            };
+            match register_font(bytes).await {
+                Ok(family) => {
+                    log::debug!("Re-registered custom startup font '{family}' from {path_str}");
+                }
+                Err(err) => {
+                    log::warn!(
+                        "Failed to register custom font on startup ({path_str}): {err}"
+                    );
+                }
+            }
+        });
     });
 }
 
@@ -2337,5 +2597,17 @@ mod tests {
         assert!(!is_safe_external_https_url("https://"));
         assert!(!is_safe_external_https_url("https://github.com/a b"));
         assert!(!is_safe_external_https_url("https://github.com/a\ncmd"));
+    }
+
+    #[test]
+    fn custom_font_file_size_guard_rejects_empty_and_oversized() {
+        assert!(!is_valid_custom_font_file_size(0));
+        assert!(is_valid_custom_font_file_size(1));
+        assert!(is_valid_custom_font_file_size(
+            fonts::MAX_CUSTOM_FONT_BYTES as u64
+        ));
+        assert!(!is_valid_custom_font_file_size(
+            fonts::MAX_CUSTOM_FONT_BYTES as u64 + 1
+        ));
     }
 }

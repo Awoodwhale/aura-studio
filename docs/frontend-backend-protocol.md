@@ -267,6 +267,15 @@ Toggling **Settings -> PawnIO** calls `store::set_pawnio_enabled(enabled: bool)`
   - `store::open_external_url(url)` validates an `https://` scheme allow-list (rejecting control characters and whitespace) and invokes Win32 `ShellExecuteW("open", ...)` directly on the UI thread with zero console window flash for the Settings -> About GitHub, Releases, Issues, and Author links.
   - `store::copy_repo_url()` copies `GITHUB_REPO_URL` (`https://github.com/Awoodwhale/aura-studio`) as `CF_UNICODETEXT` via Win32 clipboard APIs (`OpenClipboard` / `EmptyClipboard` / `GlobalAlloc` / `SetClipboardData` + RAII `CloseClipboard` guard) and publishes a localized `ToastRepoUrlCopied` confirmation on `s.toast_msg`.
 
+### Typography Synchronization, Local Font Import & Startup Bootstrap (`lib.rs`, `store.rs`, `ui/fonts.rs`)
+
+- **Reactive Global Font & Scale Sync (`src/lib.rs`)**: An `effect` in `App` reads `store::resolved_font_stack()` and `store::font_scale().factor()`, clones the active token set inside `untracked(|| (*tokens()).clone())`, writes `next.set_font(nsh_core::element::FONT_SANS, stack)`, and calls `set_tokens(next)` plus `set_font_scale(Some(scale))`. Reading `tokens()` untracked guarantees zero subscription loops while updating every text element immediately.
+- **Direct2D Canvas Font Sync**: `store::canvas_font_spec(weight, size_px)` reads `s.config.get()` and delegates to `ui::fonts::canvas_font_spec(...)`, keeping `preview.rs` and `devices_page.rs` Direct2D `Painter::font(...)` calls reactive to preset and custom font switches.
+- **System Font Selection & Local File Import (`src/store.rs`)**:
+  - `set_custom_system_font(family)` sanitizes the family name (`fonts::sanitize_font_family_name`), sets `font_preset = FontPreset::Custom`, `custom_font_family = Some(clean)`, and clears `custom_font_path = None` via `AuraEngine::global().update_config(...)`.
+  - `import_custom_font_file()` runs inside `Owner::detached().run(|| spawn(async move { ... }))`, opens the native Windows file dialog via `pick_paths(OpenDialog::files()...)` filtered to `ttf`/`otf`/`ttc`/`woff`/`woff2`, enforces `1..=MAX_CUSTOM_FONT_BYTES` (`64 MiB`), registers the raw bytes with NSH DirectWrite via `register_font(bytes).await`, sanitizes the returned family name, and persists `font_preset = FontPreset::Custom`, `custom_font_family`, and `custom_font_path`. Cancellation exits silently; I/O or font parse errors display `ToastFontImportFailed`.
+- **Startup Custom Font Bootstrap**: `App` calls `store::bootstrap_custom_font_on_startup()` on boot. If `custom_font_path` is configured and exists within the `64 MiB` guard, a detached async task reads the bytes and calls `register_font(bytes).await` so previously imported font files render seamlessly after restart; missing or moved files log a warning and fall back cleanly without blocking boot.
+
 ---
 
 ## 4. Persistent Configuration Schema (`%APPDATA%\AuraStudio\config.json`)
@@ -290,6 +299,10 @@ Defined in `src/engine/config.rs`, saved via `serde_json::to_string_pretty` with
 | `close_behavior` | `CloseBehavior` | `MinimizeToTray` | `MinimizeToTray` or `QuitApp`. |
 | `language` | `Language` | `Auto` | `Auto`, `ZhCn`, `EnUs`, `ZhTw`, `JaJp`. |
 | `theme` | `AppTheme` | `Dark` | `System`, `Dark`, `Light`. |
+| `font_preset` | `FontPreset` | `ModernSans` | Curated UI typeface preset (`ModernSans`, `NotoSans`, `TechGeometric`, `DevMono`, `EditorialSerif`, `Custom`). |
+| `font_scale` | `FontScalePreset` | `Standard` | Global UI text size scale (`Compact` 92%, `Standard` 100%, `Comfortable` 108%, `Large` 115%). |
+| `custom_font_family` | `Option<String>` | `None` (`skip_serializing_if = "Option::is_none"`) | Active sanitized custom system or imported font family name when `font_preset == Custom`. |
+| `custom_font_path` | `Option<String>` | `None` (`skip_serializing_if = "Option::is_none"`) | Local disk path to a user-imported `.ttf`/`.otf`/`.ttc`/`.woff`/`.woff2` font re-registered via `register_font` on startup. |
 | `gamma_correction` | `bool` | `true` | Enables hardware-only `GAMMA_22_LUT` perceptual curve. |
 | `demo_mode` | `bool` | `false` | Forces `[VirtualDemoController, VirtualDemoGpuController]`. |
 | `pawnio_enabled` | `bool` | `false` | Opt-in toggle for official signed PawnIO hardware telemetry (`src/telemetry/pawnio.rs`, `pawnio_installer.rs`). When `false`, Aura Studio never downloads, installs, loads `PawnIOLib.dll`, or touches `\\.\PawnIO`. Turning ON triggers automatic download, Authenticode verification, and UAC-confirmed install if driver or `.bin` modules are missing. |

@@ -1552,7 +1552,8 @@ fn bios_fan_curve_canvas(
         let pal = theme::palette_for(is_dark);
         let profile = profile_sig.get();
         let live_cpu_temp = cpu_temp_sig.get();
-        draw_bios_fan_curve(w, h, is_dark, pal, &profile, live_cpu_temp)
+        let axis_font = store::canvas_font_spec(500, 8.5);
+        draw_bios_fan_curve(w, h, is_dark, pal, &profile, live_cpu_temp, &axis_font)
     })
     .w_full()
     .h(px(72.0))
@@ -1579,6 +1580,7 @@ fn draw_bios_fan_curve(
     pal: &ThemePalette,
     profile: &BiosFanProfile,
     live_cpu_temp: Option<f32>,
+    axis_font: &str,
 ) -> Painter {
     let mut p = Painter::new();
 
@@ -1624,7 +1626,7 @@ fn draw_bios_fan_curve(
 
     // Axis ticks (compact tabular labels)
     p = p
-        .font("500 8.5px Segoe UI")
+        .font(axis_font)
         .fill_color(rgb(pal.text_muted))
         .text_align(CanvasTextAlign::Right)
         .text_baseline(CanvasTextBaseline::Middle)

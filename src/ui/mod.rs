@@ -3,6 +3,7 @@
 
 pub mod controls;
 pub mod devices_page;
+pub mod fonts;
 pub mod icons;
 pub mod presets_page;
 pub mod preview;

@@ -40,9 +40,11 @@ fn perform_full_quit() {
 
 #[component]
 pub fn App() -> impl IntoElement {
-    // 1. Boot the background HID lighting engine and the immortal Win32 system tray host.
+    // 1. Boot the background HID lighting engine, immortal Win32 system tray host,
+    //    and optional user-imported local font file re-registration.
     let _ = AuraEngine::global();
     tray_win32::start();
+    store::bootstrap_custom_font_on_startup();
 
     // 2. Synchronize window chrome & NSH appearance (Light / Dark / System) reactively
     //    and let our CloseBehavior setting decide whether closing hides to tray or exits.
@@ -55,6 +57,17 @@ pub fn App() -> impl IntoElement {
             AppTheme::Light => Appearance::Light,
         };
         set_color_scheme(appearance);
+    });
+
+    // 2b. Synchronize global UI typography stack (`FONT_SANS`) & text scale reactively.
+    //     `tokens()` is read inside `untracked(...)` so calling `set_tokens(...)` never loops.
+    effect(|| {
+        let stack = store::resolved_font_stack();
+        let scale = store::font_scale().factor();
+        let mut next = untracked(|| (*tokens()).clone());
+        next.set_font(nsh_core::element::FONT_SANS, stack);
+        set_tokens(next);
+        set_font_scale(Some(scale));
     });
 
     // 3. Synchronize NSH ambient locale and Win32 tray tooltip on language change.

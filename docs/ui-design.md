@@ -62,6 +62,17 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 
 - Every icon is an inline Lucide-style `24×24` SVG using `stroke="currentColor"` (`svg_icon_adaptive` / `svg_icon_adaptive_reactive`), rendered via NSH's Direct2D SVG drawing cache on frame 1 with zero external runtime SVG files.
 
+### Typography & Custom Font System (`src/ui/fonts.rs`, `src/ui/settings_page.rs`)
+
+- **Default Modern Stack (`FontPreset::ModernSans`)**: Places `"Segoe UI Variable Text"`, `"Inter"`, `"HarmonyOS Sans SC"`, `"MiSans"`, and `"Noto Sans SC"` ahead of legacy fallbacks. `src/lib.rs` updates NSH's global `FONT_SANS` token reactively via `set_tokens(...)` (cloning existing tokens inside `untracked(...)` to avoid feedback loops), allowing `nsh-platform-windows` to build a native DirectWrite `IDWriteFontFallback` chain instead of falling back to `Microsoft YaHei UI`.
+- **5 Curated Built-In Presets**: `ModernSans` (default, marked with an emerald `Recommended` pill), `NotoSans`, `TechGeometric` (`Bahnschrift` / DIN-style numerals), `DevMono` (`Cascadia Code` / `Cascadia Mono`), and `EditorialSerif` (`Noto Serif SC` + `Georgia`). In `settings_page.rs::typography_card()`, each preset card renders its title and description using its own `.font_family(fonts::preset_font_stack(preset))` stack so all five styles can be compared visually side-by-side.
+- **Global Text Size Scale (`FontScalePreset`)**: `Compact` (`92%`), `Standard` (`100%`, default), `Comfortable` (`108%`), and `Large` (`115%`), applied live across the entire tree via `set_font_scale(Some(scale.factor()))`.
+- **Live Typography Specimen Preview**: A surface preview strip at the top of the Typography card renders a localized headline and tabular telemetry body string (`AIO_PUMP 1,692 RPM · 46.5°C · #00F0FF`) in the currently active global font and scale.
+- **Custom System Fonts & Local File Import**:
+  - **System Font Picker**: `fonts::list_installed_system_fonts()` enumerates Windows DirectWrite families once into a `OnceLock` cache, excludes vertical `@`-prefixed, symbol, icon, novelty, and legacy bitmap-era faces, and pins curated modern/CJK/developer fonts to the top. The collapsible picker provides live case-insensitive search (capped at 60 chips inside a `210pt` `scroll()` view), rendering each chip in its own real typeface.
+  - **Local File Import**: Supports `.ttf`, `.otf`, `.ttc`, `.woff`, and `.woff2` files up to `64 MiB` (`MAX_CUSTOM_FONT_BYTES`) via native `pick_paths` and dynamic `register_font(bytes)`.
+- **Dynamic Canvas Fonts**: All Direct2D `canvas()` labels (`preview.rs` 3D chassis labels, resize proportion pill, and `GEFORCE RTX` badge; `devices_page.rs` BIOS fan curve axis ticks) consume `store::canvas_font_spec(...)` so canvas text tracks typography changes live.
+
 ---
 
 ## 2. App Shell Layout & Responsive Specification
@@ -112,6 +123,8 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 | `src/ui/devices_page.rs` | Motherboard / Case Fan & AIO Pump Tiles (+ idle headers strip) | `< 620pt` -> `1` col; `>= 620pt` -> `2` cols |
 | `src/ui/devices_page.rs` | BIOS / SuperIO Fan Curve Cards | `< 740pt` -> `1` col; `>= 740pt` -> `2` cols |
 | `src/ui/devices_page.rs` | CPU & Memory Telemetry Cards | `< 680pt` -> `1` col; `>= 680pt` -> `2` cols |
+| `src/ui/settings_page.rs` | Typography Curated Font Preset Cards (`5` presets) | `< 460pt` -> `1` col; `< 740pt` -> `2` cols; `>= 740pt` -> `3` cols |
+| `src/ui/settings_page.rs` | Typography System Font Picker Grid (inside `210pt` scroll) | `< 500pt` -> `1` col; `< 760pt` -> `2` cols; `>= 760pt` -> `3` cols |
 | `src/ui/settings_page.rs` | About Showcase Core Highlights Grid (`4` tiles) | `< 620pt` -> `1` col; `>= 620pt` -> `2` cols |
 
 ---

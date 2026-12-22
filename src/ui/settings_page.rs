@@ -1,9 +1,11 @@
 //! Adaptive Light & Dark SaaS Settings, Rendering Pipeline, Hardware Diagnostics & Service Guard page.
 
-use nsh_base::{button, switch};
+use std::path::Path;
+
+use nsh_base::{button, input, switch};
 use nsh_core::prelude::*;
 
-use crate::engine::config::{AppTheme, CloseBehavior};
+use crate::engine::config::{AppTheme, CloseBehavior, FontPreset, FontScalePreset};
 use crate::engine::ControllerStatus;
 use crate::i18n::{self, Language, TextKey, tr};
 use crate::store;
@@ -12,11 +14,12 @@ use crate::ui::controls::{
     action_button, card, cyan_cta_button, pill_badge, refresh_devices_button, section_title,
     styled_switch, surface_button,
 };
+use crate::ui::fonts;
 use crate::ui::icons::{
-    ICON_BUG, ICON_COPY, ICON_CUBE, ICON_DEVICES, ICON_EXTERNAL_LINK, ICON_GITHUB, ICON_GLOBE,
-    ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_REFRESH, ICON_SHIELD_ALERT, ICON_SHIELD_CHECK,
-    ICON_STUDIO, ICON_SUN, ICON_TAG, ICON_TRASH, ICON_USER, ICON_ZAP, svg_icon_adaptive,
-    svg_icon_adaptive_reactive,
+    ICON_BUG, ICON_CHECK, ICON_COPY, ICON_CUBE, ICON_DEVICES, ICON_EXTERNAL_LINK, ICON_GITHUB,
+    ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_REFRESH, ICON_SEARCH,
+    ICON_SHIELD_ALERT, ICON_SHIELD_CHECK, ICON_STUDIO, ICON_SUN, ICON_TAG, ICON_TRASH, ICON_TYPE,
+    ICON_UPLOAD, ICON_USER, ICON_X, ICON_ZAP, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -27,6 +30,7 @@ pub fn settings_page() -> impl IntoElement {
         .gap_5()
         .child(page_header())
         .child(general_card())
+        .child(typography_card())
         .child(rendering_card())
         .child(diagnostics_and_guard_card())
         .child(about_card())
@@ -383,7 +387,674 @@ fn close_behavior_pill(behavior: CloseBehavior, key: TextKey) -> impl IntoElemen
 }
 
 // ---------------------------------------------------------------------------
-// Card 2 — Rendering & Performance
+// Card 2 — Typography & Custom Fonts
+// ---------------------------------------------------------------------------
+
+fn typography_card() -> impl IntoElement {
+    let show_system_fonts = signal(false);
+    let font_query = signal(String::new());
+
+    let can_reset = move || {
+        store::font_preset() != FontPreset::ModernSans
+            || store::font_scale() != FontScalePreset::Standard
+    };
+
+    card()
+        .gap_3p5()
+        .child(
+            // Header: Type icon badge + Typography title + conditional Reset Default button
+            view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2p5()
+                        .child(
+                            view()
+                                .size(px(26.0))
+                                .flex_shrink_0()
+                                .rounded(px(7.0))
+                                .bg(theme::accent_cyan_dim())
+                                .border_1()
+                                .border_color(theme::border_subtle())
+                                .items_center()
+                                .justify_center()
+                                .child(svg_icon_adaptive(ICON_TYPE, 14.0, theme::accent_cyan())),
+                        )
+                        .child(section_title(move || {
+                            tr(store::lang(), TextKey::SettingsGroupTypography)
+                        })),
+                )
+                .child(when(can_reset, || {
+                    surface_button(26.0, 7.0, store::reset_font_defaults)
+                        .px_2p5()
+                        .gap_1p5()
+                        .child(svg_icon_adaptive(
+                            ICON_REFRESH,
+                            11.5,
+                            theme::text_secondary(),
+                        ))
+                        .child(
+                            text(move || tr(store::lang(), TextKey::BtnResetFontDefault))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::text_secondary()),
+                        )
+                })),
+        )
+        .child(typography_specimen_box())
+        .child(
+            // Curated 5 built-in font presets grid (each card rendered in its own real font stack)
+            view()
+                .w_full()
+                .gap_2()
+                .child(
+                    text(move || tr(store::lang(), TextKey::LabelFontPreset))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text_secondary()),
+                )
+                .child(
+                    view()
+                        .w_full()
+                        .grid()
+                        .grid_cols(move || {
+                            let w = store::content_w();
+                            if w < 460.0 {
+                                1u16
+                            } else if w < 740.0 {
+                                2u16
+                            } else {
+                                3u16
+                            }
+                        })
+                        .gap_2p5()
+                        .children(FontPreset::BUILTIN.iter().copied().map(font_preset_card)),
+                ),
+        )
+        .child(divider())
+        .child(font_scale_row())
+        .child(divider())
+        .child(custom_font_section(show_system_fonts, font_query))
+}
+
+fn typography_specimen_box() -> impl IntoElement {
+    view()
+        .w_full()
+        .rounded(px(10.0))
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .overflow_hidden()
+        .flex_row()
+        .child(view().w(px(3.0)).flex_shrink_0().bg(theme::accent_cyan()))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .px_3p5()
+                .py_3()
+                .gap_1p5()
+                .child(
+                    view()
+                        .w_full()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            text(move || tr(store::lang(), TextKey::FontSpecimenLabel))
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::text_muted()),
+                        )
+                        .child(
+                            view()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_full()
+                                .bg(theme::bg_elevated())
+                                .border_1()
+                                .border_color(theme::border_subtle())
+                                .child(
+                                    text(move || format!("{}%", store::font_scale().percent()))
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .tabular_nums()
+                                        .text_color(theme::text_secondary()),
+                                ),
+                        ),
+                )
+                .child(
+                    text(move || tr(store::lang(), TextKey::FontSpecimenHeadline))
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text_primary()),
+                )
+                .child(
+                    text(move || tr(store::lang(), TextKey::FontSpecimenBody))
+                        .text_xs()
+                        .tabular_nums()
+                        .text_color(theme::text_secondary()),
+                ),
+        )
+}
+
+fn font_preset_copy(preset: FontPreset) -> (TextKey, TextKey) {
+    match preset {
+        FontPreset::ModernSans | FontPreset::Custom => (
+            TextKey::FontPresetModernSansTitle,
+            TextKey::FontPresetModernSansDesc,
+        ),
+        FontPreset::NotoSans => (
+            TextKey::FontPresetNotoSansTitle,
+            TextKey::FontPresetNotoSansDesc,
+        ),
+        FontPreset::TechGeometric => (
+            TextKey::FontPresetTechGeometricTitle,
+            TextKey::FontPresetTechGeometricDesc,
+        ),
+        FontPreset::DevMono => (
+            TextKey::FontPresetDevMonoTitle,
+            TextKey::FontPresetDevMonoDesc,
+        ),
+        FontPreset::EditorialSerif => (
+            TextKey::FontPresetEditorialSerifTitle,
+            TextKey::FontPresetEditorialSerifDesc,
+        ),
+    }
+}
+
+fn font_preset_card(preset: FontPreset) -> impl IntoElement {
+    let selected = move || store::font_preset() == preset;
+    let (title_key, desc_key) = font_preset_copy(preset);
+    let own_stack = fonts::preset_font_stack(preset);
+    let is_recommended = preset == FontPreset::ModernSans;
+
+    button()
+        .on_press(move || store::set_font_preset(preset))
+        .cursor_pointer()
+        .w_full()
+        .min_w(px(0.0))
+        .p_3()
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(move || {
+            if selected() {
+                theme::accent_cyan()
+            } else {
+                theme::border_subtle()
+            }
+        })
+        .bg(move || {
+            if selected() {
+                theme::accent_cyan_dim()
+            } else {
+                theme::bg_surface()
+            }
+        })
+        .hover(move |s| {
+            if selected() {
+                s.bg(theme::accent_cyan_hover())
+            } else {
+                s.bg(theme::bg_hover())
+                    .border_color(theme::border_default())
+            }
+        })
+        .active(|s| s.opacity(0.84))
+        .items_start()
+        .justify_start()
+        .gap_1p5()
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(
+                            text(move || tr(store::lang(), title_key))
+                                .font_family(own_stack)
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(move || {
+                                    if selected() {
+                                        theme::accent_cyan()
+                                    } else {
+                                        theme::text_primary()
+                                    }
+                                }),
+                        )
+                        .child(when(
+                            move || is_recommended,
+                            || {
+                                pill_badge(
+                                    move || tr(store::lang(), TextKey::BadgeRecommended).to_string(),
+                                    theme::accent_emerald(),
+                                    theme::accent_emerald_dim(),
+                                    theme::accent_emerald(),
+                                )
+                            },
+                        )),
+                )
+                .child(when(selected, || {
+                    view()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .child(svg_icon_adaptive(ICON_CHECK, 14.0, theme::accent_cyan()))
+                })),
+        )
+        .child(
+            text(move || tr(store::lang(), desc_key))
+                .font_family(own_stack)
+                .text_xs()
+                .text_color(theme::text_secondary()),
+        )
+}
+
+fn font_scale_row() -> impl IntoElement {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(
+            text(move || tr(store::lang(), TextKey::LabelFontScale))
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::text_primary()),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .p(px(3.0))
+                .rounded(px(9.0))
+                .bg(theme::bg_surface())
+                .border_1()
+                .border_color(theme::border_subtle())
+                .children(FontScalePreset::ALL.iter().copied().map(font_scale_pill)),
+        )
+}
+
+fn font_scale_pill(scale: FontScalePreset) -> impl IntoElement {
+    let selected = move || store::font_scale() == scale;
+    let label_key = match scale {
+        FontScalePreset::Compact => TextKey::FontScaleCompact,
+        FontScalePreset::Standard => TextKey::FontScaleStandard,
+        FontScalePreset::Comfortable => TextKey::FontScaleComfortable,
+        FontScalePreset::Large => TextKey::FontScaleLarge,
+    };
+
+    button()
+        .on_press(move || store::set_font_scale(scale))
+        .cursor_pointer()
+        .px_2p5()
+        .py_1()
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(move || {
+            if selected() {
+                theme::accent_cyan()
+            } else {
+                theme::transparent()
+            }
+        })
+        .bg(move || {
+            if selected() {
+                theme::accent_cyan_dim()
+            } else {
+                theme::transparent()
+            }
+        })
+        .hover(|s| s.bg(theme::bg_hover()))
+        .active(|s| s.opacity(0.82))
+        .items_center()
+        .justify_center()
+        .child(
+            text(move || tr(store::lang(), label_key))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .tabular_nums()
+                .text_color(move || {
+                    if selected() {
+                        theme::accent_cyan()
+                    } else {
+                        theme::text_secondary()
+                    }
+                }),
+        )
+}
+
+fn custom_font_section(
+    show_system_fonts: Signal<bool>,
+    font_query: Signal<String>,
+) -> impl IntoElement {
+    let has_active_custom = move || {
+        store::font_preset() == FontPreset::Custom && store::custom_font_family().is_some()
+    };
+
+    view()
+        .w_full()
+        .gap_2p5()
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(move || tr(store::lang(), TextKey::LabelCustomFont))
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::text_primary()),
+                )
+                .child(when(has_active_custom, || {
+                    pill_badge(
+                        move || {
+                            let label = tr(store::lang(), TextKey::FontActiveCustomLabel);
+                            let family = store::custom_font_family().unwrap_or_default();
+                            let file_suffix = store::custom_font_path()
+                                .and_then(|p| {
+                                    Path::new(&p)
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().to_string())
+                                })
+                                .filter(|name| !name.is_empty());
+                            match file_suffix {
+                                Some(file) => format!("{label}: {family} ({file})"),
+                                None => format!("{label}: {family}"),
+                            }
+                        },
+                        theme::accent_cyan(),
+                        theme::accent_cyan_dim(),
+                        theme::accent_cyan(),
+                    )
+                })),
+        )
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_2p5()
+                .child(
+                    cyan_cta_button(32.0, 8.0, store::import_custom_font_file)
+                        .px_3()
+                        .gap_1p5()
+                        .child(svg_icon_adaptive(ICON_UPLOAD, 13.5, theme::accent_cyan()))
+                        .child(
+                            text(move || tr(store::lang(), TextKey::BtnImportFontFile))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::accent_cyan()),
+                        ),
+                )
+                .child(
+                    button()
+                        .on_press(move || {
+                            show_system_fonts.set(!show_system_fonts.get_untracked());
+                        })
+                        .cursor_pointer()
+                        .h(px(32.0))
+                        .px_3()
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(move || {
+                            if show_system_fonts.get() {
+                                theme::accent_cyan()
+                            } else {
+                                theme::border_default()
+                            }
+                        })
+                        .bg(move || {
+                            if show_system_fonts.get() {
+                                theme::accent_cyan_dim()
+                            } else {
+                                theme::bg_surface()
+                            }
+                        })
+                        .hover(|s| {
+                            s.bg(theme::bg_hover())
+                                .border_color(theme::border_strong())
+                        })
+                        .active(|s| s.opacity(0.82))
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(svg_icon_adaptive_reactive(ICON_SEARCH, 13.5, move || {
+                            if show_system_fonts.get() {
+                                theme::accent_cyan()
+                            } else {
+                                theme::text_secondary()
+                            }
+                        }))
+                        .child(
+                            text(move || {
+                                let key = if show_system_fonts.get() {
+                                    TextKey::BtnHideSystemFonts
+                                } else {
+                                    TextKey::BtnBrowseSystemFonts
+                                };
+                                tr(store::lang(), key)
+                            })
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || {
+                                if show_system_fonts.get() {
+                                    theme::accent_cyan()
+                                } else {
+                                    theme::text_primary()
+                                }
+                            }),
+                        ),
+                ),
+        )
+        .child(when(
+            move || show_system_fonts.get(),
+            move || system_fonts_picker_panel(font_query),
+        ))
+}
+
+fn system_fonts_picker_panel(font_query: Signal<String>) -> impl IntoElement {
+    let all_fonts = fonts::list_installed_system_fonts();
+    let filtered_fonts = computed(move || {
+        let q = font_query.get().trim().to_ascii_lowercase();
+        all_fonts
+            .iter()
+            .filter(|fam| q.is_empty() || fam.to_ascii_lowercase().contains(&q))
+            .take(60)
+            .cloned()
+            .collect::<Vec<String>>()
+    });
+
+    view()
+        .w_full()
+        .rounded(px(10.0))
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .p_3()
+        .gap_2p5()
+        .child(
+            // Search input bar
+            view()
+                .w_full()
+                .h(px(32.0))
+                .px_2p5()
+                .rounded(px(7.0))
+                .bg(theme::bg_card())
+                .border_1()
+                .border_color(theme::border_default())
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(svg_icon_adaptive(ICON_SEARCH, 13.5, theme::text_muted()))
+                .child(
+                    input()
+                        .value(move || font_query.get())
+                        .on_change(move |val: &str| font_query.set(val.to_owned()))
+                        .placeholder(move || {
+                            tr(store::lang(), TextKey::PlaceholderSearchFonts).to_string()
+                        })
+                        .placeholder_color(|| {
+                            Hsla::from(rgb(theme::current_palette().text_muted))
+                        })
+                        .caret_color(|| Hsla::from(rgb(theme::current_palette().accent_cyan)))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .h_full()
+                        .bg(theme::transparent())
+                        .text_xs()
+                        .text_color(theme::text_primary()),
+                )
+                .child(when(
+                    move || !font_query.get().is_empty(),
+                    move || {
+                        button()
+                            .on_press(move || font_query.set(String::new()))
+                            .cursor_pointer()
+                            .size(px(20.0))
+                            .rounded(px(5.0))
+                            .hover(|s| s.bg(theme::bg_hover()))
+                            .items_center()
+                            .justify_center()
+                            .child(svg_icon_adaptive(ICON_X, 12.0, theme::text_muted()))
+                    },
+                )),
+        )
+        .child(
+            when(
+                move || filtered_fonts.get().is_empty(),
+                || {
+                    view().w_full().py_4().items_center().justify_center().child(
+                        text(move || tr(store::lang(), TextKey::FontNoMatches))
+                            .text_xs()
+                            .text_color(theme::text_muted()),
+                    )
+                },
+            )
+            .otherwise(move || {
+                scroll()
+                    .w_full()
+                    .max_h(px(210.0))
+                    .child(
+                        view()
+                            .w_full()
+                            .grid()
+                            .grid_cols(move || {
+                                let w = store::content_w();
+                                if w < 500.0 {
+                                    1u16
+                                } else if w < 760.0 {
+                                    2u16
+                                } else {
+                                    3u16
+                                }
+                            })
+                            .gap_2()
+                            .child(each(
+                                move || filtered_fonts.get(),
+                                |fam| fam.clone(),
+                                |fam_sig, _| system_font_chip(fam_sig.get_untracked()),
+                            )),
+                    )
+            }),
+        )
+}
+
+fn system_font_chip(family: String) -> impl IntoElement {
+    let preview_stack = fonts::resolved_font_stack(FontPreset::Custom, Some(&family));
+    let fam_for_sel = family.clone();
+    let fam_for_click = family.clone();
+
+    let selected = computed(move || {
+        store::font_preset() == FontPreset::Custom
+            && store::custom_font_family().as_deref() == Some(fam_for_sel.as_str())
+    });
+
+    button()
+        .on_press(move || store::set_custom_system_font(&fam_for_click))
+        .cursor_pointer()
+        .w_full()
+        .min_w(px(0.0))
+        .h(px(34.0))
+        .px_2p5()
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(move || {
+            if selected.get() {
+                theme::accent_cyan()
+            } else {
+                theme::border_subtle()
+            }
+        })
+        .bg(move || {
+            if selected.get() {
+                theme::accent_cyan_dim()
+            } else {
+                theme::bg_card()
+            }
+        })
+        .hover(move |s| {
+            if selected.get() {
+                s.bg(theme::accent_cyan_hover())
+            } else {
+                s.bg(theme::bg_hover())
+                    .border_color(theme::border_default())
+            }
+        })
+        .active(|s| s.opacity(0.84))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_1p5()
+        .child(
+            text(family)
+                .font_family(preview_stack)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .truncate()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_color(move || {
+                    if selected.get() {
+                        theme::accent_cyan()
+                    } else {
+                        theme::text_primary()
+                    }
+                }),
+        )
+        .child(when(
+            move || selected.get(),
+            || svg_icon_adaptive(ICON_CHECK, 13.0, theme::accent_cyan()),
+        ))
+}
+
+// ---------------------------------------------------------------------------
+// Card 3 — Rendering & Performance
 // ---------------------------------------------------------------------------
 
 fn rendering_card() -> impl IntoElement {

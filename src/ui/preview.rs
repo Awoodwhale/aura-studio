@@ -524,6 +524,9 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
         let hover_id = ix.hovered_zone.get();
         let drag_id = ix.dragging_zone.get();
         let drag_override = ix.live_drag_pos.get();
+        let font_empty = store::canvas_font_spec(500, 12.0);
+        let font_pill = store::canvas_font_spec(600, 10.5);
+        let font_gpu_badge = store::canvas_font_spec(700, 8.5);
         let ctx = StageRenderCtx {
             w,
             h,
@@ -539,6 +542,9 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
             live_drag: drag_override.as_ref().map(|(id, x, y)| (id.as_str(), *x, *y)),
             hovered_edge: ix.hovered_edge.get(),
             resizing_edge: ix.resizing_edge.get().map(|(e, _, _, _)| e),
+            font_empty: &font_empty,
+            font_pill: &font_pill,
+            font_gpu_badge: &font_gpu_badge,
         };
         draw_3d_chassis_stage(&ctx)
     })
@@ -1974,6 +1980,9 @@ struct StageRenderCtx<'a> {
     live_drag: Option<(&'a str, f32, f32)>,
     hovered_edge: Option<ResizeEdge>,
     resizing_edge: Option<ResizeEdge>,
+    font_empty: &'a str,
+    font_pill: &'a str,
+    font_gpu_badge: &'a str,
 }
 
 fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
@@ -2057,7 +2066,7 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
     if ctx.cfg.zones.is_empty() {
         p = draw_chassis_front_glass_overlay(p, &m, &pal, master_avg, false);
         return p
-            .font("500 12px Segoe UI")
+            .font(ctx.font_empty)
             .fill_color(rgb(theme::palette_for(ctx.is_dark).text_muted))
             .text_align(CanvasTextAlign::Center)
             .text_baseline(CanvasTextBaseline::Middle)
@@ -2096,7 +2105,9 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
             | RenderPlacementMode::FanSide => {
                 draw_chassis_fan_assembly(p, &m, pl, zone, leds, blade_angle, active)
             }
-            RenderPlacementMode::GpuHorizontal => draw_3d_gpu_horizontal(p, &m, pl, leds, active),
+            RenderPlacementMode::GpuHorizontal => {
+                draw_3d_gpu_horizontal(p, &m, pl, leds, active, ctx.font_gpu_badge)
+            }
             RenderPlacementMode::GpuVertical => {
                 draw_3d_gpu_vertical(p, &m, pl, leds, blade_angle, active)
             }
@@ -2129,7 +2140,17 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
                 .get(pl.zone_index)
                 .map(Vec::as_slice)
                 .unwrap_or(empty_leds);
-            p = draw_zone_selection_overlay(p, &m, pl, zone, leds, flags, &pal, ctx.lang);
+            p = draw_zone_selection_overlay(
+                p,
+                &m,
+                pl,
+                zone,
+                leds,
+                flags,
+                &pal,
+                ctx.lang,
+                ctx.font_pill,
+            );
         }
     }
 
@@ -2141,6 +2162,7 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
         ctx.props,
         ctx.edit_layout,
         (ctx.hovered_edge, ctx.resizing_edge),
+        ctx.font_pill,
     )
 }
 
@@ -2151,6 +2173,7 @@ fn draw_chassis_resize_handles(
     props: ChassisProportions,
     edit_layout: bool,
     (hovered_edge, resizing_edge): (Option<ResizeEdge>, Option<ResizeEdge>),
+    font_pill: &str,
 ) -> Painter {
     let active_edge = resizing_edge.or(hovered_edge);
     let show_all = edit_layout || resizing_edge.is_some();
@@ -2254,7 +2277,7 @@ fn draw_chassis_resize_handles(
             rgba_u8(ar, ag, ab, 210),
             1.1,
         )
-        .font("600 10.5px Segoe UI")
+        .font(font_pill)
         .fill_color(rgb(pal.accent_hex))
         .text_align(CanvasTextAlign::Center)
         .text_baseline(CanvasTextBaseline::Middle)
@@ -3037,6 +3060,7 @@ fn draw_3d_gpu_horizontal(
     pl: &ResolvedZonePlacement,
     leds: &[[u8; 3]],
     active: bool,
+    font_gpu_badge: &str,
 ) -> Painter {
     let card_w = (m.body_l * 0.47).clamp(148.0, 252.0);
     let side_h = (m.case_h * 0.145).clamp(27.0, 34.0);
@@ -3192,7 +3216,7 @@ fn draw_3d_gpu_horizontal(
         rgba_u8(100, 116, 139, 130)
     };
     p = p
-        .font("700 8.5px Segoe UI")
+        .font(font_gpu_badge)
         .fill_color(logo_col)
         .text_align(CanvasTextAlign::Left)
         .text_baseline(CanvasTextBaseline::Middle)
@@ -3645,6 +3669,7 @@ fn draw_zone_selection_overlay(
     flags: SelectionFlags,
     pal: &StagePalette,
     lang: ResolvedLang,
+    font_pill: &str,
 ) -> Painter {
     let [ar, ag, ab] = pal.accent_rgb;
     let (stroke_col, lw, tint_alpha) = if flags.is_dragging {
@@ -3713,7 +3738,7 @@ fn draw_zone_selection_overlay(
     };
     path_circle(p.fill_color(dot_col), px_clamped + 9.0, py_clamped + pill_h * 0.5, 3.0)
         .fill()
-        .font("600 10.5px Segoe UI")
+        .font(font_pill)
         .fill_color(rgb(pal.pill_text))
         .text_align(CanvasTextAlign::Left)
         .text_baseline(CanvasTextBaseline::Middle)
