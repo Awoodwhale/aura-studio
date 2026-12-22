@@ -166,7 +166,7 @@ fn asus_conflict_banner(dismissed: Signal<bool>) -> impl IntoElement {
                                 .child(
                                     text(move || tr(store::lang(), TextKey::AsusGuardTitle))
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::accent_amber()),
                                 )
                                 .child(

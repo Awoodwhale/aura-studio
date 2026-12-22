@@ -23,7 +23,7 @@ pub fn card() -> View {
 pub fn section_title(label: impl Fn() -> &'static str + 'static) -> impl IntoElement {
     text(label)
         .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(FontWeight::MEDIUM)
         .text_color(theme::text_secondary())
 }
 
@@ -65,7 +65,7 @@ pub fn action_button(
         .child(
             text(label)
                 .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(if primary {
                     theme::accent_cyan()
                 } else {
@@ -147,7 +147,7 @@ pub fn labeled_slider(
                 .child(
                     text(value_text)
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .tabular_nums()
                         .text_color(theme::text_primary()),
                 ),
@@ -273,7 +273,7 @@ pub fn refresh_devices_button() -> impl IntoElement {
         .child(
             text(move || tr(store::lang(), TextKey::BtnReconnect))
                 .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::text_primary()),
         )
 }

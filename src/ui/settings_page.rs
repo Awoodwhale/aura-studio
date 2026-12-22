@@ -42,7 +42,7 @@ fn page_header() -> impl IntoElement {
         .child(
             text(move || tr(store::lang(), TextKey::SettingsTitle))
                 .text_xl()
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::text_primary()),
         )
         .child(
@@ -241,7 +241,7 @@ fn general_card() -> impl IntoElement {
                         .child(
                             text("Ctrl + Alt + L")
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .tabular_nums()
                                 .text_color(theme::accent_cyan()),
                         ),
@@ -457,7 +457,7 @@ fn typography_card() -> impl IntoElement {
                 .child(
                     text(move || tr(store::lang(), TextKey::LabelFontPreset))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_secondary()),
                 )
                 .child(
@@ -526,7 +526,7 @@ fn typography_specimen_box() -> impl IntoElement {
                                 .child(
                                     text(move || format!("{}%", store::font_scale().percent()))
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .tabular_nums()
                                         .text_color(theme::text_secondary()),
                                 ),
@@ -535,7 +535,7 @@ fn typography_specimen_box() -> impl IntoElement {
                 .child(
                     text(move || tr(store::lang(), TextKey::FontSpecimenHeadline))
                         .text_base()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 )
                 .child(
@@ -631,7 +631,7 @@ fn font_preset_card(preset: FontPreset) -> impl IntoElement {
                             text(move || tr(store::lang(), title_key))
                                 .font_family(own_stack)
                                 .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(move || {
                                     if selected() {
                                         theme::accent_cyan()
@@ -808,7 +808,7 @@ fn custom_font_section(
                         .child(
                             text(move || tr(store::lang(), TextKey::BtnImportFontFile))
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::accent_cyan()),
                         ),
                 )
@@ -1264,7 +1264,7 @@ fn pawnio_download_progress_panel(stage_sig: Memo<PawnIoInstallStage>) -> impl I
                             .unwrap_or_default()
                     })
                     .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .tabular_nums()
                     .text_color(theme::accent_cyan()),
                 ),
@@ -1510,7 +1510,7 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                                                 tr(store::lang(), TextKey::AsusGuardTitle)
                                             })
                                             .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(FontWeight::MEDIUM)
                                             .text_color(theme::accent_amber()),
                                         )
                                         .child(
@@ -1564,7 +1564,7 @@ fn diagnostics_and_guard_card() -> impl IntoElement {
                             .child(
                                 text(move || tr(store::lang(), TextKey::AsusGuardTitle))
                                     .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::text_primary()),
                             )
                             .child(
@@ -1792,7 +1792,7 @@ fn about_hero_header() -> impl IntoElement {
                     .child(
                         text(move || tr(store::lang(), TextKey::AboutBtnGitHub))
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::accent_cyan()),
                     )
                     .child(svg_icon_adaptive(
@@ -1904,7 +1904,7 @@ fn about_highlight_tile(
                 .child(
                     text(move || tr(store::lang(), title_key))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 )
                 .child(
@@ -1935,7 +1935,7 @@ fn about_project_info_table() -> impl IntoElement {
                     .child(
                         text(store::GITHUB_AUTHOR_NAME)
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::text_primary()),
                     )
                     .child(
@@ -2057,7 +2057,7 @@ fn about_project_info_table() -> impl IntoElement {
                 .child(
                     text(format!("v{}", env!("CARGO_PKG_VERSION")))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .tabular_nums()
                         .text_color(theme::text_muted()),
                 ),

@@ -203,7 +203,7 @@ fn nav_item(
                             text(move || tr(store::lang(), label_key))
                                 .truncate()
                                 .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(move || {
                                     if active() {
                                         theme::text_primary()
@@ -337,7 +337,7 @@ fn compact_footer_controls() -> impl IntoElement {
                 .child(
                     text(move || format!("{}%", store::current_effect().brightness))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .tabular_nums()
                         .text_color(theme::text_primary()),
                 )
@@ -378,7 +378,7 @@ fn compact_footer_controls() -> impl IntoElement {
                         format_controller_ratio(&st)
                     })
                     .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .tabular_nums()
                     .text_color(theme::text_primary()),
                 )
@@ -481,7 +481,7 @@ fn quick_brightness_control() -> impl IntoElement {
                 .child(
                     text(move || format!("{}%", store::current_effect().brightness))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .tabular_nums()
                         .text_color(theme::text_primary()),
                 ),
@@ -606,7 +606,7 @@ fn controller_status_chip() -> impl IntoElement {
                     })
                     .truncate()
                     .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::text_primary()),
                 )
                 .child(

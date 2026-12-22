@@ -71,7 +71,7 @@ fn brand_section() -> impl IntoElement {
                     text(move || tr(store::lang(), TextKey::BrandName))
                         .truncate()
                         .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 ),
         )
@@ -145,7 +145,7 @@ fn page_title_section() -> impl IntoElement {
             })
             .truncate()
             .text_sm()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .text_color(theme::text_primary()),
         )
 }
@@ -318,7 +318,7 @@ fn master_power_pill() -> impl IntoElement {
         .child(
             text(move || tr(store::lang(), TextKey::BtnMasterPower))
                 .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(move || {
                     if is_on() {
                         theme::accent_cyan()

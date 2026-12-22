@@ -158,7 +158,7 @@ fn zone_scope_bar() -> impl IntoElement {
                     .child(
                         text(move || tr(store::lang(), TextKey::ScopeSyncAll))
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(move || {
                                 if is_global() {
                                     theme::accent_cyan()
@@ -396,7 +396,7 @@ fn quick_sandbox_pill() -> impl IntoElement {
                 }
             })
             .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .text_color(move || {
                 if sandbox() {
                     theme::accent_amber()
@@ -429,7 +429,7 @@ fn sync_mode_segment(
     .child(
         text(move || tr(store::lang(), label_key))
             .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .text_color(move || {
                 if active() {
                     accent
@@ -556,7 +556,7 @@ fn draft_commit_buttons(compact: bool) -> impl IntoElement {
                 .child(
                     text(move || tr(store::lang(), TextKey::BtnDiscardDraft))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 ),
         )
@@ -583,7 +583,7 @@ fn draft_commit_buttons(compact: bool) -> impl IntoElement {
                 .child(
                     text(move || tr(store::lang(), TextKey::BtnApplyToHardware))
                         .text_xs()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_on_primary()),
                 ),
         )
@@ -802,7 +802,7 @@ fn effect_mode_tile(mode: EffectMode) -> impl IntoElement {
                             text(move || i18n::effect_mode_label(store::lang(), mode))
                                 .truncate()
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(move || {
                                     if active() {
                                         theme::accent_cyan()
@@ -885,7 +885,7 @@ fn studio_tuning_toolbar() -> impl IntoElement {
                                 format_scope_label(lang, &cfg, &tgt)
                             })
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(theme::text_primary()),
                         ),
                 )
@@ -944,7 +944,7 @@ fn studio_tuning_toolbar() -> impl IntoElement {
                         .child(
                             text(move || tr(store::lang(), TextKey::BtnTuningTutorial))
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(move || {
                                     if tutorial_open() {
                                         theme::accent_violet()
@@ -993,7 +993,7 @@ fn tutorial_panel_header(
                 .child(
                     text(move || tr(store::lang(), title_key))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 ),
         )
@@ -1249,7 +1249,7 @@ fn color_studio_card() -> impl IntoElement {
                                 .child(
                                     text(move || active_slot_rgb().to_hex())
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .tabular_nums()
                                         .text_color(theme::text_primary()),
                                 ),
@@ -1673,7 +1673,7 @@ fn motion_tuning_card() -> impl IntoElement {
                                 i18n::effect_mode_label(store::lang(), store::current_effect().mode)
                             })
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(move || {
                                 category_accent_adaptive(store::current_effect().mode.category())
                             }),
@@ -2045,7 +2045,7 @@ fn temperature_sync_panel() -> impl IntoElement {
                         .child(
                             text(move || tr(store::lang(), TextKey::LabelTempSource))
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::text_primary()),
                         ),
                 )
@@ -2063,7 +2063,7 @@ fn temperature_sync_panel() -> impl IntoElement {
                         }
                     })
                     .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .tabular_nums()
                     .text_color(theme::accent_amber()),
                 ),
@@ -2142,7 +2142,7 @@ fn audio_reactive_panel() -> impl IntoElement {
                         .child(
                             text(move || tr(store::lang(), TextKey::LabelAudioSensitivity))
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::text_primary()),
                         ),
                 )
@@ -2154,7 +2154,7 @@ fn audio_reactive_panel() -> impl IntoElement {
                         format!("{pct}%")
                     })
                     .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .tabular_nums()
                     .text_color(theme::accent_pink()),
                 ),

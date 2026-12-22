@@ -75,7 +75,7 @@ fn header_and_save_bar(
                 .child(
                     text(move || tr(store::lang(), TextKey::PresetsTitle))
                         .text_lg()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 )
                 .child(
@@ -126,7 +126,7 @@ fn header_and_save_bar(
                         .child(
                             text(move || tr(store::lang(), TextKey::BtnSavePreset))
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::accent_cyan()),
                         ),
                 )
@@ -161,7 +161,7 @@ fn subview_tab_button(
     .child(
         text(label)
             .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .tabular_nums()
             .text_color(color),
     )
@@ -239,7 +239,7 @@ fn subview_switcher_bar() -> impl IntoElement {
                         }
                     })
                     .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .tabular_nums()
                     .text_color(theme::text_secondary()),
                 )
@@ -597,7 +597,7 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                                     .min_w(px(0.0))
                                     .truncate()
                                     .text_xs()
-                                    .font_weight(FontWeight::BOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::text_primary()),
                                 )
                                 .child(
@@ -661,7 +661,7 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                                                                 }
                                                             })
                                                             .text_size(px(10.0))
-                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .font_weight(FontWeight::MEDIUM)
                                                             .text_color(move || {
                                                                 if gpu_only_act() {
                                                                     violet_badge_fg
@@ -691,7 +691,7 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                                                                     )
                                                                 })
                                                                 .text_size(px(10.0))
-                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .font_weight(FontWeight::MEDIUM)
                                                                 .text_color(violet_badge_fg),
                                                             )
                                                     },
@@ -1039,7 +1039,7 @@ fn recipes_guide_section() -> impl IntoElement {
                 .child(
                     text(move || tr(store::lang(), TextKey::GuideRecipesTitle))
                         .text_base()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 )
                 .child(
@@ -1096,7 +1096,7 @@ fn recipe_card(recipe: &'static SetupRecipe) -> impl IntoElement {
                         .child(
                             text(move || recipe.title(store::lang()))
                                 .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::text_primary()),
                         )
                         .child(
@@ -1166,7 +1166,7 @@ fn recipe_card(recipe: &'static SetupRecipe) -> impl IntoElement {
                         .child(
                             text(move || tr(store::lang(), TextKey::BtnApplyRecipe))
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::accent_cyan()),
                         )
                         .child(icons::svg_icon_adaptive(
@@ -1188,7 +1188,7 @@ fn parameter_tips_section() -> impl IntoElement {
                 .child(
                     text(move || tr(store::lang(), TextKey::GuideParamsTitle))
                         .text_base()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 )
                 .child(
@@ -1235,7 +1235,7 @@ fn param_tip_card(tip: &'static ParameterTip) -> impl IntoElement {
                 .child(
                     text(move || tip.name(store::lang()))
                         .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 )
                 .child(when(
@@ -1259,7 +1259,7 @@ fn param_tip_card(tip: &'static ParameterTip) -> impl IntoElement {
                             .child(
                                 text(move || if gamma_on() { "ON" } else { "OFF" })
                                     .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .tabular_nums()
                                     .text_color(move || {
                                         if gamma_on() {
@@ -1291,7 +1291,7 @@ fn param_tip_card(tip: &'static ParameterTip) -> impl IntoElement {
                 .child(
                     text(move || tip.sweet_spot(store::lang()))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .tabular_nums()
                         .text_color(theme::accent_cyan()),
                 ),
@@ -1299,7 +1299,7 @@ fn param_tip_card(tip: &'static ParameterTip) -> impl IntoElement {
         .child(
             text(move || tip.summary(store::lang()))
                 .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::text_primary()),
         )
         .child(

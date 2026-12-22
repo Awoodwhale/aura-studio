@@ -156,7 +156,7 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
                 .child(
                     text(move || tr(store::lang(), TextKey::PreviewTitle))
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 )
                 .child(
@@ -218,7 +218,7 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
                         .child(
                             text(move || tr(store::lang(), TextKey::ModePreviewSandbox))
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::accent_amber()),
                         )
                 })),
@@ -525,7 +525,7 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
         let drag_id = ix.dragging_zone.get();
         let drag_override = ix.live_drag_pos.get();
         let font_empty = store::canvas_font_spec(500, 12.0);
-        let font_pill = store::canvas_font_spec(600, 10.5);
+        let font_pill = store::canvas_font_spec(500, 10.5);
         let font_gpu_badge = store::canvas_font_spec(700, 8.5);
         let ctx = StageRenderCtx {
             w,
@@ -903,7 +903,7 @@ fn selected_target_pill() -> impl IntoElement {
                 }
             })
             .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .text_color(theme::accent_cyan()),
         )
 }
@@ -922,7 +922,7 @@ fn mount_selector_pills(
         .child(
             text(move || format!("{zone_name}:"))
                 .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::text_secondary())
                 .mr_1(),
         );

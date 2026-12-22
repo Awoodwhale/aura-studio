@@ -71,6 +71,7 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 - **Custom System Fonts & Local File Import**:
   - **System Font Picker**: `fonts::list_installed_system_fonts()` enumerates Windows DirectWrite families once into a `OnceLock` cache, excludes vertical `@`-prefixed, symbol, icon, novelty, and legacy bitmap-era faces, and pins curated modern/CJK/developer fonts to the top. The collapsible picker provides live case-insensitive search (capped at 60 chips inside a `210pt` `scroll()` view), rendering each chip in its own real typeface.
   - **Local File Import**: Supports `.ttf`, `.otf`, `.ttc`, `.woff`, and `.woff2` files up to `64 MiB` (`MAX_CUSTOM_FONT_BYTES`) via native `pick_paths` and dynamic `register_font(bytes)`.
+- **DirectWrite CJK Weight Hierarchy**: Standard UI emphasis (headings, navigation items, buttons, badges, effect tiles, and card labels) uses `FontWeight::MEDIUM` (`500`) instead of `FontWeight::SEMIBOLD` (`600`). Because `Noto Sans SC` omits a `600` face, DirectWrite snaps `600` up to `700` bold and bloats 12-14px CJK strokes, whereas `500` resolves cleanly to `500` Medium on `Noto Sans SC` and `600` SemiBold on `Segoe UI Variable Text`. `FontWeight::BOLD` (`700`) is reserved exclusively for pure-numeric telemetry KPI readouts and pure-Latin brand wordmarks (`Aura Studio`, `GEFORCE RTX`).
 - **Dynamic Canvas Fonts**: All Direct2D `canvas()` labels (`preview.rs` 3D chassis labels, resize proportion pill, and `GEFORCE RTX` badge; `devices_page.rs` BIOS fan curve axis ticks) consume `store::canvas_font_spec(...)` so canvas text tracks typography changes live.
 
 ---
@@ -83,8 +84,8 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 - **Titlebar Anatomy (`40.0pt` tall, `border_b_1`)**:
   1. **Left Brand Lockup** (width tracks sidebar `220px <-> 64px` with `pl(9.0)`):
      - Fixed `46px` emblem slot (centered at `x = 32px`, aligning vertically with sidebar icons) renders `app_logo_image(24.0)` from compile-time embedded `assets/logo.png` (`256×256`, RFC 4648 Base64 cached in `OnceLock` `DATA_URI`).
-     - `BrandName` (`text_sm`, `FontWeight::SEMIBOLD`) smoothly fades opacity (`180 ms`, ease-out) when collapsing to `64px`.
-  2. **Center-Left Active Page Heading**: Current route label (`NavLightingStudio` / `NavPresets` / `NavDevicesFans` / `NavSettings`) in `text_sm` semibold.
+     - `BrandName` (`text_sm`, `FontWeight::MEDIUM`) smoothly fades opacity (`180 ms`, ease-out) when collapsing to `64px`.
+  2. **Center-Left Active Page Heading**: Current route label (`NavLightingStudio` / `NavPresets` / `NavDevicesFans` / `NavSettings`) in `text_sm` medium (`500`).
   3. **Right Quick Controls** (`.window_drag(false)`, placed immediately left of Win11 caption buttons):
      - **`active_mode_pill()`**: `h(26pt)`, `max_w(220pt)`, `rounded_full`, clicks navigate to `AppPage::Presets`. Displays active preset/mode icon (`13pt`) + live `7pt` primary color dot + localized active preset name or effect mode name (or `PreviewLightsOff` when powered off).
      - **`master_power_pill()`**: `h(26pt)`, `rounded_full`, toggles `store::toggle_power()`. Displays power icon (`13pt`) + `BtnMasterPower` + `6pt` status dot (`accent_emerald` when on, `text_muted` when off).
@@ -99,7 +100,7 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 - **Navigation Items (`h(42.0)`, `rounded(9.0)`)**:
   - Active left indicator bar: `3×18px` pill in `accent_cyan`, `200 ms` opacity transition.
   - Fixed `46px` icon column (`17pt` SVG, dead-centered inside `64 - 16 = 48px` collapsed button).
-  - Major-category typography: **`text_sm`** + `FontWeight::SEMIBOLD`, `180 ms` opacity fade on collapse.
+  - Major-category typography: **`text_sm`** + `FontWeight::MEDIUM`, `180 ms` opacity fade on collapse.
   - Tooltip: `Placement::Right`, `delay(220.0 ms)` on every nav button and compact footer tile.
   - Settings amber dot (`7px`) appears automatically when `asus_conflict.has_lighting_conflict()` is true.
 - **Footer Modes**:

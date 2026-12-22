@@ -60,7 +60,7 @@ fn page_header() -> impl IntoElement {
                 .child(
                     text(move || tr(store::lang(), TextKey::DevicesTitle))
                         .text_xl()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(theme::text_primary()),
                 )
                 .child(
@@ -140,7 +140,7 @@ fn gpu_telemetry_card() -> impl IntoElement {
                                         }
                                     })
                                     .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .truncate()
                                     .text_color(theme::text_primary()),
                                 )
@@ -200,7 +200,7 @@ fn gpu_telemetry_card() -> impl IntoElement {
                                 .child(
                                     text(move || tr(store::lang(), TextKey::TelemetryGpuFans))
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::text_secondary()),
                                 ),
                         )
@@ -281,7 +281,7 @@ fn gpu_vendor_badge(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
                 }
             })
             .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .text_color(move || vendor_badge_colors(&gpu_sig.get().vendor).0),
         )
 }
@@ -538,7 +538,7 @@ fn gpu_fan_row(fan_sig: ReadSignal<GpuFanTelemetry>) -> impl IntoElement {
                                 }
                             })
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .tabular_nums()
                             .text_color(move || {
                                 if is_zero_rpm() {
@@ -684,7 +684,7 @@ fn motherboard_fans_card() -> impl IntoElement {
                         .child(
                             text(move || tr(store::lang(), TextKey::TelemetryMbFans))
                                 .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .truncate()
                                 .text_color(theme::text_primary()),
                         ),
@@ -835,7 +835,7 @@ fn motherboard_fans_card() -> impl IntoElement {
                                                                         .unwrap_or_default()
                                                                 })
                                                                 .text_xs()
-                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .font_weight(FontWeight::MEDIUM)
                                                                 .tabular_nums()
                                                                 .text_color(theme::accent_cyan())
                                                             },
@@ -1035,7 +1035,7 @@ fn motherboard_fans_card() -> impl IntoElement {
                                             }
                                         })
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::text_primary()),
                                     )
                                     .child(
@@ -1099,7 +1099,7 @@ fn motherboard_fans_card() -> impl IntoElement {
                                                                 .unwrap_or_default()
                                                         })
                                                         .text_xs()
-                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .font_weight(FontWeight::MEDIUM)
                                                         .tabular_nums()
                                                         .text_color(theme::accent_cyan())
                                                     },
@@ -1235,7 +1235,7 @@ fn bios_fan_curves_section(
                         .child(
                             text(move || tr(store::lang(), TextKey::SectionBiosFanCurves))
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::text_secondary()),
                         ),
                 )
@@ -1325,7 +1325,7 @@ fn bios_fan_profile_card(
                         .child(
                             text(move || profile_sig.get().name)
                                 .text_xs()
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::text_primary()),
                         ),
                 )
@@ -1363,7 +1363,7 @@ fn bios_fan_profile_card(
                                     .child(
                                         text(move || profile_sig.get().mode)
                                             .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(FontWeight::MEDIUM)
                                             .text_color(move || {
                                                 if is_auto() {
                                                     theme::text_secondary()
@@ -1472,7 +1472,7 @@ fn bios_fan_profile_card(
                                     None => String::new(),
                                 })
                                 .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .tabular_nums()
                                 .text_color(move || {
                                     if is_pump.get() {
@@ -1881,7 +1881,7 @@ fn mb_fan_tile(fan_sig: ReadSignal<MotherboardFanTelemetry>) -> impl IntoElement
                                     .child(
                                         text(move || tr(store::lang(), TextKey::TelemetryPumpBadge))
                                             .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(FontWeight::MEDIUM)
                                             .text_color(theme::accent_cyan()),
                                     )
                             },
@@ -1903,7 +1903,7 @@ fn mb_fan_tile(fan_sig: ReadSignal<MotherboardFanTelemetry>) -> impl IntoElement
                                 }
                             })
                             .text_xs()
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .tabular_nums()
                             .text_color(move || {
                                 if is_stopped.get() {
@@ -2023,7 +2023,7 @@ fn cpu_memory_card() -> impl IntoElement {
                                 .child(
                                     text(move || tr(store::lang(), TextKey::TelemetryCpu))
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::text_secondary()),
                                 ),
                         )
@@ -2044,7 +2044,7 @@ fn cpu_memory_card() -> impl IntoElement {
                         }
                     })
                     .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .truncate()
                     .text_color(theme::text_primary()),
                 )
@@ -2069,7 +2069,7 @@ fn cpu_memory_card() -> impl IntoElement {
                                         )
                                     })
                                     .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .tabular_nums()
                                     .text_color(theme::text_primary()),
                                 ),
@@ -2184,7 +2184,7 @@ fn cpu_memory_card() -> impl IntoElement {
                                 .child(
                                     text(move || tr(store::lang(), TextKey::TelemetryMemory))
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::text_secondary()),
                                 ),
                         )
@@ -2209,7 +2209,7 @@ fn cpu_memory_card() -> impl IntoElement {
                         }
                     })
                     .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .tabular_nums()
                     .text_color(theme::text_primary()),
                 )
@@ -2229,7 +2229,7 @@ fn cpu_memory_card() -> impl IntoElement {
                                 .child(
                                     text(move || format!("{}%", telem_sig.get().ram_load_pct))
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .tabular_nums()
                                         .text_color(theme::text_primary()),
                                 ),
@@ -2391,7 +2391,7 @@ fn controller_header_card(
                                 .child(
                                     text(move || entry_sig.get().1.display_name)
                                         .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .truncate()
                                         .text_color(theme::text_primary()),
                                 )
@@ -2609,7 +2609,7 @@ fn zone_card(zone_sig: ReadSignal<ZoneConfig>) -> impl IntoElement {
                                                 }
                                             })
                                             .text_sm()
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(FontWeight::MEDIUM)
                                             .truncate()
                                             .text_color(theme::text_primary()),
                                         ),
@@ -2679,7 +2679,7 @@ fn zone_card(zone_sig: ReadSignal<ZoneConfig>) -> impl IntoElement {
                                 .child(
                                     text(move || tr(store::lang(), TextKey::BtnTuneZone))
                                         .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::accent_cyan()),
                                 )
                                 .child(svg_icon_adaptive(
@@ -3026,7 +3026,7 @@ fn zone_calibration_accordion(
                                                 )
                                             })
                                             .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(FontWeight::MEDIUM)
                                             .tabular_nums()
                                             .text_color(theme::text_primary()),
                                         )
