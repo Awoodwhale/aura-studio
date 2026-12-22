@@ -71,6 +71,7 @@ pub struct TelemetrySnapshot {
     pub ram_load_pct: u32,
     pub gpu: Option<GpuTelemetry>,
     pub motherboard_fans: Vec<MotherboardFanTelemetry>,
+    pub idle_fan_headers: Vec<String>,
     pub fan_sensor_source: Option<String>,
     pub bios_fan_profiles: Vec<BiosFanProfile>,
     pub pawnio_state: PawnIoState,
@@ -140,6 +141,7 @@ impl TelemetryService {
                     ram_load_pct,
                     gpu: None,
                     motherboard_fans: Vec::new(),
+                    idle_fan_headers: Vec::new(),
                     fan_sensor_source: None,
                     bios_fan_profiles: Vec::new(),
                     pawnio_state: PawnIoState::Disabled,
@@ -274,6 +276,7 @@ impl TelemetryService {
                 let mut mb_fans = motherboard_fans::MotherboardFanReader::new();
                 let mut pawnio = pawnio::PawnIoReader::disabled();
                 let mut bios_loaded = false;
+                let mut bios_synced_with_pawnio = false;
 
                 loop {
                     let (should_poll, force_probe, bios_refresh, pawnio_enabled, pawnio_reprobe) = {
@@ -327,13 +330,30 @@ impl TelemetryService {
                         } else {
                             mb_fans.poll(force_probe)
                         };
-                        let updated_bios_profiles = if !bios_loaded || bios_refresh {
+                        let pawnio_state = pawnio.state().clone();
+                        let pawnio_connected =
+                            matches!(pawnio_state, PawnIoState::Connected { .. });
+                        let need_bios_update = !bios_loaded
+                            || bios_refresh
+                            || pawnio_toggled
+                            || pawnio_reprobe
+                            || (pawnio_connected != bios_synced_with_pawnio);
+                        let updated_bios_profiles = if need_bios_update {
                             bios_loaded = true;
-                            Some(bios_fan_curves::read_bios_fan_profiles())
+                            bios_synced_with_pawnio = pawnio_connected;
+                            let wmi_profiles = bios_fan_curves::read_bios_fan_profiles();
+                            let superio_profiles = if pawnio_enabled && pawnio_connected {
+                                pawnio.read_bios_curves()
+                            } else {
+                                Vec::new()
+                            };
+                            Some(bios_fan_curves::merge_bios_and_superio_profiles(
+                                wmi_profiles,
+                                superio_profiles,
+                            ))
                         } else {
                             None
                         };
-                        let pawnio_state = pawnio.state().clone();
 
                         {
                             let mut snap = svc.snapshot.lock().unwrap();
@@ -344,6 +364,7 @@ impl TelemetryService {
                             snap.ram_load_pct = ram_load_pct;
                             snap.gpu = gpu;
                             snap.motherboard_fans = mb.fans;
+                            snap.idle_fan_headers = mb.idle_headers;
                             snap.fan_sensor_source = mb.source;
                             if let Some(profiles) = updated_bios_profiles {
                                 snap.bios_fan_profiles = profiles;

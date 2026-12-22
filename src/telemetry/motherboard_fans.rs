@@ -58,17 +58,20 @@ const WMI_NEXT_TIMEOUT_MS: i32 = 2000;
 const RPC_C_AUTHN_WINNT: u32 = 10;
 const RPC_C_AUTHZ_NONE: u32 = 0;
 
-/// Live RPM reading for a single motherboard / case / AIO cooling fan header.
+/// Live RPM reading (and optional PWM duty %) for a single motherboard / case / AIO cooling fan header.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MotherboardFanTelemetry {
     pub name: String,
     pub rpm: u32,
+    pub duty_pct: Option<u8>,
 }
 
-/// Snapshot of motherboard/case cooling fans and CPU temperature from an active user-mode provider.
+/// Snapshot of motherboard/case cooling fans and CPU temperature from an active provider.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MotherboardSensorsSnapshot {
     pub fans: Vec<MotherboardFanTelemetry>,
+    /// Detected BIOS-configured motherboard headers currently reporting 0 RPM (not yet spun up).
+    pub idle_headers: Vec<String>,
     pub cpu_temp_c: Option<f32>,
     pub source: Option<String>,
 }
@@ -196,6 +199,7 @@ fn build_snapshot(
                 fans.push(MotherboardFanTelemetry {
                     name: label.to_string(),
                     rpm,
+                    duty_pct: None,
                 });
             }
         } else if r.is_temp {
@@ -231,6 +235,7 @@ fn build_snapshot(
 
     Some(MotherboardSensorsSnapshot {
         fans,
+        idle_headers: Vec::new(),
         cpu_temp_c,
         source: Some(source_name.to_string()),
     })
@@ -786,6 +791,7 @@ impl MotherboardFanReader {
         if let Some(temp_c) = hwinfo_temp_fallback {
             return MotherboardSensorsSnapshot {
                 fans: Vec::new(),
+                idle_headers: Vec::new(),
                 cpu_temp_c: Some(temp_c),
                 source: Some("HWiNFO64 Shared Memory".to_string()),
             };
@@ -813,14 +819,28 @@ pub fn merge_pawnio_and_usermode(
         if p.cpu_temp_c.is_none() {
             p.cpu_temp_c = usermode.cpu_temp_c;
         }
+        if p.idle_headers.is_empty() {
+            p.idle_headers = usermode.idle_headers;
+        }
         return p;
     }
     if !usermode.fans.is_empty() {
         return MotherboardSensorsSnapshot {
             fans: usermode.fans,
+            idle_headers: if !usermode.idle_headers.is_empty() {
+                usermode.idle_headers
+            } else {
+                p.idle_headers
+            },
             cpu_temp_c: p.cpu_temp_c.or(usermode.cpu_temp_c),
             source: usermode.source.or(p.source),
         };
+    }
+    if p.cpu_temp_c.is_none() {
+        p.cpu_temp_c = usermode.cpu_temp_c;
+    }
+    if p.idle_headers.is_empty() {
+        p.idle_headers = usermode.idle_headers;
     }
     p
 }
@@ -1030,18 +1050,22 @@ mod tests {
                 MotherboardFanTelemetry {
                     name: "CPU Fan".to_string(),
                     rpm: 1186,
+                    duty_pct: None,
                 },
                 MotherboardFanTelemetry {
                     name: "CHA_FAN1".to_string(),
                     rpm: 940,
+                    duty_pct: None,
                 },
                 MotherboardFanTelemetry {
                     name: "AIO Pump".to_string(),
                     rpm: 2650,
+                    duty_pct: None,
                 },
                 MotherboardFanTelemetry {
                     name: "CHA_FAN3".to_string(),
                     rpm: 0,
+                    duty_pct: None,
                 },
             ]
         );
@@ -1152,7 +1176,9 @@ mod tests {
             fans: vec![MotherboardFanTelemetry {
                 name: "CHA_FAN1".to_string(),
                 rpm: 950,
+                duty_pct: None,
             }],
+            idle_headers: vec!["CHA_FAN3".to_string()],
             cpu_temp_c: Some(52.0),
             source: Some("HWiNFO64 Shared Memory".to_string()),
         };
@@ -1163,12 +1189,14 @@ mod tests {
             usermode
         );
 
-        // 2. Full PawnIO readings override user-mode completely
+        // 2. Full PawnIO readings override user-mode completely (preserving duty_pct & idle_headers)
         let full_pawnio = MotherboardSensorsSnapshot {
             fans: vec![MotherboardFanTelemetry {
-                name: "CPU_FAN".to_string(),
-                rpm: 1250,
+                name: "AIO_PUMP".to_string(),
+                rpm: 1420,
+                duty_pct: Some(46),
             }],
+            idle_headers: vec!["CPU_FAN".to_string(), "CPU_OPT".to_string()],
             cpu_temp_c: Some(58.5),
             source: Some("PawnIO".to_string()),
         };
@@ -1180,13 +1208,28 @@ mod tests {
         // 3. Partial PawnIO (CPU temp only) keeps user-mode fans + PawnIO CPU temp
         let cpu_only_pawnio = MotherboardSensorsSnapshot {
             fans: Vec::new(),
+            idle_headers: Vec::new(),
             cpu_temp_c: Some(61.0),
             source: Some("PawnIO".to_string()),
         };
         let merged = merge_pawnio_and_usermode(Some(cpu_only_pawnio), usermode);
         assert_eq!(merged.fans.len(), 1);
         assert_eq!(merged.fans[0].name, "CHA_FAN1");
+        assert_eq!(merged.idle_headers, vec!["CHA_FAN3".to_string()]);
         assert_eq!(merged.cpu_temp_c, Some(61.0));
         assert_eq!(merged.source.as_deref(), Some("HWiNFO64 Shared Memory"));
+
+        // 4. PawnIO with idle headers only (no spinning fans) preserves idle_headers when usermode is empty
+        let idle_only_pawnio = MotherboardSensorsSnapshot {
+            fans: Vec::new(),
+            idle_headers: vec!["CPU_FAN".to_string(), "CHA_FAN3".to_string()],
+            cpu_temp_c: Some(44.0),
+            source: Some("PawnIO".to_string()),
+        };
+        let merged_idle = merge_pawnio_and_usermode(
+            Some(idle_only_pawnio.clone()),
+            MotherboardSensorsSnapshot::default(),
+        );
+        assert_eq!(merged_idle, idle_only_pawnio);
     }
 }

@@ -13,6 +13,8 @@
 //! Gracefully returns an empty `Vec` on non-ASUS boards, missing `ASUSManagement`,
 //! or `WBEM_E_ACCESS_DENIED` without panicking or emitting error spam.
 
+use std::collections::HashSet;
+
 use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_FALSE, S_OK};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -172,6 +174,93 @@ pub fn sample_curve_duty(points: &[FanCurvePoint], temp_c: f32) -> Option<f32> {
         }
     }
     Some(last.duty_pct as f32)
+}
+
+/// Natural ordering key for motherboard cooling headers:
+/// `AIO_PUMP` -> `W_PUMP+` -> `CPU_FAN` -> `CPU_OPT` -> `CHA_FAN1..` -> `FAN_1..` -> others.
+pub(crate) fn fan_header_sort_key(name: &str) -> (u8, u32, String) {
+    let upper = name.trim().to_ascii_uppercase();
+    let numeric_suffix = upper
+        .rsplit(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|digits| (!digits.is_empty()).then(|| digits.parse::<u32>().ok()).flatten())
+        .unwrap_or(u32::MAX);
+
+    let rank = if upper == "AIO_PUMP" || (upper.contains("AIO") && upper.contains("PUMP")) {
+        0
+    } else if upper.starts_with("W_PUMP") || upper.contains("WATER_PUMP") {
+        1
+    } else if upper == "CPU_FAN" || upper == "CPU" {
+        2
+    } else if upper == "CPU_OPT" {
+        3
+    } else if upper.starts_with("CHA_FAN") || upper.starts_with("SYS_FAN") {
+        4
+    } else if upper.starts_with("FAN_") {
+        5
+    } else {
+        6
+    };
+
+    (rank, numeric_suffix, upper)
+}
+
+/// Merge pure user-mode ASUS WMI BIOS Q-Fan profiles with optional read-only SuperIO
+/// SmartFan IV hardware profiles.
+///
+/// - Matches headers case-insensitively by `name` (e.g. `CPU_FAN`, `CHA_FAN1`, `AIO_PUMP`).
+/// - When both sources provide the same header:
+///   - Keeps WMI `mode`, `profile`, `temp_source` (falling back to SuperIO when empty), and
+///     `low_limit_rpm`.
+///   - Keeps WMI `curve_points` when non-empty and at least as detailed as SuperIO
+///     (e.g. 8-point `CPU_FAN` curve); otherwise fills in SuperIO's real hardware SmartFan IV
+///     curve points (fixing chassis headers whose WMI curves are empty in `STANDARD` mode).
+/// - Appends headers exposed only by SuperIO (such as `AIO_PUMP`) with guaranteed-unique
+///   `header_id` values so UI keyed lists never collide.
+/// - Sorts the merged list in natural cooling priority order (`AIO_PUMP` / `W_PUMP+` /
+///   `CPU_FAN` / `CPU_OPT` first, then `CHA_FAN1..`, then any others).
+pub fn merge_bios_and_superio_profiles(
+    wmi: Vec<BiosFanProfile>,
+    superio: Vec<BiosFanProfile>,
+) -> Vec<BiosFanProfile> {
+    let mut merged = wmi;
+    let mut used_ids: HashSet<u8> = merged.iter().map(|p| p.header_id).collect();
+    let mut next_synthetic_id: u8 = 100;
+
+    for mut sio in superio {
+        if let Some(existing) = merged
+            .iter_mut()
+            .find(|p| p.name.eq_ignore_ascii_case(&sio.name))
+        {
+            if existing.mode.trim().is_empty() && !sio.mode.trim().is_empty() {
+                existing.mode = sio.mode;
+            }
+            if existing.profile.trim().is_empty() && !sio.profile.trim().is_empty() {
+                existing.profile = sio.profile;
+            }
+            if existing.temp_source.trim().is_empty() && !sio.temp_source.trim().is_empty() {
+                existing.temp_source = sio.temp_source;
+            }
+            let keep_wmi_curve = !existing.curve_points.is_empty()
+                && existing.curve_points.len() >= sio.curve_points.len();
+            if !keep_wmi_curve && !sio.curve_points.is_empty() {
+                existing.curve_points = sio.curve_points;
+            }
+        } else {
+            if used_ids.contains(&sio.header_id) {
+                while used_ids.contains(&next_synthetic_id) {
+                    next_synthetic_id = next_synthetic_id.wrapping_add(1);
+                }
+                sio.header_id = next_synthetic_id;
+                next_synthetic_id = next_synthetic_id.wrapping_add(1);
+            }
+            used_ids.insert(sio.header_id);
+            merged.push(sio);
+        }
+    }
+
+    merged.sort_by_key(|p| fan_header_sort_key(&p.name));
+    merged
 }
 
 // ---------------------------------------------------------------------------
@@ -353,6 +442,16 @@ fn find_asus_management_object_path(services: &IWbemServices) -> Option<String> 
         let query = BSTR::from("SELECT InstanceName FROM ASUSManagement");
         let flags = WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY;
         let enumerator: IEnumWbemClassObject = services.ExecQuery(&wql, &query, flags, None).ok()?;
+        let _ = CoSetProxyBlanket(
+            &enumerator,
+            RPC_C_AUTHN_WINNT,
+            RPC_C_AUTHZ_NONE,
+            PCWSTR::null(),
+            RPC_C_AUTHN_LEVEL_PKT_PRIVACY,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+            None,
+            EOAC_NONE,
+        );
 
         let mut objects: [Option<IWbemClassObject>; 4] = Default::default();
         let mut returned = 0u32;
@@ -717,6 +816,182 @@ mod tests {
         assert_eq!(sample_curve_duty(&pts, 40.0), Some(40.0));
         assert_eq!(sample_curve_duty(&pts, 65.0), Some(80.0));
         assert_eq!(sample_curve_duty(&pts, 110.0), Some(100.0));
+    }
+
+    #[test]
+    fn merge_bios_and_superio_preserves_cpu_8pt_fills_chassis_and_appends_aio_pump() {
+        let cpu_wmi_curve: Vec<FanCurvePoint> = [
+            (20, 20),
+            (30, 26),
+            (40, 34),
+            (50, 45),
+            (60, 60),
+            (67, 80),
+            (70, 100),
+            (100, 100),
+        ]
+        .into_iter()
+        .map(|(temp_c, duty_pct)| FanCurvePoint { temp_c, duty_pct })
+        .collect();
+
+        let wmi = vec![
+            BiosFanProfile {
+                header_id: 0,
+                name: "CPU_FAN".to_string(),
+                mode: "PWM".to_string(),
+                profile: "MANUAL".to_string(),
+                temp_source: "CPU".to_string(),
+                low_limit_rpm: 200,
+                curve_points: cpu_wmi_curve.clone(),
+            },
+            BiosFanProfile {
+                header_id: 1,
+                name: "CHA_FAN1".to_string(),
+                mode: "PWM".to_string(),
+                profile: "STANDARD".to_string(),
+                temp_source: String::new(),
+                low_limit_rpm: 200,
+                curve_points: Vec::new(),
+            },
+            BiosFanProfile {
+                header_id: 2,
+                name: "CHA_FAN2".to_string(),
+                mode: "PWM".to_string(),
+                profile: "STANDARD".to_string(),
+                temp_source: "CPU".to_string(),
+                low_limit_rpm: 200,
+                curve_points: Vec::new(),
+            },
+            BiosFanProfile {
+                header_id: 3,
+                name: "CHA_FAN3".to_string(),
+                mode: "PWM".to_string(),
+                profile: "STANDARD".to_string(),
+                temp_source: "CPU".to_string(),
+                low_limit_rpm: 200,
+                curve_points: Vec::new(),
+            },
+        ];
+
+        let mk_pts = |raw: &[(u8, u8)]| -> Vec<FanCurvePoint> { normalize_curve_points(raw) };
+        let superio = vec![
+            BiosFanProfile {
+                header_id: 100,
+                name: "CHA_FAN1".to_string(),
+                mode: "PWM".to_string(),
+                profile: "SMARTFAN".to_string(),
+                temp_source: "CPU".to_string(),
+                low_limit_rpm: 0,
+                curve_points: mk_pts(&[(20, 20), (30, 26), (40, 34), (50, 45)]),
+            },
+            BiosFanProfile {
+                header_id: 101,
+                name: "CPU_FAN".to_string(),
+                mode: "PWM".to_string(),
+                profile: "SMARTFAN".to_string(),
+                temp_source: "CPU".to_string(),
+                low_limit_rpm: 0,
+                curve_points: mk_pts(&[(20, 20), (30, 26), (40, 34), (50, 45)]),
+            },
+            BiosFanProfile {
+                header_id: 102,
+                name: "CHA_FAN2".to_string(),
+                mode: "PWM".to_string(),
+                profile: "SMARTFAN".to_string(),
+                temp_source: "CPU".to_string(),
+                low_limit_rpm: 0,
+                curve_points: mk_pts(&[(20, 20), (30, 26), (40, 34), (50, 45)]),
+            },
+            BiosFanProfile {
+                header_id: 103,
+                name: "CHA_FAN3".to_string(),
+                mode: "PWM".to_string(),
+                profile: "SMARTFAN".to_string(),
+                temp_source: "CPU".to_string(),
+                low_limit_rpm: 0,
+                curve_points: mk_pts(&[(20, 60), (30, 63), (40, 67), (50, 73)]),
+            },
+            BiosFanProfile {
+                header_id: 106,
+                name: "AIO_PUMP".to_string(),
+                mode: "PWM".to_string(),
+                profile: "SMARTFAN".to_string(),
+                temp_source: "CPU".to_string(),
+                low_limit_rpm: 0,
+                curve_points: mk_pts(&[(40, 40), (50, 60), (55, 80), (65, 90)]),
+            },
+        ];
+
+        let merged = merge_bios_and_superio_profiles(wmi, superio);
+        let names: Vec<&str> = merged.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["AIO_PUMP", "CPU_FAN", "CHA_FAN1", "CHA_FAN2", "CHA_FAN3"]
+        );
+
+        // AIO_PUMP appended from SuperIO with custom 4-point curve and unique header_id
+        assert_eq!(merged[0].header_id, 106);
+        assert_eq!(merged[0].curve_points.len(), 4);
+        assert_eq!(merged[0].curve_points[0], FanCurvePoint { temp_c: 40, duty_pct: 40 });
+        assert_eq!(merged[0].curve_points[3], FanCurvePoint { temp_c: 65, duty_pct: 90 });
+
+        // CPU_FAN preserves WMI's 8-point curve, profile, and low_limit_rpm
+        assert_eq!(merged[1].header_id, 0);
+        assert_eq!(merged[1].profile, "MANUAL");
+        assert_eq!(merged[1].low_limit_rpm, 200);
+        assert_eq!(merged[1].curve_points, cpu_wmi_curve);
+
+        // CHA_FAN1..3 keep WMI metadata ("STANDARD", 200 RPM) while filling curves & empty temp_source from SuperIO
+        assert_eq!(merged[2].name, "CHA_FAN1");
+        assert_eq!(merged[2].profile, "STANDARD");
+        assert_eq!(merged[2].temp_source, "CPU");
+        assert_eq!(merged[2].low_limit_rpm, 200);
+        assert_eq!(merged[2].curve_points.len(), 4);
+
+        assert_eq!(merged[4].name, "CHA_FAN3");
+        assert_eq!(merged[4].curve_points[0], FanCurvePoint { temp_c: 20, duty_pct: 60 });
+        assert_eq!(merged[4].curve_points[3], FanCurvePoint { temp_c: 50, duty_pct: 73 });
+
+        // All header_ids must be strictly unique for keyed UI rendering
+        let ids: HashSet<u8> = merged.iter().map(|p| p.header_id).collect();
+        assert_eq!(ids.len(), merged.len());
+    }
+
+    #[test]
+    fn merge_bios_and_superio_dedups_colliding_header_ids_and_handles_empty_sides() {
+        let wmi = vec![BiosFanProfile {
+            header_id: 1,
+            name: "CHA_FAN1".to_string(),
+            mode: "PWM".to_string(),
+            profile: "STANDARD".to_string(),
+            temp_source: "CPU".to_string(),
+            low_limit_rpm: 200,
+            curve_points: Vec::new(),
+        }];
+        // Deliberate colliding header_id = 1 on an appended SuperIO profile
+        let superio = vec![BiosFanProfile {
+            header_id: 1,
+            name: "AIO_PUMP".to_string(),
+            mode: "PWM".to_string(),
+            profile: "SMARTFAN".to_string(),
+            temp_source: "CPU".to_string(),
+            low_limit_rpm: 0,
+            curve_points: normalize_curve_points(&[(40, 40), (65, 90)]),
+        }];
+        let merged = merge_bios_and_superio_profiles(wmi.clone(), superio.clone());
+        assert_eq!(merged.len(), 2);
+        assert_ne!(merged[0].header_id, merged[1].header_id);
+        assert_eq!(merged[0].name, "AIO_PUMP");
+
+        // Empty SuperIO preserves WMI cleanly
+        let wmi_only = merge_bios_and_superio_profiles(wmi, Vec::new());
+        assert_eq!(wmi_only.len(), 1);
+        assert_eq!(wmi_only[0].name, "CHA_FAN1");
+
+        // Empty WMI preserves SuperIO cleanly
+        let sio_only = merge_bios_and_superio_profiles(Vec::new(), superio);
+        assert_eq!(sio_only.len(), 1);
+        assert_eq!(sio_only[0].name, "AIO_PUMP");
     }
 
     #[test]

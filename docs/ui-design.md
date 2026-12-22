@@ -109,8 +109,10 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 | `src/ui/presets_page.rs` | Setup Recipes Grid (`8` recipes) | `< 700pt` -> `1` col; `>= 700pt` -> `2` cols |
 | `src/ui/presets_page.rs` | Parameter Tips Grid (`5` tips) | `< 620pt` -> `1` col; `< 940pt` -> `2` cols; `>= 940pt` -> `3` cols |
 | `src/ui/devices_page.rs` | GPU KPI Metric Tiles (Temp / Load / Power / VRAM) | `< 640pt` -> `2` cols (`2×2`); `>= 640pt` -> `4` cols |
-| `src/ui/devices_page.rs` | Motherboard / Case Fan RPM Tiles | `< 620pt` -> `1` col; `>= 620pt` -> `2` cols |
+| `src/ui/devices_page.rs` | Motherboard / Case Fan & AIO Pump Tiles (+ idle headers strip) | `< 620pt` -> `1` col; `>= 620pt` -> `2` cols |
+| `src/ui/devices_page.rs` | BIOS / SuperIO Fan Curve Cards | `< 740pt` -> `1` col; `>= 740pt` -> `2` cols |
 | `src/ui/devices_page.rs` | CPU & Memory Telemetry Cards | `< 680pt` -> `1` col; `>= 680pt` -> `2` cols |
+| `src/ui/settings_page.rs` | About Showcase Core Highlights Grid (`4` tiles) | `< 620pt` -> `1` col; `>= 620pt` -> `2` cols |
 
 ---
 
@@ -246,6 +248,17 @@ stateDiagram-v2
 - Shared by `devices_page.rs` header and `settings_page.rs` Hardware Diagnostics card.
 - Triggers `store::refresh_devices()` and switches icon wrapper via `when(store::is_refreshing, ...)` between `.animate_spin()` (border tinted `accent_cyan`) and `.animate_none()`.
 - Backed by a `450 ms` minimum spin floor (`MIN_REFRESH_SPIN_DURATION`) so fast reconnects still give clear visual feedback without flickering.
+
+### Devices Cooling Cards & Settings -> About Open-Source Showcase
+
+- **AIO Pump, PWM Duty & Idle Headers (`src/ui/devices_page.rs`)**:
+  - `mb_fan_tile()` distinguishes pump headers (`AIO_PUMP`, `W_PUMP+`) with `ICON_AIO_PUMP`, a compact cyan `TelemetryPumpBadge` pill, and a cyan-to-violet bar (`ICON_FAN` and emerald-to-cyan for fans). When `MotherboardFanTelemetry.duty_pct` is present, it displays an adaptive `{pct}%` pill beside `{rpm} RPM` and drives the bar directly from PWM duty % (falling back to RPM ratio when absent).
+  - Underneath the active fan grid (or standalone when all detected headers sit at 0 RPM), `idle_fan_headers_strip()` lists `TelemetrySnapshot.idle_fan_headers` as compact muted `{hdr} · 0 RPM` pills (`bg_surface()` + `border_subtle()`).
+  - `bios_fan_curves_section()` renders merged WMI + SuperIO profiles, switches its header badge to `BiosFanSuperIoBadge` whenever hardware curves (`header_id >= 100`) are present, uses `ICON_AIO_PUMP` / `ICON_FAN`, and attaches a live `{rpm} RPM` (or `{rpm} RPM · {pct}%`) pill in each curve card's metadata row when a matching active header is spinning.
+- **Settings -> About Open-Source Showcase (`src/ui/settings_page.rs::about_card`)**:
+  - Hero header with `48pt` embedded emblem, version + Open-Source pills, tagline, and quick action buttons (`GitHub`, `Releases`, `Issues`) powered by `store::open_external_url()`.
+  - Responsive 2-column (`1-col` `< 620pt`) 4-tile core highlights grid covering Pure Rust engine, ARGB + GPU sync, 3D aquarium preview, and Anti-Cheat safe user-mode architecture.
+  - Structured project info table with author link (`@Awoodwhale`), clickable repository link paired with a 1-click Copy URL button (`store::copy_repo_url()`), runtime stack summary, and live telemetry mode indicator (User-Mode vs PawnIO).
 
 ### 4-Language Localization Rules (`src/i18n.rs` & `src/engine/presets_catalog.rs`)
 

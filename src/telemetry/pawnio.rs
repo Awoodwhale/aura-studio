@@ -27,11 +27,15 @@ use windows::Win32::Foundation::{
     CloseHandle, FreeLibrary, HANDLE, HMODULE, WAIT_ABANDONED, WAIT_OBJECT_0,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Threading::{
     CreateMutexW, OpenMutexW, ReleaseMutex, SYNCHRONIZATION_ACCESS_RIGHTS, WaitForSingleObject,
 };
 use windows::core::{PCSTR, PCWSTR, w};
 
+use crate::telemetry::bios_fan_curves::{
+    BiosFanProfile, FanCurvePoint, fan_header_sort_key, normalize_curve_points,
+};
 use crate::telemetry::motherboard_fans::{MotherboardFanTelemetry, MotherboardSensorsSnapshot};
 
 /// Minimum time between missing-driver or missing-module re-probes during background polling.
@@ -72,14 +76,27 @@ const NUVOTON_ESIO_PAGE_RELEASED: u8 = 0xFF;
 
 // Nuvoton NCT6779D / NCT6791D..NCT6799D / NCT6701D 13-bit fan counter registers (Bank 4).
 const NCT679X_FAN_COUNT_REGS: &[u16] = &[0x4B0, 0x4B2, 0x4B4, 0x4B6, 0x4B8, 0x4BA, 0x4CC];
-const NCT679X_FAN_LABELS: &[&str] = &[
-    "CPU_FAN",
-    "CHA_FAN1",
-    "CHA_FAN2",
-    "CHA_FAN3",
-    "CHA_FAN4",
-    "AIO_PUMP",
-    "CHA_FAN5",
+
+// Nuvoton NCT6797D / NCT6798D / NCT6799D / NCT6701D / NCT6796DR live PWM output registers.
+const NCT679X_PWM_OUT_REGS: &[u16] = &[0x001, 0x003, 0x011, 0x013, 0x015, 0xA09, 0xB09];
+// Pre-NCT6797 banked Nuvoton chips (NCT6779D / NCT6791D..NCT6796D) live PWM output registers.
+const NCT679X_LEGACY_PWM_OUT_REGS: &[u16] = &[0x001, 0x003, 0x011, 0x013, 0x015, 0x017, 0x029];
+
+// Nuvoton BankedIndexed SmartFan IV control bank per channel (indices 0..7).
+const NCT679X_SMARTFAN_BANKS: &[u8] = &[0x01, 0x02, 0x03, 0x08, 0x09, 0x0A, 0x0B];
+
+// Verified ASUS Nuvoton BankedIndexed channel mappings (aligned with LibreHardwareMonitor & live SmartFan IV banks).
+const ASUS_7CH_FAN_LABELS: &[&str] = &[
+    "CHA_FAN1", "CPU_FAN", "CHA_FAN2", "CHA_FAN3", "CPU_OPT", "W_PUMP+", "AIO_PUMP",
+];
+const ASUS_B850M_PLUS_II_FAN_LABELS: &[&str] = &[
+    "CHA_FAN1", "CPU_FAN", "CHA_FAN2", "CHA_FAN3", "CPU_OPT", "AIO_PUMP", "W_PUMP+",
+];
+const ASUS_6CH_FAN_LABELS: &[&str] = &[
+    "CHA_FAN1", "CPU_FAN", "CHA_FAN2", "CHA_FAN3", "CPU_OPT", "AIO_PUMP",
+];
+const GENERIC_7CH_FAN_LABELS: &[&str] = &[
+    "FAN_1", "FAN_2", "FAN_3", "FAN_4", "FAN_5", "FAN_6", "FAN_7",
 ];
 
 // Nuvoton NCT6683D / NCT6686D / NCT6687D eSIO 16-bit RPM registers.
@@ -307,6 +324,223 @@ pub fn decode_nuvoton_esio_fan_rpm(high: u8, low: u8) -> Option<u32> {
     }
     let rpm = ((high as u32) << 8) | (low as u32);
     (rpm <= MAX_SANE_FAN_RPM).then_some(rpm)
+}
+
+/// Convert a raw Nuvoton 8-bit PWM register value (`0..=255`) into rounded duty percentage (`0..=100`).
+pub fn decode_nuvoton_pwm_duty_pct(raw: u8) -> u8 {
+    ((raw as u32 * 100 + 127) / 255).min(100) as u8
+}
+
+/// Map a Nuvoton SmartFan IV temperature source register (`(bank << 8) | 0x00`) to a concise label.
+pub fn decode_nuvoton_temp_source(temp_src: u8) -> &'static str {
+    match temp_src {
+        0x10..=0x1F => "CPU",
+        0x01 => "MB",
+        0x02 => "CPU",
+        _ => "Sensor",
+    }
+}
+
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.len() > h.len() {
+        return false;
+    }
+    h.windows(n.len())
+        .any(|w| w.iter().zip(n).all(|(a, b)| a.eq_ignore_ascii_case(b)))
+}
+
+/// Return true when SMBIOS baseboard manufacturer identifies an ASUS motherboard.
+pub fn is_asus_board(manufacturer: &str) -> bool {
+    contains_ascii_ci(manufacturer, "asus")
+}
+
+/// Select the accurate Nuvoton `BankedIndexed` fan header label table from SMBIOS baseboard
+/// manufacturer, product model, and SuperIO fan channel count.
+pub fn nuvoton_fan_labels(
+    manufacturer: &str,
+    product: &str,
+    fan_count: usize,
+) -> &'static [&'static str] {
+    let table = if is_asus_board(manufacturer) {
+        if contains_ascii_ci(product, "B850M-PLUS II") {
+            ASUS_B850M_PLUS_II_FAN_LABELS
+        } else if fan_count >= 7 {
+            ASUS_7CH_FAN_LABELS
+        } else {
+            ASUS_6CH_FAN_LABELS
+        }
+    } else {
+        GENERIC_7CH_FAN_LABELS
+    };
+    let n = fan_count.min(table.len());
+    &table[..n]
+}
+
+/// Determine whether a Nuvoton `BankedIndexed` channel is a real BIOS-configured motherboard header
+/// (so 0 RPM headers like `CPU_FAN`, `CHA_FAN3`, or `CPU_OPT` can be reported as idle headers
+/// while unpopulated phantom channels such as `W_PUMP+` on mATX boards stay hidden).
+pub fn is_nuvoton_header_configured(mode_reg: Option<u8>, label: &str, is_asus: bool) -> bool {
+    if let Some(m) = mode_reg {
+        let mode_bits = m & 0x70;
+        if matches!(mode_bits, 0x10 | 0x20 | 0x40) {
+            return true;
+        }
+    }
+    if is_asus && matches!(label, "CPU_FAN" | "CPU_OPT" | "AIO_PUMP") {
+        return true;
+    }
+    false
+}
+
+/// Pure read-only snapshot of one Nuvoton SmartFan IV channel bank's registers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RawSmartFanBank {
+    pub channel_idx: usize,
+    pub temp_src: u8,
+    pub mode_reg: u8,
+    pub cur_pwm: u8,
+    pub temps: [u8; 4],
+    pub pwms: [u8; 4],
+    pub t_crit: u8,
+    pub crit_en: u8,
+    pub p_crit: u8,
+    pub rpm: Option<u32>,
+}
+
+/// Decode one Nuvoton SmartFan IV bank register snapshot into a read-only [`BiosFanProfile`].
+///
+/// - Mode `0x40` (SmartFan IV): decodes the 4 hardware `(T1..T4, P1..P4)` points through
+///   [`normalize_curve_points`] (never appends `t_crit = 125°C` since `normalize_curve_points`
+///   filters `1..=120°C`).
+/// - Mode `0x00` (Manual fixed duty): emits `MANUAL <duty>%` only when the channel is actively
+///   spinning (`rpm > 0`) so unpopulated manual phantom channels do not clutter BIOS curves.
+pub fn decode_nuvoton_smartfan_profile(
+    label: &str,
+    raw: RawSmartFanBank,
+) -> Option<BiosFanProfile> {
+    let mode_bits = raw.mode_reg & 0x70;
+    let temp_source = decode_nuvoton_temp_source(raw.temp_src).to_string();
+    let header_id = 100u8.saturating_add(raw.channel_idx as u8);
+
+    match mode_bits {
+        0x40 => {
+            let mut raw_pts = Vec::with_capacity(5);
+            for i in 0..4 {
+                raw_pts.push((raw.temps[i], decode_nuvoton_pwm_duty_pct(raw.pwms[i])));
+            }
+            // Only consider a critical ramp point when explicitly enabled and within 1..=120°C
+            // (never appends sentinel 125°C).
+            let max_t = raw.temps.iter().copied().max().unwrap_or(0);
+            if raw.crit_en != 0
+                && (1..=120).contains(&raw.t_crit)
+                && raw.t_crit > max_t
+                && raw.p_crit > 0
+            {
+                raw_pts.push((raw.t_crit, decode_nuvoton_pwm_duty_pct(raw.p_crit)));
+            }
+            let curve_points = normalize_curve_points(&raw_pts);
+            if curve_points.is_empty() {
+                return None;
+            }
+            Some(BiosFanProfile {
+                header_id,
+                name: label.to_string(),
+                mode: "PWM".to_string(),
+                profile: "SMARTFAN".to_string(),
+                temp_source,
+                low_limit_rpm: 0,
+                curve_points,
+            })
+        }
+        0x00 => {
+            if !raw.rpm.is_some_and(|r| r > 0) {
+                return None;
+            }
+            let cur_pct = decode_nuvoton_pwm_duty_pct(raw.cur_pwm);
+            let curve_points = if cur_pct > 0 {
+                vec![
+                    FanCurvePoint {
+                        temp_c: 20,
+                        duty_pct: cur_pct,
+                    },
+                    FanCurvePoint {
+                        temp_c: 100,
+                        duty_pct: cur_pct,
+                    },
+                ]
+            } else {
+                Vec::new()
+            };
+            Some(BiosFanProfile {
+                header_id,
+                name: label.to_string(),
+                mode: "PWM".to_string(),
+                profile: format!("MANUAL {cur_pct}%"),
+                temp_source,
+                low_limit_rpm: 0,
+                curve_points,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Pure read-only SMBIOS motherboard identity from Windows registry
+/// (`HKLM\HARDWARE\DESCRIPTION\System\BIOS`). Zero drivers, zero subprocesses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MotherboardIdentity {
+    pub manufacturer: String,
+    pub product: String,
+}
+
+fn read_bios_reg_string(value_name: PCWSTR) -> String {
+    unsafe {
+        let subkey = w!("HARDWARE\\DESCRIPTION\\System\\BIOS");
+        let mut byte_len: u32 = 0;
+        let err = RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            subkey,
+            value_name,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut byte_len),
+        );
+        if err.is_err() || byte_len < 2 || byte_len > 4096 {
+            return String::new();
+        }
+        let u16_len = (byte_len as usize).div_ceil(2);
+        let mut buf = vec![0u16; u16_len];
+        let mut actual_len = (buf.len() * 2) as u32;
+        let err = RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            subkey,
+            value_name,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut std::ffi::c_void),
+            Some(&mut actual_len),
+        );
+        if err.is_err() || actual_len < 2 {
+            return String::new();
+        }
+        let count = ((actual_len as usize) / 2).min(buf.len());
+        let trim_len = buf[..count].iter().position(|&c| c == 0).unwrap_or(count);
+        String::from_utf16_lossy(&buf[..trim_len]).trim().to_string()
+    }
+}
+
+/// Read SMBIOS `BaseBoardManufacturer` and `BaseBoardProduct` via read-only `RegGetValueW`.
+pub fn read_motherboard_identity() -> MotherboardIdentity {
+    MotherboardIdentity {
+        manufacturer: read_bios_reg_string(w!("BaseBoardManufacturer")),
+        product: read_bios_reg_string(w!("BaseBoardProduct")),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -552,8 +786,13 @@ enum CpuModuleHandle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NuvotonAccessMode {
-    BankedIndexed { fan_count: usize },
-    Esio { fan_count: usize },
+    BankedIndexed {
+        fan_count: usize,
+        is_modern_7ch: bool,
+    },
+    Esio {
+        fan_count: usize,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -567,7 +806,10 @@ fn identify_nuvoton_chip(chip_id: u8, revision: u8) -> Option<NuvotonChipSpec> {
     match chip_id {
         // NCT6779D
         0xC5 if (revision & 0xF0) == 0x60 => Some(NuvotonChipSpec {
-            mode: NuvotonAccessMode::BankedIndexed { fan_count: 5 },
+            mode: NuvotonAccessMode::BankedIndexed {
+                fan_count: 5,
+                is_modern_7ch: false,
+            },
             is_nct6701d: false,
             needs_io_unlock: false,
         }),
@@ -579,37 +821,55 @@ fn identify_nuvoton_chip(chip_id: u8, revision: u8) -> Option<NuvotonChipSpec> {
         }),
         // NCT6791D
         0xC8 if revision == 0x03 => Some(NuvotonChipSpec {
-            mode: NuvotonAccessMode::BankedIndexed { fan_count: 6 },
+            mode: NuvotonAccessMode::BankedIndexed {
+                fan_count: 6,
+                is_modern_7ch: false,
+            },
             is_nct6701d: false,
             needs_io_unlock: true,
         }),
         // NCT6792D / NCT6792DA
         0xC9 if matches!(revision, 0x11 | 0x13) => Some(NuvotonChipSpec {
-            mode: NuvotonAccessMode::BankedIndexed { fan_count: 6 },
+            mode: NuvotonAccessMode::BankedIndexed {
+                fan_count: 6,
+                is_modern_7ch: false,
+            },
             is_nct6701d: false,
             needs_io_unlock: true,
         }),
         // NCT6793D
         0xD1 if revision == 0x21 => Some(NuvotonChipSpec {
-            mode: NuvotonAccessMode::BankedIndexed { fan_count: 6 },
+            mode: NuvotonAccessMode::BankedIndexed {
+                fan_count: 6,
+                is_modern_7ch: false,
+            },
             is_nct6701d: false,
             needs_io_unlock: true,
         }),
         // NCT6795D
         0xD3 if revision == 0x52 => Some(NuvotonChipSpec {
-            mode: NuvotonAccessMode::BankedIndexed { fan_count: 6 },
+            mode: NuvotonAccessMode::BankedIndexed {
+                fan_count: 6,
+                is_modern_7ch: false,
+            },
             is_nct6701d: false,
             needs_io_unlock: true,
         }),
         // NCT6796D / NCT6796DR / NCT6797D / NCT6798D / NCT6686D
         0xD4 => match revision {
             0x23 => Some(NuvotonChipSpec {
-                mode: NuvotonAccessMode::BankedIndexed { fan_count: 6 },
+                mode: NuvotonAccessMode::BankedIndexed {
+                    fan_count: 6,
+                    is_modern_7ch: false,
+                },
                 is_nct6701d: false,
                 needs_io_unlock: true,
             }),
             0x2A | 0x2B | 0x51 => Some(NuvotonChipSpec {
-                mode: NuvotonAccessMode::BankedIndexed { fan_count: 7 },
+                mode: NuvotonAccessMode::BankedIndexed {
+                    fan_count: 7,
+                    is_modern_7ch: true,
+                },
                 is_nct6701d: false,
                 needs_io_unlock: true,
             }),
@@ -629,12 +889,18 @@ fn identify_nuvoton_chip(chip_id: u8, revision: u8) -> Option<NuvotonChipSpec> {
         // NCT6799D / NCT6796DS / NCT6701D
         0xD8 => match revision {
             0x02 => Some(NuvotonChipSpec {
-                mode: NuvotonAccessMode::BankedIndexed { fan_count: 7 },
+                mode: NuvotonAccessMode::BankedIndexed {
+                    fan_count: 7,
+                    is_modern_7ch: true,
+                },
                 is_nct6701d: false,
                 needs_io_unlock: true,
             }),
             0x06 => Some(NuvotonChipSpec {
-                mode: NuvotonAccessMode::BankedIndexed { fan_count: 7 },
+                mode: NuvotonAccessMode::BankedIndexed {
+                    fan_count: 7,
+                    is_modern_7ch: true,
+                },
                 is_nct6701d: true,
                 needs_io_unlock: true,
             }),
@@ -648,9 +914,13 @@ struct NuvotonLpcSession {
     handle: HANDLE,
     base_addr: u16,
     mode: NuvotonAccessMode,
+    fan_labels: &'static [&'static str],
     /// Bitmask of fan header indices that reported `> 0 RPM` at least once so stopped fans
     /// that drop to 0 RPM stay visible while unplugged motherboard headers stay hidden.
     seen_active_mask: u16,
+    /// Bitmask of BankedIndexed channels that are real BIOS-configured headers (SmartFan IV /
+    /// Cruise mode or primary ASUS headers like CPU_FAN / CPU_OPT / AIO_PUMP).
+    bios_configured_mask: u16,
 }
 
 fn is_valid_superio_bar(addr: u16) -> bool {
@@ -750,6 +1020,7 @@ fn probe_nuvoton_superio(
     api: &PawnIoApi,
     lpc_blob: &[u8],
     isa_mutex: &OwnedBusMutex,
+    board: &MotherboardIdentity,
 ) -> Result<Option<NuvotonLpcSession>, String> {
     let Some(_guard) = isa_mutex.lock(100) else {
         return Err("Timed out waiting for ISA bus mutex".to_string());
@@ -845,17 +1116,44 @@ fn probe_nuvoton_superio(
             }
         }
 
+        let is_asus = is_asus_board(&board.manufacturer);
+        let (fan_labels, bios_configured_mask) = match spec.mode {
+            NuvotonAccessMode::BankedIndexed { fan_count, .. } => {
+                let labels = nuvoton_fan_labels(&board.manufacturer, &board.product, fan_count);
+                let count = labels.len().min(NCT679X_SMARTFAN_BANKS.len());
+                let mut configured_mask = 0u16;
+                for idx in 0..count {
+                    let bank = NCT679X_SMARTFAN_BANKS[idx] as u16;
+                    let mode_reg =
+                        read_nuvoton_banked(api, handle, base_addr, (bank << 8) | 0x02);
+                    if is_nuvoton_header_configured(mode_reg, labels[idx], is_asus) {
+                        configured_mask |= 1u16 << idx;
+                    }
+                }
+                (labels, configured_mask)
+            }
+            NuvotonAccessMode::Esio { fan_count } => {
+                let n = fan_count.min(NCT668X_FAN_LABELS.len());
+                (&NCT668X_FAN_LABELS[..n], 0u16)
+            }
+        };
+
         log::info!(
-            "PawnIO SuperIO detected Nuvoton chip 0x{:02X}{:02X} at base 0x{:04X}",
+            "PawnIO SuperIO detected Nuvoton chip 0x{:02X}{:02X} at base 0x{:04X} (board: {} {}, configured_mask=0x{:02X})",
             chip_id,
             revision,
-            base_addr
+            base_addr,
+            board.manufacturer,
+            board.product,
+            bios_configured_mask
         );
         return Ok(Some(NuvotonLpcSession {
             handle,
             base_addr,
             mode: spec.mode,
+            fan_labels,
             seen_active_mask: 0,
+            bios_configured_mask,
         }));
     }
 
@@ -992,8 +1290,9 @@ impl PawnIoRuntime {
             CpuVendor::Other => None,
         };
 
+        let board = read_motherboard_identity();
         let lpc_mod = lpc_path.as_ref().and_then(|p| match read_module_blob(p) {
-            Ok(blob) => match probe_nuvoton_superio(&api, &blob, &isa_mutex) {
+            Ok(blob) => match probe_nuvoton_superio(&api, &blob, &isa_mutex, &board) {
                 Ok(Some(sess)) => Some(sess),
                 Ok(None) => {
                     if last_load_err.is_none() {
@@ -1079,20 +1378,29 @@ impl PawnIoRuntime {
         }
     }
 
-    fn read_fans(&mut self) -> Vec<MotherboardFanTelemetry> {
+    fn read_fans(&mut self) -> (Vec<MotherboardFanTelemetry>, Vec<String>) {
         let Some(lpc) = self.lpc_mod.as_mut() else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let Some(_guard) = self.isa_mutex.lock(50) else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
 
         let mut fans = Vec::new();
+        let mut idle_headers = Vec::new();
         match lpc.mode {
-            NuvotonAccessMode::BankedIndexed { fan_count } => {
+            NuvotonAccessMode::BankedIndexed {
+                fan_count,
+                is_modern_7ch,
+            } => {
                 let count = fan_count
                     .min(NCT679X_FAN_COUNT_REGS.len())
-                    .min(NCT679X_FAN_LABELS.len());
+                    .min(lpc.fan_labels.len());
+                let pwm_regs = if is_modern_7ch {
+                    NCT679X_PWM_OUT_REGS
+                } else {
+                    NCT679X_LEGACY_PWM_OUT_REGS
+                };
                 for idx in 0..count {
                     let reg = NCT679X_FAN_COUNT_REGS[idx];
                     let Some(high) = read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, reg)
@@ -1107,24 +1415,31 @@ impl PawnIoRuntime {
                     let Some(rpm) = decode_nuvoton_13bit_fan_rpm(high, low) else {
                         continue;
                     };
-                    if rpm > 0 {
-                        lpc.seen_active_mask |= 1u16 << idx;
+                    let bit = 1u16 << idx;
+                    if rpm > 0 || (lpc.seen_active_mask & bit) != 0 {
+                        if rpm > 0 {
+                            lpc.seen_active_mask |= bit;
+                        }
+                        let duty_pct = pwm_regs
+                            .get(idx)
+                            .and_then(|&pwm_reg| {
+                                read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, pwm_reg)
+                            })
+                            .map(decode_nuvoton_pwm_duty_pct);
                         fans.push(MotherboardFanTelemetry {
-                            name: NCT679X_FAN_LABELS[idx].to_string(),
+                            name: lpc.fan_labels[idx].to_string(),
                             rpm,
+                            duty_pct,
                         });
-                    } else if (lpc.seen_active_mask & (1u16 << idx)) != 0 {
-                        fans.push(MotherboardFanTelemetry {
-                            name: NCT679X_FAN_LABELS[idx].to_string(),
-                            rpm: 0,
-                        });
+                    } else if (lpc.bios_configured_mask & bit) != 0 {
+                        idle_headers.push(lpc.fan_labels[idx].to_string());
                     }
                 }
             }
             NuvotonAccessMode::Esio { fan_count } => {
                 let count = fan_count
                     .min(NCT668X_FAN_RPM_REGS.len())
-                    .min(NCT668X_FAN_LABELS.len());
+                    .min(lpc.fan_labels.len());
                 for idx in 0..count {
                     let reg = NCT668X_FAN_RPM_REGS[idx];
                     let Some(high) = read_nuvoton_esio(&self.api, lpc.handle, lpc.base_addr, reg)
@@ -1142,32 +1457,143 @@ impl PawnIoRuntime {
                     if rpm > 0 {
                         lpc.seen_active_mask |= 1u16 << idx;
                         fans.push(MotherboardFanTelemetry {
-                            name: NCT668X_FAN_LABELS[idx].to_string(),
+                            name: lpc.fan_labels[idx].to_string(),
                             rpm,
+                            duty_pct: None,
                         });
                     } else if (lpc.seen_active_mask & (1u16 << idx)) != 0 {
                         fans.push(MotherboardFanTelemetry {
-                            name: NCT668X_FAN_LABELS[idx].to_string(),
+                            name: lpc.fan_labels[idx].to_string(),
                             rpm: 0,
+                            duty_pct: None,
                         });
                     }
                 }
             }
         }
 
-        // Keep actively spinning fans ahead of 0 RPM headers.
-        fans.sort_by_key(|f| f.rpm == 0);
-        fans
+        // Keep actively spinning fans ahead of 0 RPM headers, with AIO_PUMP / CPU_FAN first.
+        fans.sort_by_key(|f| (f.rpm == 0, fan_header_sort_key(&f.name)));
+        idle_headers.sort_by_key(|name| fan_header_sort_key(name));
+        (fans, idle_headers)
+    }
+
+    /// Strictly read-only SmartFan IV hardware BIOS curve reader for Nuvoton `BankedIndexed`
+    /// chips. Only selects register banks (`0x4E`) and reads registers — never writes any fan
+    /// control register.
+    fn read_superio_fan_profiles(&self) -> Vec<BiosFanProfile> {
+        let Some(lpc) = self.lpc_mod.as_ref() else {
+            return Vec::new();
+        };
+        let NuvotonAccessMode::BankedIndexed { fan_count, .. } = lpc.mode else {
+            return Vec::new();
+        };
+        let Some(_guard) = self.isa_mutex.lock(100) else {
+            return Vec::new();
+        };
+
+        let count = fan_count
+            .min(NCT679X_SMARTFAN_BANKS.len())
+            .min(NCT679X_FAN_COUNT_REGS.len())
+            .min(lpc.fan_labels.len());
+        let mut profiles = Vec::new();
+
+        for idx in 0..count {
+            let bk = (NCT679X_SMARTFAN_BANKS[idx] as u16) << 8;
+            let Some(temp_src) =
+                read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, bk | 0x00)
+            else {
+                continue;
+            };
+            let Some(mode_reg) =
+                read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, bk | 0x02)
+            else {
+                continue;
+            };
+            let Some(cur_pwm) =
+                read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, bk | 0x09)
+            else {
+                continue;
+            };
+
+            let mut temps = [0u8; 4];
+            let mut pwms = [0u8; 4];
+            let mut ok = true;
+            for pt in 0..4 {
+                let Some(t) = read_nuvoton_banked(
+                    &self.api,
+                    lpc.handle,
+                    lpc.base_addr,
+                    bk | (0x21 + pt as u16),
+                ) else {
+                    ok = false;
+                    break;
+                };
+                let Some(p) = read_nuvoton_banked(
+                    &self.api,
+                    lpc.handle,
+                    lpc.base_addr,
+                    bk | (0x27 + pt as u16),
+                ) else {
+                    ok = false;
+                    break;
+                };
+                temps[pt] = t;
+                pwms[pt] = p;
+            }
+            if !ok {
+                continue;
+            }
+
+            let t_crit =
+                read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, bk | 0x35).unwrap_or(0);
+            let crit_en =
+                read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, bk | 0x36).unwrap_or(0);
+            let p_crit =
+                read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, bk | 0x37).unwrap_or(0);
+
+            let rpm = if (lpc.seen_active_mask & (1u16 << idx)) != 0 {
+                Some(1)
+            } else {
+                let reg = NCT679X_FAN_COUNT_REGS[idx];
+                match (
+                    read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, reg),
+                    read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, reg + 1),
+                ) {
+                    (Some(hi), Some(lo)) => decode_nuvoton_13bit_fan_rpm(hi, lo),
+                    _ => None,
+                }
+            };
+
+            let raw = RawSmartFanBank {
+                channel_idx: idx,
+                temp_src,
+                mode_reg,
+                cur_pwm,
+                temps,
+                pwms,
+                t_crit,
+                crit_en,
+                p_crit,
+                rpm,
+            };
+            if let Some(profile) = decode_nuvoton_smartfan_profile(lpc.fan_labels[idx], raw) {
+                profiles.push(profile);
+            }
+        }
+
+        profiles
     }
 
     fn poll(&mut self) -> Option<MotherboardSensorsSnapshot> {
         let cpu_temp_c = self.read_cpu_temp();
-        let fans = self.read_fans();
-        if fans.is_empty() && cpu_temp_c.is_none() {
+        let (fans, idle_headers) = self.read_fans();
+        if fans.is_empty() && idle_headers.is_empty() && cpu_temp_c.is_none() {
             return None;
         }
         Some(MotherboardSensorsSnapshot {
             fans,
+            idle_headers,
             cpu_temp_c,
             source: Some("PawnIO".to_string()),
         })
@@ -1276,6 +1702,20 @@ impl PawnIoReader {
 
         self.runtime.as_mut().and_then(PawnIoRuntime::poll)
     }
+
+    /// Read hardware SmartFan IV BIOS fan curves from the open Nuvoton SuperIO session.
+    ///
+    /// Strictly read-only. Returns an empty `Vec` immediately when disabled or when no
+    /// Nuvoton SuperIO session is active.
+    pub fn read_bios_curves(&self) -> Vec<BiosFanProfile> {
+        if !self.enabled {
+            return Vec::new();
+        }
+        self.runtime
+            .as_ref()
+            .map(PawnIoRuntime::read_superio_fan_profiles)
+            .unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
@@ -1292,6 +1732,7 @@ mod tests {
         // Forced and non-forced polls must return None and remain completely inert.
         assert!(reader.poll(true).is_none());
         assert!(reader.poll(false).is_none());
+        assert!(reader.read_bios_curves().is_empty());
         assert_eq!(reader.state(), &PawnIoState::Disabled);
         assert!(reader.runtime.is_none());
 
@@ -1387,8 +1828,226 @@ mod tests {
         assert!(identify_nuvoton_chip(0xD8, 0x02).is_some()); // NCT6799D
         assert!(identify_nuvoton_chip(0xD8, 0x06).is_some()); // NCT6701D
         assert!(identify_nuvoton_chip(0xD5, 0x92).is_some()); // NCT6687D
+        assert_eq!(
+            identify_nuvoton_chip(0xD8, 0x06).map(|s| s.mode),
+            Some(NuvotonAccessMode::BankedIndexed {
+                fan_count: 7,
+                is_modern_7ch: true,
+            })
+        );
+        assert_eq!(
+            identify_nuvoton_chip(0xC8, 0x03).map(|s| s.mode),
+            Some(NuvotonAccessMode::BankedIndexed {
+                fan_count: 6,
+                is_modern_7ch: false,
+            })
+        );
         assert!(identify_nuvoton_chip(0xFF, 0xFF).is_none());
         assert!(!dll_search_paths().is_empty());
         assert!(!module_search_dirs().is_empty());
+    }
+
+    #[test]
+    fn nuvoton_fan_labels_selects_asus_variants_and_generic_fallback() {
+        // ASUS TUF GAMING B850M-PLUS WIFI7 (7-channel NCT6701D)
+        assert_eq!(
+            nuvoton_fan_labels("ASUSTeK COMPUTER INC.", "TUF GAMING B850M-PLUS WIFI7", 7),
+            &[
+                "CHA_FAN1", "CPU_FAN", "CHA_FAN2", "CHA_FAN3", "CPU_OPT", "W_PUMP+", "AIO_PUMP",
+            ]
+        );
+
+        // ASUS TUF GAMING B850M-PLUS II (swapped AIO_PUMP / W_PUMP+ per LHM PR #2115)
+        assert_eq!(
+            nuvoton_fan_labels("ASUSTeK COMPUTER INC.", "TUF GAMING B850M-PLUS II", 7),
+            &[
+                "CHA_FAN1", "CPU_FAN", "CHA_FAN2", "CHA_FAN3", "CPU_OPT", "AIO_PUMP", "W_PUMP+",
+            ]
+        );
+
+        // 5- and 6-channel ASUS boards
+        assert_eq!(
+            nuvoton_fan_labels("asus", "PRIME B550M-A", 6),
+            &["CHA_FAN1", "CPU_FAN", "CHA_FAN2", "CHA_FAN3", "CPU_OPT", "AIO_PUMP"]
+        );
+        assert_eq!(
+            nuvoton_fan_labels("ASUS", "Z97-A", 5),
+            &["CHA_FAN1", "CPU_FAN", "CHA_FAN2", "CHA_FAN3", "CPU_OPT"]
+        );
+
+        // Non-ASUS boards get clean generic labels
+        assert_eq!(
+            nuvoton_fan_labels("Micro-Star International Co., Ltd.", "MAG B850 TOMAHAWK", 7),
+            &["FAN_1", "FAN_2", "FAN_3", "FAN_4", "FAN_5", "FAN_6", "FAN_7"]
+        );
+        assert_eq!(
+            nuvoton_fan_labels("", "", 5),
+            &["FAN_1", "FAN_2", "FAN_3", "FAN_4", "FAN_5"]
+        );
+    }
+
+    #[test]
+    fn nuvoton_pwm_duty_and_temp_source_and_configured_header_decoders() {
+        assert_eq!(decode_nuvoton_pwm_duty_pct(0), 0);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(51), 20);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(66), 26);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(87), 34);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(102), 40);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(115), 45);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(128), 50);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(153), 60);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(204), 80);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(230), 90);
+        assert_eq!(decode_nuvoton_pwm_duty_pct(255), 100);
+
+        assert_eq!(decode_nuvoton_temp_source(0x1C), "CPU");
+        assert_eq!(decode_nuvoton_temp_source(0x10), "CPU");
+        assert_eq!(decode_nuvoton_temp_source(0x1F), "CPU");
+        assert_eq!(decode_nuvoton_temp_source(0x02), "CPU");
+        assert_eq!(decode_nuvoton_temp_source(0x01), "MB");
+        assert_eq!(decode_nuvoton_temp_source(0x00), "Sensor");
+
+        // BIOS-configured header filtering:
+        // SmartFan IV / Thermal Cruise / Speed Cruise are always configured.
+        assert!(is_nuvoton_header_configured(Some(0x40), "CHA_FAN3", true));
+        assert!(is_nuvoton_header_configured(Some(0x10), "FAN_4", false));
+        assert!(is_nuvoton_header_configured(Some(0x20), "W_PUMP+", true));
+        // Primary ASUS headers stay configured even in Manual mode at 0 RPM.
+        assert!(is_nuvoton_header_configured(Some(0x00), "CPU_FAN", true));
+        assert!(is_nuvoton_header_configured(Some(0x00), "CPU_OPT", true));
+        assert!(is_nuvoton_header_configured(Some(0x00), "AIO_PUMP", true));
+        // Phantom mATX W_PUMP+ in Manual 100% mode is skipped unless spinning or SmartFan IV.
+        assert!(!is_nuvoton_header_configured(Some(0x00), "W_PUMP+", true));
+        // Floating 0xFF read on a generic header is not misclassified as configured.
+        assert!(!is_nuvoton_header_configured(Some(0xFF), "FAN_6", false));
+    }
+
+    #[test]
+    fn smartfan_iv_profile_decoder_handles_custom_curves_sentinel_tcrit_and_manual_gating() {
+        // Live AIO_PUMP SmartFan IV bank (custom curve [40:40%, 50:60%, 55:80%, 65:90%], t_crit=125)
+        let aio_raw = RawSmartFanBank {
+            channel_idx: 6,
+            temp_src: 0x1C,
+            mode_reg: 0x40,
+            cur_pwm: 115,
+            temps: [40, 50, 55, 65],
+            pwms: [102, 153, 204, 230],
+            t_crit: 125, // must NOT be appended (> 120°C sentinel)
+            crit_en: 0x10,
+            p_crit: 255,
+            rpm: Some(1420),
+        };
+        let aio = decode_nuvoton_smartfan_profile("AIO_PUMP", aio_raw)
+            .expect("SmartFan IV AIO_PUMP profile");
+        assert_eq!(aio.header_id, 106);
+        assert_eq!(aio.name, "AIO_PUMP");
+        assert_eq!(aio.mode, "PWM");
+        assert_eq!(aio.profile, "SMARTFAN");
+        assert_eq!(aio.temp_source, "CPU");
+        assert_eq!(
+            aio.curve_points,
+            vec![
+                FanCurvePoint { temp_c: 40, duty_pct: 40 },
+                FanCurvePoint { temp_c: 50, duty_pct: 60 },
+                FanCurvePoint { temp_c: 55, duty_pct: 80 },
+                FanCurvePoint { temp_c: 65, duty_pct: 90 },
+            ]
+        );
+
+        // Unpopulated Manual W_PUMP+ at 0 RPM must be omitted
+        let phantom_wpump = RawSmartFanBank {
+            channel_idx: 5,
+            temp_src: 0x1C,
+            mode_reg: 0x00,
+            cur_pwm: 255,
+            temps: [0, 0, 0, 0],
+            pwms: [0, 0, 0, 0],
+            t_crit: 125,
+            crit_en: 0,
+            p_crit: 255,
+            rpm: Some(0),
+        };
+        assert!(decode_nuvoton_smartfan_profile("W_PUMP+", phantom_wpump).is_none());
+
+        // Actively spinning Manual pump (rpm > 0) emits MANUAL <duty>% with flat curve
+        let active_manual = RawSmartFanBank {
+            rpm: Some(2600),
+            ..phantom_wpump
+        };
+        let manual_prof = decode_nuvoton_smartfan_profile("W_PUMP+", active_manual)
+            .expect("Active manual profile");
+        assert_eq!(manual_prof.profile, "MANUAL 100%");
+        assert_eq!(manual_prof.mode, "PWM");
+        assert_eq!(
+            manual_prof.curve_points,
+            vec![
+                FanCurvePoint { temp_c: 20, duty_pct: 100 },
+                FanCurvePoint { temp_c: 100, duty_pct: 100 },
+            ]
+        );
+
+        // Enabled critical temperature within 1..=120°C (e.g. 75°C -> 100%) is preserved
+        let with_valid_crit = RawSmartFanBank {
+            t_crit: 75,
+            crit_en: 0x10,
+            p_crit: 255,
+            ..aio_raw
+        };
+        let aio_with_crit = decode_nuvoton_smartfan_profile("AIO_PUMP", with_valid_crit)
+            .expect("SmartFan IV with valid critical point");
+        assert_eq!(aio_with_crit.curve_points.len(), 5);
+        assert_eq!(
+            aio_with_crit.curve_points[4],
+            FanCurvePoint { temp_c: 75, duty_pct: 100 }
+        );
+    }
+
+    #[test]
+    fn smbios_registry_motherboard_identity_reads_safely_readonly() {
+        // Pure read-only Windows registry probe must never panic.
+        let id = read_motherboard_identity();
+        // Calling nuvoton_fan_labels with live SMBIOS identity must always return valid 7 labels.
+        let labels = nuvoton_fan_labels(&id.manufacturer, &id.product, 7);
+        assert_eq!(labels.len(), 7);
+        assert!(labels.iter().all(|l| !l.is_empty()));
+    }
+
+    #[test]
+    #[ignore = "Read-only live PawnIO + ASUS WMI verification on local hardware"]
+    fn live_pawnio_superio_and_bios_curves_readonly_probe() {
+        let board = read_motherboard_identity();
+        println!("SMBIOS board: manufacturer={:?} product={:?}", board.manufacturer, board.product);
+
+        let mut reader = PawnIoReader::disabled();
+        reader.set_enabled(true);
+        let snap = reader.poll(true);
+        println!("PawnIO state: {:?}", reader.state());
+        if let Some(s) = &snap {
+            println!("CPU temp: {:?}°C", s.cpu_temp_c);
+            for f in &s.fans {
+                println!("  Active fan: {} = {} RPM (duty={:?}%)", f.name, f.rpm, f.duty_pct);
+            }
+            println!("  Idle headers: {:?}", s.idle_headers);
+        }
+        let sio_curves = reader.read_bios_curves();
+        println!("SuperIO SmartFan IV profiles ({}):", sio_curves.len());
+        for p in &sio_curves {
+            println!(
+                "  [{}] {} mode={} profile={} src={} pts={:?}",
+                p.header_id, p.name, p.mode, p.profile, p.temp_source, p.curve_points
+            );
+        }
+        let wmi_curves = crate::telemetry::bios_fan_curves::read_bios_fan_profiles();
+        let merged =
+            crate::telemetry::bios_fan_curves::merge_bios_and_superio_profiles(wmi_curves, sio_curves);
+        println!("Merged BIOS + SuperIO profiles ({}):", merged.len());
+        for p in &merged {
+            println!(
+                "  [{}] {} mode={} profile={} src={} low={} pts={:?}",
+                p.header_id, p.name, p.mode, p.profile, p.temp_source, p.low_limit_rpm, p.curve_points
+            );
+        }
+        reader.set_enabled(false);
+        assert_eq!(reader.state(), &PawnIoState::Disabled);
     }
 }

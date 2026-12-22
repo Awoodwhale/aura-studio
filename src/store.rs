@@ -1895,6 +1895,152 @@ pub fn open_presets_guide() {
     set_page(AppPage::Presets);
 }
 
+// ---------------------------------------------------------------------------
+// About Showcase Metadata, Native External URL Launch & Win32 Clipboard Copy
+// ---------------------------------------------------------------------------
+
+pub const GITHUB_AUTHOR_NAME: &str = "woodwhale";
+pub const GITHUB_AUTHOR_HANDLE: &str = "@Awoodwhale";
+pub const GITHUB_AUTHOR_URL: &str = "https://github.com/Awoodwhale";
+pub const GITHUB_REPO_URL: &str = "https://github.com/Awoodwhale/aura-studio";
+pub const GITHUB_RELEASES_URL: &str = "https://github.com/Awoodwhale/aura-studio/releases";
+pub const GITHUB_ISSUES_URL: &str = "https://github.com/Awoodwhale/aura-studio/issues";
+
+fn is_safe_external_https_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    trimmed.starts_with("https://")
+        && trimmed.len() > "https://".len()
+        && !trimmed
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// Open a verified `https://` URL in the user's default browser via native Win32 `ShellExecuteW`
+/// (zero console window flash, strict HTTPS scheme allow-list).
+pub fn open_external_url(url: &str) {
+    let trimmed = url.trim();
+    if !is_safe_external_https_url(trimmed) {
+        log::warn!("Blocked unsafe external URL launch attempt: {trimmed:?}");
+        return;
+    }
+
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        use windows::core::{PCWSTR, w};
+
+        let wide_url: Vec<u16> = OsStr::new(trimmed)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                PCWSTR(wide_url.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (res.0 as isize) <= 32 {
+            log::warn!(
+                "ShellExecuteW failed to open {trimmed} (code={})",
+                res.0 as isize
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
+fn copy_unicode_text_to_clipboard(content: &str) -> Result<(), String> {
+    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+
+    const CF_UNICODETEXT: u32 = 13;
+
+    let wide: Vec<u16> = content
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let byte_len = wide.len() * std::mem::size_of::<u16>();
+
+    let mut opened = false;
+    for attempt in 0..3 {
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            opened = true;
+            break;
+        }
+        if attempt < 2 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    if !opened {
+        return Err("OpenClipboard failed".to_string());
+    }
+
+    struct ClipboardGuard;
+    impl Drop for ClipboardGuard {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseClipboard();
+            }
+        }
+    }
+    let _guard = ClipboardGuard;
+
+    unsafe {
+        EmptyClipboard().map_err(|e| format!("EmptyClipboard failed: {e}"))?;
+        let hmem: HGLOBAL =
+            GlobalAlloc(GMEM_MOVEABLE, byte_len).map_err(|e| format!("GlobalAlloc failed: {e}"))?;
+        let ptr = GlobalLock(hmem);
+        if ptr.is_null() {
+            let _ = GlobalFree(Some(hmem));
+            return Err("GlobalLock returned null".to_string());
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr() as *const u8, ptr as *mut u8, byte_len);
+        let _ = GlobalUnlock(hmem);
+
+        if let Err(err) = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem.0))) {
+            // Ownership only transfers to Windows when SetClipboardData succeeds.
+            let _ = GlobalFree(Some(hmem));
+            return Err(format!("SetClipboardData failed: {err}"));
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn copy_unicode_text_to_clipboard(_content: &str) -> Result<(), String> {
+    Err("Clipboard copy is only supported on Windows".to_string())
+}
+
+/// Copy the official Aura Studio GitHub repository URL to the Windows clipboard and display
+/// a localized toast confirmation.
+pub fn copy_repo_url() {
+    match copy_unicode_text_to_clipboard(GITHUB_REPO_URL) {
+        Ok(()) => {
+            let cur_lang = state()
+                .with(|s| s.config.get_untracked().language)
+                .resolve();
+            state().with(|s| {
+                s.toast_msg
+                    .set(Some(tr(cur_lang, TextKey::ToastRepoUrlCopied).to_string()));
+            });
+        }
+        Err(err) => {
+            log::warn!("Failed to copy GitHub repo URL to clipboard: {err}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2175,5 +2321,21 @@ mod tests {
         partial.controllers[0].connected = false;
         partial.connected = false;
         assert_eq!(refresh_summary_counts(&partial, false), (0, 2, false));
+    }
+
+    #[test]
+    fn external_url_allowlist_accepts_only_clean_https_urls() {
+        assert!(is_safe_external_https_url(GITHUB_REPO_URL));
+        assert!(is_safe_external_https_url(GITHUB_AUTHOR_URL));
+        assert!(is_safe_external_https_url(GITHUB_RELEASES_URL));
+        assert!(is_safe_external_https_url(GITHUB_ISSUES_URL));
+        assert_eq!(GITHUB_REPO_URL, env!("CARGO_PKG_REPOSITORY"));
+
+        assert!(!is_safe_external_https_url("http://github.com/Awoodwhale"));
+        assert!(!is_safe_external_https_url("file:///C:/Windows/cmd.exe"));
+        assert!(!is_safe_external_https_url("javascript:alert(1)"));
+        assert!(!is_safe_external_https_url("https://"));
+        assert!(!is_safe_external_https_url("https://github.com/a b"));
+        assert!(!is_safe_external_https_url("https://github.com/a\ncmd"));
     }
 }

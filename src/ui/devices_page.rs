@@ -32,9 +32,9 @@ use crate::ui::controls::{
     action_button, card, labeled_slider, refresh_devices_button, section_title, track_width,
 };
 use crate::ui::icons::{
-    self, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU, ICON_DEVICES, ICON_FAN,
-    ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY, ICON_REFRESH, ICON_SETTINGS, ICON_THERMOMETER,
-    ICON_ZAP, svg_icon_adaptive, svg_icon_adaptive_reactive,
+    self, ICON_AIO_PUMP, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU,
+    ICON_DEVICES, ICON_FAN, ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY, ICON_REFRESH,
+    ICON_SETTINGS, ICON_THERMOMETER, ICON_ZAP, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme::{self, ThemePalette, rgba_u8};
 
@@ -633,6 +633,7 @@ fn no_gpu_card() -> impl IntoElement {
 
 fn motherboard_fans_card() -> impl IntoElement {
     let fans_sig = computed(|| store::state().with(|s| s.telemetry.get().motherboard_fans));
+    let idle_headers_sig = computed(|| store::state().with(|s| s.telemetry.get().idle_fan_headers));
     let source_sig = computed(|| store::state().with(|s| s.telemetry.get().fan_sensor_source));
     let bios_profiles_sig =
         computed(|| store::state().with(|s| s.telemetry.get().bios_fan_profiles));
@@ -650,6 +651,8 @@ fn motherboard_fans_card() -> impl IntoElement {
                 PawnIoState::DriverNotInstalled | PawnIoState::ModulesMissing
             ) || is_failed())
     };
+    let has_any_headers =
+        move || !fans_sig.get().is_empty() || !idle_headers_sig.get().is_empty();
 
     card()
         .gap_3p5()
@@ -687,7 +690,7 @@ fn motherboard_fans_card() -> impl IntoElement {
                         ),
                 )
                 .child(when(
-                    move || !fans_sig.get().is_empty() && source_sig.get().is_some(),
+                    move || has_any_headers() && source_sig.get().is_some(),
                     move || {
                         view()
                             .flex_row()
@@ -706,42 +709,55 @@ fn motherboard_fans_card() -> impl IntoElement {
                                 theme::accent_emerald_dim(),
                                 theme::border_default(),
                             ))
-                            .child(
-                                text(move || {
-                                    i18n::fan_count_fmt(store::lang(), fans_sig.get().len() as u8)
-                                })
-                                .text_xs()
-                                .tabular_nums()
-                                .text_color(theme::text_muted()),
-                            )
+                            .child(when(
+                                move || !fans_sig.get().is_empty(),
+                                move || {
+                                    text(move || {
+                                        i18n::fan_count_fmt(
+                                            store::lang(),
+                                            fans_sig.get().len() as u8,
+                                        )
+                                    })
+                                    .text_xs()
+                                    .tabular_nums()
+                                    .text_color(theme::text_muted())
+                                },
+                            ))
                     },
                 )),
         )
         .child(
             when(
-                move || !fans_sig.get().is_empty(),
+                has_any_headers,
                 move || {
                     view()
                         .w_full()
                         .gap_2p5()
-                        .child(
-                            view()
-                                .w_full()
-                                .grid()
-                                .grid_cols(move || {
-                                    if store::content_w() < 620.0 {
-                                        1u16
-                                    } else {
-                                        2u16
-                                    }
-                                })
-                                .gap_2p5()
-                                .child(each(
-                                    move || fans_sig.get(),
-                                    |f| f.name.clone(),
-                                    |fan_sig, _| mb_fan_tile(fan_sig),
-                                )),
-                        )
+                        .child(when(
+                            move || !fans_sig.get().is_empty(),
+                            move || {
+                                view()
+                                    .w_full()
+                                    .grid()
+                                    .grid_cols(move || {
+                                        if store::content_w() < 620.0 {
+                                            1u16
+                                        } else {
+                                            2u16
+                                        }
+                                    })
+                                    .gap_2p5()
+                                    .child(each(
+                                        move || fans_sig.get(),
+                                        |f| f.name.clone(),
+                                        |fan_sig, _| mb_fan_tile(fan_sig),
+                                    ))
+                            },
+                        ))
+                        .child(when(
+                            move || !idle_headers_sig.get().is_empty(),
+                            move || idle_fan_headers_strip(idle_headers_sig),
+                        ))
                         .child(when(
                             move || {
                                 is_busy()
@@ -1111,8 +1127,47 @@ fn motherboard_fans_card() -> impl IntoElement {
         )
         .child(when(
             move || !bios_profiles_sig.get().is_empty(),
-            move || bios_fan_curves_section(bios_profiles_sig, cpu_temp_sig),
+            move || bios_fan_curves_section(bios_profiles_sig, fans_sig, cpu_temp_sig),
         ))
+}
+
+fn idle_fan_headers_strip(idle_headers_sig: Memo<Vec<String>>) -> impl IntoElement {
+    view()
+        .w_full()
+        .pt_1()
+        .gap_1p5()
+        .child(
+            text(move || tr(store::lang(), TextKey::TelemetryIdleHeadersLabel))
+                .text_xs()
+                .text_color(theme::text_muted()),
+        )
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .child(each(
+                    move || idle_headers_sig.get(),
+                    |hdr| hdr.clone(),
+                    |hdr_sig, _| {
+                        view()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(theme::bg_surface())
+                            .border_1()
+                            .border_color(theme::border_subtle())
+                            .child(
+                                text(move || format!("{} · 0 RPM", hdr_sig.get()))
+                                    .text_xs()
+                                    .tabular_nums()
+                                    .text_color(theme::text_muted()),
+                            )
+                    },
+                )),
+        )
 }
 
 fn pawnio_download_bar(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement {
@@ -1155,6 +1210,7 @@ fn pawnio_download_bar(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement 
 
 fn bios_fan_curves_section(
     bios_profiles_sig: Memo<Vec<BiosFanProfile>>,
+    fans_sig: Memo<Vec<MotherboardFanTelemetry>>,
     cpu_temp_sig: Memo<Option<f32>>,
 ) -> impl IntoElement {
     view()
@@ -1184,7 +1240,16 @@ fn bios_fan_curves_section(
                         ),
                 )
                 .child(adaptive_pill(
-                    move || tr(store::lang(), TextKey::BiosFanReadOnlyBadge).to_string(),
+                    move || {
+                        let has_superio =
+                            bios_profiles_sig.get().iter().any(|p| p.header_id >= 100);
+                        let key = if has_superio {
+                            TextKey::BiosFanSuperIoBadge
+                        } else {
+                            TextKey::BiosFanReadOnlyBadge
+                        };
+                        tr(store::lang(), key).to_string()
+                    },
                     theme::accent_cyan(),
                     theme::accent_cyan_dim(),
                     theme::border_subtle(),
@@ -1205,16 +1270,25 @@ fn bios_fan_curves_section(
                 .child(each(
                     move || bios_profiles_sig.get(),
                     |p| p.header_id,
-                    move |profile_sig, _| bios_fan_profile_card(profile_sig, cpu_temp_sig),
+                    move |profile_sig, _| bios_fan_profile_card(profile_sig, fans_sig, cpu_temp_sig),
                 )),
         )
 }
 
 fn bios_fan_profile_card(
     profile_sig: ReadSignal<BiosFanProfile>,
+    fans_sig: Memo<Vec<MotherboardFanTelemetry>>,
     cpu_temp_sig: Memo<Option<f32>>,
 ) -> impl IntoElement {
     let has_curve = move || !profile_sig.get().curve_points.is_empty();
+    let is_pump = computed(move || is_pump_header(&profile_sig.get().name));
+    let live_fan_sig = computed(move || {
+        let name = profile_sig.get().name;
+        fans_sig
+            .get()
+            .into_iter()
+            .find(|f| f.rpm > 0 && f.name.eq_ignore_ascii_case(&name))
+    });
 
     view()
         .w_full()
@@ -1226,7 +1300,7 @@ fn bios_fan_profile_card(
         .border_color(theme::border_subtle())
         .gap_2()
         .child(
-            // Header row: Fan header name + Mode & Profile badges
+            // Header row: Fan/Pump header name + Mode & Profile badges
             view()
                 .flex_row()
                 .flex_wrap()
@@ -1239,7 +1313,15 @@ fn bios_fan_profile_card(
                         .items_center()
                         .gap_1p5()
                         .min_w(px(0.0))
-                        .child(svg_icon_adaptive(ICON_FAN, 13.5, theme::accent_cyan()))
+                        .child(
+                            when(
+                                move || is_pump.get(),
+                                || svg_icon_adaptive(ICON_AIO_PUMP, 13.5, theme::accent_cyan()),
+                            )
+                            .otherwise(|| {
+                                svg_icon_adaptive(ICON_FAN, 13.5, theme::accent_emerald())
+                            }),
+                        )
                         .child(
                             text(move || profile_sig.get().name)
                                 .text_xs()
@@ -1316,7 +1398,7 @@ fn bios_fan_profile_card(
                 ),
         )
         .child(
-            // Metadata row: Temp Source & Min Limit RPM
+            // Metadata row: Temp Source, Min Limit RPM & Live RPM/Duty Badge
             view()
                 .flex_row()
                 .flex_wrap()
@@ -1360,6 +1442,46 @@ fn bios_fan_profile_card(
                         .text_xs()
                         .tabular_nums()
                         .text_color(theme::text_muted())
+                    },
+                ))
+                .child(when(
+                    move || live_fan_sig.get().is_some(),
+                    move || {
+                        view()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(move || {
+                                if is_pump.get() {
+                                    theme::accent_cyan()
+                                } else {
+                                    theme::accent_emerald()
+                                }
+                            })
+                            .bg(move || {
+                                if is_pump.get() {
+                                    theme::accent_cyan_dim()
+                                } else {
+                                    theme::accent_emerald_dim()
+                                }
+                            })
+                            .child(
+                                text(move || match live_fan_sig.get() {
+                                    Some(f) => format_live_fan_badge(&f),
+                                    None => String::new(),
+                                })
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .tabular_nums()
+                                .text_color(move || {
+                                    if is_pump.get() {
+                                        theme::accent_cyan()
+                                    } else {
+                                        theme::accent_emerald()
+                                    }
+                                }),
+                            )
                     },
                 )),
         )
@@ -1663,8 +1785,34 @@ fn bios_profile_badge_colors(profile: &str) -> (AdaptiveColor, AdaptiveColor, Ad
     }
 }
 
+fn is_pump_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("pump") || lower.contains("aio")
+}
+
+fn mb_fan_progress_frac(fan: &MotherboardFanTelemetry) -> f32 {
+    if let Some(pct) = fan.duty_pct {
+        (pct as f32 / 100.0).clamp(0.0, 1.0)
+    } else {
+        let max_rpm = if is_pump_header(&fan.name) {
+            3600.0
+        } else {
+            2400.0
+        };
+        (fan.rpm as f32 / max_rpm).clamp(0.0, 1.0)
+    }
+}
+
+fn format_live_fan_badge(fan: &MotherboardFanTelemetry) -> String {
+    match fan.duty_pct {
+        Some(pct) => format!("{} RPM · {pct}%", fan.rpm),
+        None => format!("{} RPM", fan.rpm),
+    }
+}
+
 fn mb_fan_tile(fan_sig: ReadSignal<MotherboardFanTelemetry>) -> impl IntoElement {
-    let is_stopped = move || fan_sig.get().rpm == 0;
+    let is_stopped = computed(move || fan_sig.get().rpm == 0);
+    let is_pump = computed(move || is_pump_header(&fan_sig.get().name));
 
     view()
         .px_3()
@@ -1684,58 +1832,154 @@ fn mb_fan_tile(fan_sig: ReadSignal<MotherboardFanTelemetry>) -> impl IntoElement
                     view()
                         .flex_row()
                         .items_center()
-                        .gap_2()
+                        .gap_1p5()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(svg_icon_adaptive_reactive(ICON_FAN, 14.0, move || {
-                            if is_stopped() {
-                                theme::text_muted()
-                            } else {
-                                theme::accent_emerald()
-                            }
-                        }))
+                        .child(
+                            when(
+                                move || is_pump.get(),
+                                move || {
+                                    svg_icon_adaptive_reactive(ICON_AIO_PUMP, 14.0, move || {
+                                        if is_stopped.get() {
+                                            theme::text_muted()
+                                        } else {
+                                            theme::accent_cyan()
+                                        }
+                                    })
+                                },
+                            )
+                            .otherwise(move || {
+                                svg_icon_adaptive_reactive(ICON_FAN, 14.0, move || {
+                                    if is_stopped.get() {
+                                        theme::text_muted()
+                                    } else {
+                                        theme::accent_emerald()
+                                    }
+                                })
+                            }),
+                        )
                         .child(
                             text(move || fan_sig.get().name)
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
                                 .truncate()
                                 .text_color(theme::text_primary()),
-                        ),
+                        )
+                        .child(when(
+                            move || is_pump.get(),
+                            move || {
+                                view()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(theme::accent_cyan_dim())
+                                    .border_1()
+                                    .border_color(theme::accent_cyan())
+                                    .child(
+                                        text(move || tr(store::lang(), TextKey::TelemetryPumpBadge))
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme::accent_cyan()),
+                                    )
+                            },
+                        )),
                 )
                 .child(
-                    text(move || {
-                        let rpm = fan_sig.get().rpm;
-                        if rpm == 0 {
-                            tr(store::lang(), TextKey::TelemetryFanZeroRpm).to_string()
-                        } else {
-                            format!("{rpm} RPM")
-                        }
-                    })
-                    .text_xs()
-                    .font_weight(FontWeight::BOLD)
-                    .tabular_nums()
-                    .flex_shrink_0()
-                    .text_color(move || {
-                        if is_stopped() {
-                            theme::text_muted()
-                        } else {
-                            theme::text_primary()
-                        }
-                    }),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .flex_shrink_0()
+                        .child(
+                            text(move || {
+                                let rpm = fan_sig.get().rpm;
+                                if rpm == 0 {
+                                    tr(store::lang(), TextKey::TelemetryFanZeroRpm).to_string()
+                                } else {
+                                    format!("{rpm} RPM")
+                                }
+                            })
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .tabular_nums()
+                            .text_color(move || {
+                                if is_stopped.get() {
+                                    theme::text_muted()
+                                } else {
+                                    theme::text_primary()
+                                }
+                            }),
+                        )
+                        .child(when(
+                            move || fan_sig.get().duty_pct.is_some(),
+                            move || {
+                                view()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(move || {
+                                        if is_stopped.get() {
+                                            theme::border_default()
+                                        } else if is_pump.get() {
+                                            theme::accent_cyan()
+                                        } else {
+                                            theme::accent_emerald()
+                                        }
+                                    })
+                                    .bg(move || {
+                                        if is_stopped.get() {
+                                            theme::bg_elevated()
+                                        } else if is_pump.get() {
+                                            theme::accent_cyan_dim()
+                                        } else {
+                                            theme::accent_emerald_dim()
+                                        }
+                                    })
+                                    .child(
+                                        text(move || match fan_sig.get().duty_pct {
+                                            Some(pct) => format!("{pct}%"),
+                                            None => "--".to_string(),
+                                        })
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .tabular_nums()
+                                        .text_color(move || {
+                                            if is_stopped.get() {
+                                                theme::text_muted()
+                                            } else if is_pump.get() {
+                                                theme::accent_cyan()
+                                            } else {
+                                                theme::accent_emerald()
+                                            }
+                                        }),
+                                    )
+                            },
+                        )),
                 ),
         )
-        .child(gradient_progress_bar(
-            move || {
-                let f = fan_sig.get();
-                let is_pump = f.name.to_ascii_lowercase().contains("pump")
-                    || f.name.to_ascii_lowercase().contains("aio");
-                let max_rpm = if is_pump { 3600.0 } else { 2400.0 };
-                (f.rpm as f32 / max_rpm).clamp(0.0, 1.0)
-            },
-            5.0,
-            theme::accent_emerald(),
-            theme::accent_cyan(),
-        ))
+        .child(
+            when(
+                move || is_pump.get(),
+                move || {
+                    gradient_progress_bar(
+                        move || mb_fan_progress_frac(&fan_sig.get()),
+                        5.0,
+                        theme::accent_cyan(),
+                        theme::accent_violet(),
+                    )
+                },
+            )
+            .otherwise(move || {
+                gradient_progress_bar(
+                    move || mb_fan_progress_frac(&fan_sig.get()),
+                    5.0,
+                    theme::accent_emerald(),
+                    theme::accent_cyan(),
+                )
+            }),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -2910,5 +3154,62 @@ fn cpu_cores_label(lang: ResolvedLang, cores: u32) -> String {
         ResolvedLang::EnUs => format!("{cores} Threads"),
         ResolvedLang::ZhTw => format!("{cores} 執行緒"),
         ResolvedLang::JaJp => format!("{cores} スレッド"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pump_header_detection_matches_aio_and_pump_variants() {
+        assert!(is_pump_header("AIO_PUMP"));
+        assert!(is_pump_header("W_PUMP+"));
+        assert!(is_pump_header("aio_pump"));
+        assert!(is_pump_header("Water Pump"));
+        assert!(!is_pump_header("CPU_FAN"));
+        assert!(!is_pump_header("CHA_FAN1"));
+        assert!(!is_pump_header("CPU_OPT"));
+    }
+
+    #[test]
+    fn mb_fan_progress_prefers_duty_pct_with_rpm_fallback() {
+        let with_duty = MotherboardFanTelemetry {
+            name: "AIO_PUMP".to_string(),
+            rpm: 1500,
+            duty_pct: Some(52),
+        };
+        assert!((mb_fan_progress_frac(&with_duty) - 0.52).abs() < 0.001);
+
+        let pump_rpm_only = MotherboardFanTelemetry {
+            name: "AIO_PUMP".to_string(),
+            rpm: 1800,
+            duty_pct: None,
+        };
+        assert!((mb_fan_progress_frac(&pump_rpm_only) - 0.5).abs() < 0.001);
+
+        let fan_rpm_only = MotherboardFanTelemetry {
+            name: "CHA_FAN1".to_string(),
+            rpm: 1200,
+            duty_pct: None,
+        };
+        assert!((mb_fan_progress_frac(&fan_rpm_only) - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn live_fan_badge_formats_with_and_without_duty_pct() {
+        let with_duty = MotherboardFanTelemetry {
+            name: "AIO_PUMP".to_string(),
+            rpm: 1420,
+            duty_pct: Some(46),
+        };
+        assert_eq!(format_live_fan_badge(&with_duty), "1420 RPM · 46%");
+
+        let rpm_only = MotherboardFanTelemetry {
+            name: "CHA_FAN2".to_string(),
+            rpm: 680,
+            duty_pct: None,
+        };
+        assert_eq!(format_live_fan_badge(&rpm_only), "680 RPM");
     }
 }

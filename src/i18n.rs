@@ -465,6 +465,26 @@ pub enum TextKey {
     BtnStopAsus,
     AboutDescription,
     AboutVersion,
+    AboutTagline,
+    AboutOpenSourceBadge,
+    AboutBtnGitHub,
+    AboutBtnReleases,
+    AboutBtnIssues,
+    AboutBtnCopyUrl,
+    AboutLabelAuthor,
+    AboutLabelRepository,
+    AboutLabelRuntime,
+    AboutLabelTelemetry,
+    AboutArchUserMode,
+    AboutArchPawnIo,
+    AboutHighlightEngineTitle,
+    AboutHighlightEngineBody,
+    AboutHighlightSyncTitle,
+    AboutHighlightSyncBody,
+    AboutHighlight3dTitle,
+    AboutHighlight3dBody,
+    AboutHighlightSafeTitle,
+    AboutHighlightSafeBody,
 
     // 3D Chassis, Sandbox Preview, Tuning Tutorial, Fan RPMs & Clean Devices
     Preview3dBadge,
@@ -509,11 +529,14 @@ pub enum TextKey {
     TelemetryPawnIoModulesMissingHint,
     TelemetryPawnIoErrorHint,
     TelemetrySensorSource,
+    TelemetryIdleHeadersLabel,
+    TelemetryPumpBadge,
     SectionBiosFanCurves,
     BiosFanSourceLabel,
     BiosFanLowLimitLabel,
     BiosFanPresetManagedHint,
     BiosFanReadOnlyBadge,
+    BiosFanSuperIoBadge,
     ZoneStatusOn,
     ZoneStatusOff,
     BtnTuneZone,
@@ -548,6 +571,7 @@ pub enum TextKey {
     ToastPawnIoInstallCancelled,
     ToastPawnIoInstallFailed,
     ToastPawnIoUninstallDone,
+    ToastRepoUrlCopied,
 }
 
 impl TextKey {
@@ -717,6 +741,26 @@ impl TextKey {
         TextKey::BtnStopAsus,
         TextKey::AboutDescription,
         TextKey::AboutVersion,
+        TextKey::AboutTagline,
+        TextKey::AboutOpenSourceBadge,
+        TextKey::AboutBtnGitHub,
+        TextKey::AboutBtnReleases,
+        TextKey::AboutBtnIssues,
+        TextKey::AboutBtnCopyUrl,
+        TextKey::AboutLabelAuthor,
+        TextKey::AboutLabelRepository,
+        TextKey::AboutLabelRuntime,
+        TextKey::AboutLabelTelemetry,
+        TextKey::AboutArchUserMode,
+        TextKey::AboutArchPawnIo,
+        TextKey::AboutHighlightEngineTitle,
+        TextKey::AboutHighlightEngineBody,
+        TextKey::AboutHighlightSyncTitle,
+        TextKey::AboutHighlightSyncBody,
+        TextKey::AboutHighlight3dTitle,
+        TextKey::AboutHighlight3dBody,
+        TextKey::AboutHighlightSafeTitle,
+        TextKey::AboutHighlightSafeBody,
         TextKey::Preview3dBadge,
         TextKey::BtnEditLayout,
         TextKey::BtnDoneLayout,
@@ -759,11 +803,14 @@ impl TextKey {
         TextKey::TelemetryPawnIoModulesMissingHint,
         TextKey::TelemetryPawnIoErrorHint,
         TextKey::TelemetrySensorSource,
+        TextKey::TelemetryIdleHeadersLabel,
+        TextKey::TelemetryPumpBadge,
         TextKey::SectionBiosFanCurves,
         TextKey::BiosFanSourceLabel,
         TextKey::BiosFanLowLimitLabel,
         TextKey::BiosFanPresetManagedHint,
         TextKey::BiosFanReadOnlyBadge,
+        TextKey::BiosFanSuperIoBadge,
         TextKey::ZoneStatusOn,
         TextKey::ZoneStatusOff,
         TextKey::BtnTuneZone,
@@ -796,6 +843,7 @@ impl TextKey {
         TextKey::ToastPawnIoInstallCancelled,
         TextKey::ToastPawnIoInstallFailed,
         TextKey::ToastPawnIoUninstallDone,
+        TextKey::ToastRepoUrlCopied,
     ];
 }
 
@@ -1708,22 +1756,159 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, BtnStopAsus) => "LightingService を停止",
 
         (ZhCn, AboutDescription) => {
-            "纯 Rust 构建的轻量级原生 Windows ARGB 灯光工作室 — 极低占用、无内核驱动、支持动态硬件拓扑与安全硬件遥测。"
+            "Aura Studio 是一款使用纯 Rust 与 Direct2D 打造的开源 Windows 桌面应用，用于统一控制主板 ARGB 与独立显卡光效，并提供实时散热、风扇转速与 BIOS 调速曲线监控。告别臃肿的厂商套件，在系统托盘常驻时几乎零占用，专注流畅、稳定与可玩性。"
         }
         (EnUs, AboutDescription) => {
-            "Lightweight native Rust ARGB lighting studio for Windows — ultra-low overhead, zero kernel drivers, universal dynamic zone topology, and safe user-mode telemetry."
+            "Aura Studio is an open-source Windows desktop app built in pure Rust and Direct2D for unified motherboard ARGB and GPU lighting control alongside real-time thermal, fan RPM, and BIOS curve monitoring. Designed as a clean, ultra-lightweight alternative to bloated vendor suites with near-zero tray overhead."
         }
         (ZhTw, AboutDescription) => {
-            "純 Rust 建構的輕量級原生 Windows ARGB 燈光工作室 — 極低佔用、無核心驅動、支援動態硬體拓撲與安全硬體遙測。"
+            "Aura Studio 是一款以純 Rust 與 Direct2D 打造的開源 Windows 桌面應用，可統一控制主機板 ARGB 與獨立顯示卡光效，並提供即時散熱、風扇轉速與 BIOS 調速曲線監控。告別臃腫的廠商套件，在系統列背景常駐時幾乎零佔用，專注流暢、穩定與可玩性。"
         }
         (JaJp, AboutDescription) => {
-            "純 Rust 製の軽量ネイティブ Windows ARGB ライティングスタジオ — 超低負荷・カーネルドライバ不使用・動的ゾーントポロジーと安全なハードウェア計測に対応。"
+            "Aura Studio は純 Rust と Direct2D で構築されたオープンソースの Windows デスクトップアプリです。マザーボード ARGB と GPU ライティングの一括制御に加え、リアルタイムな温度・ファン回転数・BIOS カーブ監視に対応。肥大化した純正ソフトに代わる、トレイ常駐時もほぼゼロ負荷の軽快な環境を目指しています。"
         }
 
         (ZhCn, AboutVersion) => "版本",
         (EnUs, AboutVersion) => "Version",
         (ZhTw, AboutVersion) => "版本",
         (JaJp, AboutVersion) => "バージョン",
+
+        (ZhCn, AboutTagline) => "轻量原生 Windows ARGB 光效与硬件监控控制台",
+        (EnUs, AboutTagline) => "Lightweight native Windows ARGB lighting & telemetry console",
+        (ZhTw, AboutTagline) => "輕量原生 Windows ARGB 光效與硬體監控控制台",
+        (JaJp, AboutTagline) => "軽量ネイティブ Windows ARGB ライティング＆ハードウェア監視コンソール",
+
+        (ZhCn, AboutOpenSourceBadge) => "开源项目",
+        (EnUs, AboutOpenSourceBadge) => "Open Source",
+        (ZhTw, AboutOpenSourceBadge) => "開源專案",
+        (JaJp, AboutOpenSourceBadge) => "オープンソース",
+
+        (ZhCn, AboutBtnGitHub) => "GitHub 仓库",
+        (EnUs, AboutBtnGitHub) => "GitHub Repo",
+        (ZhTw, AboutBtnGitHub) => "GitHub 倉庫",
+        (JaJp, AboutBtnGitHub) => "GitHub リポジトリ",
+
+        (ZhCn, AboutBtnReleases) => "发行版本",
+        (EnUs, AboutBtnReleases) => "Releases",
+        (ZhTw, AboutBtnReleases) => "發行版本",
+        (JaJp, AboutBtnReleases) => "リリース",
+
+        (ZhCn, AboutBtnIssues) => "问题反馈",
+        (EnUs, AboutBtnIssues) => "Issues",
+        (ZhTw, AboutBtnIssues) => "問題回報",
+        (JaJp, AboutBtnIssues) => "不具合報告",
+
+        (ZhCn, AboutBtnCopyUrl) => "复制链接",
+        (EnUs, AboutBtnCopyUrl) => "Copy URL",
+        (ZhTw, AboutBtnCopyUrl) => "複製連結",
+        (JaJp, AboutBtnCopyUrl) => "URL をコピー",
+
+        (ZhCn, AboutLabelAuthor) => "作者",
+        (EnUs, AboutLabelAuthor) => "Author",
+        (ZhTw, AboutLabelAuthor) => "作者",
+        (JaJp, AboutLabelAuthor) => "作者",
+
+        (ZhCn, AboutLabelRepository) => "仓库地址",
+        (EnUs, AboutLabelRepository) => "Repository",
+        (ZhTw, AboutLabelRepository) => "倉庫位址",
+        (JaJp, AboutLabelRepository) => "リポジトリ",
+
+        (ZhCn, AboutLabelRuntime) => "技术栈",
+        (EnUs, AboutLabelRuntime) => "Tech Stack",
+        (ZhTw, AboutLabelRuntime) => "技術堆疊",
+        (JaJp, AboutLabelRuntime) => "技術スタック",
+
+        (ZhCn, AboutLabelTelemetry) => "安全架构",
+        (EnUs, AboutLabelTelemetry) => "Architecture",
+        (ZhTw, AboutLabelTelemetry) => "安全架構",
+        (JaJp, AboutLabelTelemetry) => "アーキテクチャ",
+
+        (ZhCn, AboutArchUserMode) => "纯用户态运行（零内核驱动）",
+        (EnUs, AboutArchUserMode) => "Pure User-Mode (Zero Kernel Drivers)",
+        (ZhTw, AboutArchUserMode) => "純使用者態運作（零核心驅動）",
+        (JaJp, AboutArchUserMode) => "完全ユーザーモード（カーネルドライバ不使用）",
+
+        (ZhCn, AboutArchPawnIo) => "已启用 PawnIO 硬件遥测（官方签名驱动）",
+        (EnUs, AboutArchPawnIo) => "Opt-In PawnIO Hardware Telemetry",
+        (ZhTw, AboutArchPawnIo) => "已啟用 PawnIO 硬體遙測（官方簽章驅動）",
+        (JaJp, AboutArchPawnIo) => "PawnIO ハードウェア計測有効（任意導入）",
+
+        (ZhCn, AboutHighlightEngineTitle) => "纯 Rust + Direct2D 原生引擎",
+        (EnUs, AboutHighlightEngineTitle) => "Pure Rust + Direct2D Engine",
+        (ZhTw, AboutHighlightEngineTitle) => "純 Rust + Direct2D 原生引擎",
+        (JaJp, AboutHighlightEngineTitle) => "純 Rust + Direct2D ネイティブ",
+
+        (ZhCn, AboutHighlightEngineBody) => {
+            "原生编译轻量化架构，无浏览器内核常驻；隐藏至托盘时自动停止界面重绘，待机占用接近 0%。"
+        }
+        (EnUs, AboutHighlightEngineBody) => {
+            "Compiled native binary with no web runtime overhead; suspends UI redraws in the tray for ~0% idle CPU."
+        }
+        (ZhTw, AboutHighlightEngineBody) => {
+            "原生編譯輕量化架構，無瀏覽器核心常駐；隱藏至系統列時自動暫停介面重繪，待機佔用趨近 0%。"
+        }
+        (JaJp, AboutHighlightEngineBody) => {
+            "Web ランタイム不使用のネイティブ実行。トレイ格納時は描画を完全停止し、待機 CPU 負荷はほぼ 0%。"
+        }
+
+        (ZhCn, AboutHighlightSyncTitle) => "主板与显卡 30 FPS 统一同步",
+        (EnUs, AboutHighlightSyncTitle) => "Unified 30 FPS Hardware Sync",
+        (ZhTw, AboutHighlightSyncTitle) => "主機板與顯示卡 30 FPS 統一同步",
+        (JaJp, AboutHighlightSyncTitle) => "30 FPS 統合ライティング同期",
+
+        (ZhCn, AboutHighlightSyncBody) => {
+            "统一时钟驱动主板 ARGB 与 RTX 显卡光效，内置 86 套精选氛围预设、14 种动效与 Gamma 2.2 校色。"
+        }
+        (EnUs, AboutHighlightSyncBody) => {
+            "Single 30 FPS clock coordinating motherboard ARGB and RTX GPU zones with 86 curated presets, 14 effects, and Gamma 2.2."
+        }
+        (ZhTw, AboutHighlightSyncBody) => {
+            "統一時鐘驅動主機板 ARGB 與 RTX 顯示卡光效，內建 86 套精選氛圍預設、14 種動效與 Gamma 2.2 校色。"
+        }
+        (JaJp, AboutHighlightSyncBody) => {
+            "単一 30 FPS クロックでマザーボード ARGB と RTX GPU を同期。86 種のプリセットと 14 種のエフェクトを搭載。"
+        }
+
+        (ZhCn, AboutHighlight3dTitle) => "3D 交互机箱与试看沙盒",
+        (EnUs, AboutHighlight3dTitle) => "3D Chassis & Preview Sandbox",
+        (ZhTw, AboutHighlight3dTitle) => "3D 互動機殼與試看沙盒",
+        (JaJp, AboutHighlight3dTitle) => "3D 筐体プレビュー＆試作モード",
+
+        (ZhCn, AboutHighlight3dBody) => {
+            "拖拽排布机箱风扇与硬件位置，支持仅试看预览沙盒调光，满意后再应用或一键还原预设默认。"
+        }
+        (EnUs, AboutHighlight3dBody) => {
+            "Drag and resize chassis components live, experiment safely in Preview-Only Sandbox, or reset defaults in one click."
+        }
+        (ZhTw, AboutHighlight3dBody) => {
+            "拖曳排布機殼風扇與硬體位置，支援僅試看預覽沙盒調光，滿意後再套用或一鍵還原預設配置。"
+        }
+        (JaJp, AboutHighlight3dBody) => {
+            "ドラッグでパーツ配置を自由に調整。実機を変えずに試せるプレビュー試作とワンクリック復元に対応。"
+        }
+
+        (ZhCn, AboutHighlightSafeTitle) => "默认纯用户态 · 反作弊友好",
+        (EnUs, AboutHighlightSafeTitle) => "User-Mode First & Anti-Cheat Safe",
+        (ZhTw, AboutHighlightSafeTitle) => "預設純使用者態 · 反作弊友善",
+        (JaJp, AboutHighlightSafeTitle) => "ユーザーモード優先・安全設計",
+
+        (ZhCn, AboutHighlightSafeBody) => {
+            "默认不加载任何内核驱动；按需启用官方签名 PawnIO，可直读 CPU 温度、主板风扇转速与 BIOS Q-Fan 曲线。"
+        }
+        (EnUs, AboutHighlightSafeBody) => {
+            "Zero kernel drivers by default; opt into official signed PawnIO anytime for CPU temp, fan RPM, and BIOS Q-Fan curves."
+        }
+        (ZhTw, AboutHighlightSafeBody) => {
+            "預設不載入任何核心驅動；按需啟用官方簽章 PawnIO，即可直讀 CPU 溫度、主機板風扇轉速與 BIOS Q-Fan 曲線。"
+        }
+        (JaJp, AboutHighlightSafeBody) => {
+            "既定ではカーネルドライバ不使用。必要に応じて署名済み PawnIO を導入し、CPU 温度や BIOS ファン曲線を取得可能。"
+        }
+
+        (ZhCn, ToastRepoUrlCopied) => "已复制 GitHub 仓库地址",
+        (EnUs, ToastRepoUrlCopied) => "Copied GitHub repository URL",
+        (ZhTw, ToastRepoUrlCopied) => "已複製 GitHub 倉庫位址",
+        (JaJp, ToastRepoUrlCopied) => "GitHub リポジトリ URL をコピーしました",
 
         // Common Feedback & Toasts
         (ZhCn, ToastAutostartEnabled) => "已开启开机静默启动到托盘",
@@ -2015,6 +2200,16 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, TelemetrySensorSource) => "資料來源",
         (JaJp, TelemetrySensorSource) => "取得元",
 
+        (ZhCn, TelemetryIdleHeadersLabel) => "其他已检测接口（未接入 / 0 RPM）",
+        (EnUs, TelemetryIdleHeadersLabel) => "Other detected headers (0 RPM / idle)",
+        (ZhTw, TelemetryIdleHeadersLabel) => "其他已偵測介面（未接入 / 0 RPM）",
+        (JaJp, TelemetryIdleHeadersLabel) => "その他の検出ヘッダー（未接続 / 0 RPM）",
+
+        (ZhCn, TelemetryPumpBadge) => "水泵",
+        (EnUs, TelemetryPumpBadge) => "Pump",
+        (ZhTw, TelemetryPumpBadge) => "水泵",
+        (JaJp, TelemetryPumpBadge) => "ポンプ",
+
         (ZhCn, ZoneStatusOn) => "运行中",
         (EnUs, ZoneStatusOn) => "Active",
         (ZhTw, ZoneStatusOn) => "運行中",
@@ -2198,6 +2393,11 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, BiosFanReadOnlyBadge) => "BIOS Read-Only",
         (ZhTw, BiosFanReadOnlyBadge) => "BIOS 唯讀讀取",
         (JaJp, BiosFanReadOnlyBadge) => "BIOS 読み取り専用",
+
+        (ZhCn, BiosFanSuperIoBadge) => "硬件实时曲线 · 只读",
+        (EnUs, BiosFanSuperIoBadge) => "Hardware Curve · Read-Only",
+        (ZhTw, BiosFanSuperIoBadge) => "硬體即時曲線 · 唯讀",
+        (JaJp, BiosFanSuperIoBadge) => "ハードウェア曲線・読取専用",
     }
 }
 
@@ -3157,6 +3357,9 @@ mod tests {
             TextKey::BiosFanLowLimitLabel,
             TextKey::BiosFanPresetManagedHint,
             TextKey::BiosFanReadOnlyBadge,
+            TextKey::BiosFanSuperIoBadge,
+            TextKey::TelemetryIdleHeadersLabel,
+            TextKey::TelemetryPumpBadge,
         ];
         for &key in BIOS_KEYS {
             assert!(
@@ -3166,6 +3369,48 @@ mod tests {
             for &lang in ResolvedLang::ALL {
                 assert!(
                     !tr(lang, key).trim().is_empty(),
+                    "Empty translation for ({lang:?}, {key:?})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn about_showcase_keys_are_registered_and_localized_across_all_languages() {
+        const ABOUT_KEYS: &[TextKey] = &[
+            TextKey::AboutDescription,
+            TextKey::AboutVersion,
+            TextKey::AboutTagline,
+            TextKey::AboutOpenSourceBadge,
+            TextKey::AboutBtnGitHub,
+            TextKey::AboutBtnReleases,
+            TextKey::AboutBtnIssues,
+            TextKey::AboutBtnCopyUrl,
+            TextKey::AboutLabelAuthor,
+            TextKey::AboutLabelRepository,
+            TextKey::AboutLabelRuntime,
+            TextKey::AboutLabelTelemetry,
+            TextKey::AboutArchUserMode,
+            TextKey::AboutArchPawnIo,
+            TextKey::AboutHighlightEngineTitle,
+            TextKey::AboutHighlightEngineBody,
+            TextKey::AboutHighlightSyncTitle,
+            TextKey::AboutHighlightSyncBody,
+            TextKey::AboutHighlight3dTitle,
+            TextKey::AboutHighlight3dBody,
+            TextKey::AboutHighlightSafeTitle,
+            TextKey::AboutHighlightSafeBody,
+            TextKey::ToastRepoUrlCopied,
+        ];
+        for &key in ABOUT_KEYS {
+            assert!(
+                TextKey::ALL.contains(&key),
+                "About showcase TextKey missing from TextKey::ALL: {key:?}"
+            );
+            for &lang in ResolvedLang::ALL {
+                let value = tr(lang, key);
+                assert!(
+                    !value.trim().is_empty(),
                     "Empty translation for ({lang:?}, {key:?})"
                 );
             }
