@@ -25,8 +25,8 @@ Detailed subsystem specifications live under `docs/` (indexed at [`docs/README.m
 | [`docs/README.md`](docs/README.md) | Documentation hub, audience reading map, `docs/assets/` & `docs/screenshots/` layout, and doc update checklist. | Adding/moving docs or visual assets |
 | [`docs/architecture.md`](docs/architecture.md) | Layered system architecture, OS thread topology (`aura-hid-engine`, `aura-nvapi-i2c-*`, `aura-telemetry`, `aura-win32-tray`, `aura-refresh`), sync primitives, lock-ordering rules, and startup/shutdown lifecycle. | `src/main.rs`, `src/lib.rs`, `src/engine/mod.rs`, `src/tray_win32.rs`, `src/telemetry/mod.rs`, threading or locks |
 | [`docs/ui-design.md`](docs/ui-design.md) | Adaptive Light/Dark palette tokens (`theme.rs`), 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar curves, `content_w` breakpoints, Direct2D `SourceOver` law, 3D aquarium chassis math & hit-testing, Sandbox/Color Studio/Reset UX flows, and 4-language i18n rules. | Any `src/ui/*.rs` or `src/i18n.rs` file |
-| [`docs/frontend-backend-protocol.md`](docs/frontend-backend-protocol.md) | Live Sync vs Preview-Only Sandbox, async device refresh & PawnIO auto-install/uninstall (`mpsc` + `Owner::detached()`), and Win32 tray bridge sequences; 24-signal `AppStore` inventory; NSH main-thread Signal law; `%APPDATA%\AuraStudio\config.json` schema & v1->v2 migration. | `src/store.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs`, `src/tray_win32.rs` |
-| [`docs/hardware-protocols.md`](docs/hardware-protocols.md) | ASUS Aura USB `0xEC` 65B HID protocol & `LightingService` guard, NVIDIA NVAPI I2C (`NvI2cInfoV3` 64B ABI, `0x51`/`0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, user-mode telemetry (`NVML`/`DXGI`/`ADL2`/`WASAPI`/`HWiNFO64 SM2`/`LHM WMI`), optional opt-in PawnIO (`PawnIOLib.dll` C ABI, signed `.bin` modules, Authenticode-verified auto-installer & 1-click uninstaller), anti-cheat safety, and new `RgbController` guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
+| [`docs/frontend-backend-protocol.md`](docs/frontend-backend-protocol.md) | Live Sync vs Preview-Only Sandbox, async device refresh & streaming PawnIO auto-install/uninstall (`mpsc` + `Owner::detached()`), and Win32 tray bridge sequences; 24-signal `AppStore` inventory; NSH main-thread Signal law; `%APPDATA%\AuraStudio\config.json` schema & v1->v2 migration. | `src/store.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs`, `src/tray_win32.rs` |
+| [`docs/hardware-protocols.md`](docs/hardware-protocols.md) | ASUS Aura USB `0xEC` 65B HID protocol & `LightingService` guard, NVIDIA NVAPI I2C (`NvI2cInfoV3` 64B ABI, `0x51`/`0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, user-mode telemetry (`NVML`/`DXGI`/`ADL2`/`WASAPI`/`HWiNFO64 SM2`/`LHM WMI` + read-only ASUS BIOS Q-Fan WMI via `wmiacpi.sys`), optional opt-in PawnIO (`PawnIOLib.dll` C ABI, signed `.bin` modules, streaming Authenticode-verified auto-installer & 1-click uninstaller), anti-cheat safety, and new `RgbController` guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
 
 ### Documentation Maintenance Rules (Mandatory)
 
@@ -76,18 +76,23 @@ src/
 │   └── autostart.rs           # HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AuraStudio ("<exe>" --minimized)
 ├── telemetry/
 │   ├── mod.rs                 # TelemetryService ("aura-telemetry" 1 Hz worker, Condvar idle pause at 0% CPU,
-│   │                          # set_pawnio_enabled(), reset_pawnio_probe(), disable_pawnio_and_wait_unload(),
-│   │                          # poll_seq(), PawnIoState & PawnIoInstallStage exports)
+│   │                          # one-shot startup/refresh BIOS curve read, set_pawnio_enabled(),
+│   │                          # reset_pawnio_probe(), disable_pawnio_and_wait_unload(), poll_seq(),
+│   │                          # BiosFanProfile / FanCurvePoint / DownloadProgress / PawnIo* exports)
 │   ├── nvml.rs                # Dynamic nvml.dll client (temp, per-fan RPM/duty %, load, power, VRAM)
 │   ├── gpu_fallback.rs        # Windows DXGI + optional dynamic AMD ADL2 (atiadlxx.dll) fallback
 │   ├── cpu_mem.rs             # Registry CPU brand, logical cores, GetSystemTimes, GlobalMemoryStatusEx
 │   ├── motherboard_fans.rs    # Pure user-mode HWiNFO64 SM2 (Global\HWiNFO_SENS_SM2), LHM/OHM WMI fallback,
 │   │                          # and merge_pawnio_and_usermode() priority merge
+│   ├── bios_fan_curves.rs     # Pure user-mode read-only ASUS BIOS Q-Fan curve reader via root\wmi\ASUSManagement
+│   │                          # (inbox wmiacpi.sys, GetFanPolicy/GetManualFanCurvePro/GetManualFanCurve ONLY;
+│   │                          # zero Set* writes, queried once at startup and on manual refresh_now())
 │   ├── pawnio.rs              # Optional opt-in PawnIO reader (OFF by default): dynamic PawnIOLib.dll C ABI,
 │   │                          # AMDFamily17.bin / IntelMSR.bin / LpcIO.bin (Nuvoton SuperIO), PawnIoState,
 │   │                          # find_dll_path(), find_module_path(), PawnIoReader::force_reprobe()
 │   ├── pawnio_installer.rs    # On-demand PawnIO auto-installer & 1-click uninstaller (OFF until user opts in):
-│   │                          # proxy-resilient hidden curl.exe, PE MZ + Authenticode Valid check, UAC
+│   │                          # streaming hidden curl.exe --progress-meter (DownloadProgress in PawnIoInstallStage)
+│   │                          # with registry ProxyServer fallback, PE MZ + Authenticode Valid check, UAC
 │   │                          # ShellExecuteExW("-install"), hidden tar.exe .bin deploy, RAII temp cleanup
 │   └── audio.rs               # Lazy zero-buffer WASAPI IAudioMeterInformation peak meter (30 FPS on engine thread)
 └── ui/
@@ -97,8 +102,9 @@ src/
     ├── preview.rs             # Interactive 3D dual-chamber chassis canvas (click, drag layout, edge resize)
     ├── studio_page.rs         # Zone scope bar, sandbox strip, 14-effect grid, Color Studio, Motion & Tuning deck
     ├── presets_page.rs        # 86-preset 4-column grid gallery + custom save/delete + Lighting Guide tab
-    ├── devices_page.rs        # GPU / MB Fan (+ PawnIO progress/auto-install banner) / CPU & RAM cards + Zone Cards
-    ├── settings_page.rs       # General, Rendering/Gamma/Demo/PawnIO (toggle, progress, install/uninstall), Diagnostics, About
+    ├── devices_page.rs        # GPU / MB Fan (+ PawnIO live progress bar & auto-install banner + read-only BIOS
+    │                          # Q-Fan curve cards & 72px SourceOver Direct2D plot) / CPU & RAM cards + Zone Cards
+    ├── settings_page.rs       # General, Rendering/Gamma/Demo/PawnIO (toggle, live download progress bar, install/uninstall), Diagnostics, About
     ├── theme.rs               # DARK_PALETTE, LIGHT_PALETTE, AdaptiveColor helpers, 12 COLOR_SWATCHES
     ├── controls.rs            # Shared card, section_title, action_button, styled_switch, labeled_slider, badges, refresh_devices_button
     └── icons.rs               # Inline 24x24 Lucide-style SVG markup (currentColor), effect_mode_icon(), adaptive helpers
@@ -119,13 +125,14 @@ Hardware / OS Sources (Background OS Threads — NEVER touch NSH Signals!)
   │     • Dedicated non-blocking 1-slot latest-wins mailbox (Mutex + Condvar), 33ms pacing
   ├── aura-telemetry (telemetry/mod.rs)
   │     • 1 Hz NVML/ADL/DXGI + CPU/RAM + HWiNFO64 SM2 / LHM WMI (+ optional PawnIO when pawnio_enabled=true)
+  │     • One-shot read-only ASUS BIOS Q-Fan curve read (bios_fan_curves.rs) on startup + manual refresh_now() only
   │     • Pauses on Condvar at 0% CPU when UI window is hidden & TemperatureSync is inactive
   ├── aura-win32-tray (tray_win32.rs)
   │     • Hidden Win32 WndProc -> pushes TrayCommand into Mutex<VecDeque<TrayCommand>>
   ├── aura-refresh (store.rs::refresh_devices, transient)
-  │     • Runs reconnect + telemetry + sc.exe conflict check + PawnIO stat off UI thread -> mpsc RefreshCompletion
+  │     • Runs reconnect + telemetry (including BIOS curves) + sc.exe conflict check + PawnIO stat -> mpsc RefreshCompletion
   ├── aura-pawnio-setup (store.rs::install_pawnio_async, transient)
-  │     • Downloads, verifies (PE MZ + Authenticode Valid), installs PawnIO + signed .bin modules -> mpsc PawnIoInstallEvent
+  │     • Streams curl.exe --progress-meter DownloadProgress, verifies PE MZ + Authenticode Valid, installs PawnIO + .bin -> mpsc PawnIoInstallEvent
   └── aura-pawnio-uninstall (store.rs::uninstall_pawnio_async, transient)
         • Unloads PawnIOLib.dll first (disable_pawnio_and_wait_unload), runs elevated uninstaller -> mpsc PawnIoUninstallResult
                                    │
@@ -156,10 +163,11 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
   - Motherboard ARGB: Windows inbox `HidUsb.sys` via Win32 `setupapi.dll` / `hid.dll` / `CreateFileW`.
   - GPU RGB & Telemetry: Official dynamically loaded `nvapi64.dll`, `nvml.dll`, `atiadlxx.dll`, and Windows DXGI.
   - Motherboard Fans & CPU Temp (default): HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`, read-only `OpenFileMappingW` + `MapViewOfFile`) and LibreHardwareMonitor/OpenHardwareMonitor WMI (`root\LibreHardwareMonitor` / `root\OpenHardwareMonitor`).
+  - Read-Only ASUS BIOS Q-Fan Curves (`src/telemetry/bios_fan_curves.rs`): Pure user-mode COM/WMI queries against `root\wmi\ASUSManagement` (`ACPI\PNP0C14\AsusMbSwInterface_0`, Microsoft inbox signed `wmiacpi.sys`, zero custom drivers). Strictly read-only `GetFanPolicy`, `GetManualFanCurvePro`, and `GetManualFanCurve` fallback — **NEVER** call `Set*` write methods (`exec_readonly_method()` enforces `method_name.starts_with("Get")`). Queried once at startup and on manual `refresh_now()` only (zero 1 Hz polling cost).
   - When `pawnio_enabled == false` (the default in `AppConfig::default()` and `from_json_str()`), `PawnIoReader` and `pawnio_installer` MUST stay completely inert: ZERO downloads, ZERO UAC prompts, ZERO `LoadLibraryW("PawnIOLib.dll")`, ZERO `\\.\PawnIO` open calls, and ZERO ISA/PCI mutex opens — keeping zero conflict with Tencent ACE, Riot Vanguard, FACEIT, EAC, and BattlEye.
 - **Optional opt-in PawnIO & on-demand auto-installer (`src/telemetry/pawnio.rs`, `src/telemetry/pawnio_installer.rs`)**:
   - Activated ONLY when the user explicitly toggles **Settings -> PawnIO** ON (`pawnio_enabled = true`) or clicks **Auto-Install PawnIO** / **Retry Install**.
-  - When `needs_auto_install()` is `true` (missing `PawnIOLib.dll` or missing required `.bin` modules), `auto_install_pawnio()` downloads the official signed `PawnIO_setup.exe` (`namazso/PawnIO.Setup`) and official signed modules (`namazso/PawnIO.Modules`: `AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) via hidden `curl.exe` (with Windows registry `ProxyServer` fallback).
+  - When `needs_auto_install()` is `true` (missing `PawnIOLib.dll` or missing required `.bin` modules), `auto_install_pawnio()` downloads the official signed `PawnIO_setup.exe` (`namazso/PawnIO.Setup`) and official signed modules (`namazso/PawnIO.Modules`: `AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) via hidden `curl.exe -fL --progress-meter` (streaming live `DownloadProgress` into `PawnIoInstallStage::DownloadingDriver`/`DownloadingModules` at ~10 Hz with Windows registry `ProxyServer` retry fallback).
   - Before launching elevated `-install` via `ShellExecuteExW("runas")`, `verify_downloaded_installer()` MUST validate file size (`100 KiB..20 MiB`), PE `MZ` header (`validate_pe_header()`), and Windows Authenticode signature (`(Get-AuthenticodeSignature).Status -eq 'Valid'`). All temporary files under `%TEMP%\AuraStudio\pawnio-install\` are cleaned up via RAII `TempDirGuard`.
   - Toggling `pawnio_enabled` back to `false` MUST immediately call `pawnio_close` + `FreeLibrary` and reset `TelemetrySnapshot.pawnio_state = PawnIoState::Disabled`. 1-click **Uninstall Driver** (`store::uninstall_pawnio_async()`) MUST first unload `PawnIOLib.dll` via `TelemetryService::disable_pawnio_and_wait_unload()` before running the official PawnIO uninstaller elevated.
 

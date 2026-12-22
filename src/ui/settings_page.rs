@@ -493,6 +493,10 @@ fn pawnio_switch_row() -> impl IntoElement {
             ),
         )
         .child(when(
+            move || stage_sig.get().is_busy(),
+            move || pawnio_download_progress_panel(stage_sig),
+        ))
+        .child(when(
             move || {
                 matches!(stage_sig.get(), PawnIoInstallStage::Failed(_))
                     || (!stage_sig.get().is_busy()
@@ -553,6 +557,81 @@ fn pawnio_switch_row() -> impl IntoElement {
                     }))
             },
         ))
+}
+
+fn pawnio_download_progress_panel(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement {
+    view()
+        .w_full()
+        .rounded(px(8.0))
+        .bg(theme::bg_elevated())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .px_3()
+        .py_2p5()
+        .gap_2()
+        .child(
+            view()
+                .w_full()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    text(move || i18n::pawnio_stage_label(store::lang(), &stage_sig.get()))
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::text_primary()),
+                )
+                .child(
+                    text(move || {
+                        stage_sig
+                            .get()
+                            .format_progress_suffix()
+                            .unwrap_or_default()
+                    })
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .tabular_nums()
+                    .text_color(theme::accent_cyan()),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .h(px(6.0))
+                .rounded_full()
+                .bg(theme::bg_track())
+                .overflow_hidden()
+                .child(
+                    view()
+                        .h_full()
+                        .rounded_full()
+                        .bg(theme::accent_cyan())
+                        .w(move || {
+                            let pct = match stage_sig.get() {
+                                PawnIoInstallStage::DownloadingDriver(p)
+                                | PawnIoInstallStage::DownloadingModules(p) => {
+                                    if let Some(pct) = p.effective_percent() {
+                                        pct as f32
+                                    } else if p.downloaded_bytes > 0 {
+                                        let kb = p.downloaded_bytes as f32 / 1024.0;
+                                        (10.0 + 75.0 * (kb / (kb + 1024.0))).clamp(8.0, 88.0)
+                                    } else {
+                                        0.0
+                                    }
+                                }
+                                PawnIoInstallStage::InstallingDriver
+                                | PawnIoInstallStage::Uninstalling => 100.0,
+                                PawnIoInstallStage::Idle | PawnIoInstallStage::Failed(_) => 0.0,
+                            };
+                            percentage(pct.clamp(4.0, 100.0) / 100.0)
+                        })
+                        .transition_all()
+                        .duration(140.0_f32)
+                        .ease_out(),
+                ),
+        )
 }
 
 fn pawnio_progress_pill(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement {

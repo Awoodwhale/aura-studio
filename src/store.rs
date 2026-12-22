@@ -17,7 +17,9 @@ use crate::engine::config::{
 use crate::engine::effects::{RenderContext, render_effect};
 use crate::engine::{AuraEngine, ControllerStatus, DeviceStatusSnapshot, LiveFrameSnapshot};
 use crate::i18n::{self, Language, ResolvedLang, TextKey, tr};
-use crate::telemetry::pawnio_installer::{self, PawnIoInstallStage, PawnIoSetupError};
+use crate::telemetry::pawnio_installer::{
+    self, DownloadProgress, PawnIoInstallStage, PawnIoSetupError,
+};
 use crate::telemetry::{PawnIoState, TelemetryService, TelemetrySnapshot};
 
 /// Primary 4-section SaaS desktop navigation pages.
@@ -586,9 +588,9 @@ const PAWNIO_UI_POLL_STEP: Duration = Duration::from_millis(50);
 /// Idempotent: clicking while an install or uninstall is already active is a safe no-op.
 pub fn install_pawnio_async() {
     let initial_stage = if !pawnio_installer::is_driver_installed() {
-        PawnIoInstallStage::DownloadingDriver
+        PawnIoInstallStage::DownloadingDriver(DownloadProgress::default())
     } else {
-        PawnIoInstallStage::DownloadingModules
+        PawnIoInstallStage::DownloadingModules(DownloadProgress::default())
     };
 
     let should_start = state().with(|s| {
@@ -660,83 +662,105 @@ pub fn install_pawnio_async() {
         spawn(async move {
             let mut needs_followup_refresh = false;
             'poll: loop {
+                let mut latest_stage: Option<PawnIoInstallStage> = None;
+                let mut finished: Option<(Result<(), PawnIoSetupError>, TelemetrySnapshot, bool)> =
+                    None;
+                let mut disconnected = false;
+
+                // Drain every queued progress update in this tick so the UI always displays the
+                // latest streamed transfer state without lagging behind the channel.
                 loop {
                     match rx.try_recv() {
                         Ok(PawnIoInstallEvent::Stage(stage)) => {
-                            batch(|| {
-                                state().with(|s| {
-                                    if s.pawnio_install_stage.get_untracked() != stage {
-                                        s.pawnio_install_stage.set(stage);
-                                    }
-                                });
-                            });
+                            latest_stage = Some(stage);
                         }
                         Ok(PawnIoInstallEvent::Finished {
                             result,
                             telemetry,
                             driver_installed,
                         }) => {
-                            needs_followup_refresh = result.is_ok()
-                                && !matches!(
-                                    telemetry.pawnio_state,
-                                    PawnIoState::Connected { .. }
-                                );
-                            batch(|| {
-                                state().with(|s| {
-                                    let cur_lang = s.config.get_untracked().language.resolve();
-                                    s.pawnio_driver_detected.set(driver_installed);
-                                    if s.telemetry.get_untracked() != telemetry {
-                                        s.telemetry.set(telemetry);
-                                    }
-                                    match result {
-                                        Ok(()) => {
-                                            s.pawnio_install_stage.set(PawnIoInstallStage::Idle);
-                                            s.toast_msg.set(Some(
-                                                tr(cur_lang, TextKey::ToastPawnIoInstallSuccess)
-                                                    .to_string(),
-                                            ));
-                                        }
-                                        Err(PawnIoSetupError::Cancelled) => {
-                                            let msg = tr(
-                                                cur_lang,
-                                                TextKey::ToastPawnIoInstallCancelled,
-                                            )
-                                            .to_string();
-                                            s.pawnio_install_stage
-                                                .set(PawnIoInstallStage::Failed(msg.clone()));
-                                            s.toast_msg.set(Some(msg));
-                                        }
-                                        Err(PawnIoSetupError::Message(err)) => {
-                                            let prefix =
-                                                tr(cur_lang, TextKey::ToastPawnIoInstallFailed);
-                                            let toast = match cur_lang {
-                                                ResolvedLang::EnUs => format!("{prefix}: {err}"),
-                                                ResolvedLang::ZhCn
-                                                | ResolvedLang::ZhTw
-                                                | ResolvedLang::JaJp => {
-                                                    format!("{prefix}：{err}")
-                                                }
-                                            };
-                                            s.pawnio_install_stage
-                                                .set(PawnIoInstallStage::Failed(err));
-                                            s.toast_msg.set(Some(toast));
-                                        }
-                                    }
-                                });
-                            });
-                            break 'poll;
+                            finished = Some((result, telemetry, driver_installed));
+                            break;
                         }
                         Err(mpsc::TryRecvError::Empty) => break,
                         Err(mpsc::TryRecvError::Disconnected) => {
-                            batch(|| {
-                                state().with(|s| {
-                                    s.pawnio_install_stage.set(PawnIoInstallStage::Idle);
-                                });
-                            });
-                            break 'poll;
+                            disconnected = true;
+                            break;
                         }
                     }
                 }
+
+                if let Some((result, telemetry, driver_installed)) = finished {
+                    needs_followup_refresh = result.is_ok()
+                        && !matches!(
+                            telemetry.pawnio_state,
+                            PawnIoState::Connected { .. }
+                        );
+                    batch(|| {
+                        state().with(|s| {
+                            let cur_lang = s.config.get_untracked().language.resolve();
+                            s.pawnio_driver_detected.set(driver_installed);
+                            if s.telemetry.get_untracked() != telemetry {
+                                s.telemetry.set(telemetry);
+                            }
+                            match result {
+                                Ok(()) => {
+                                    s.pawnio_install_stage.set(PawnIoInstallStage::Idle);
+                                    s.toast_msg.set(Some(
+                                        tr(cur_lang, TextKey::ToastPawnIoInstallSuccess)
+                                            .to_string(),
+                                    ));
+                                }
+                                Err(PawnIoSetupError::Cancelled) => {
+                                    let msg = tr(
+                                        cur_lang,
+                                        TextKey::ToastPawnIoInstallCancelled,
+                                    )
+                                    .to_string();
+                                    s.pawnio_install_stage
+                                        .set(PawnIoInstallStage::Failed(msg.clone()));
+                                    s.toast_msg.set(Some(msg));
+                                }
+                                Err(PawnIoSetupError::Message(err)) => {
+                                    let prefix =
+                                        tr(cur_lang, TextKey::ToastPawnIoInstallFailed);
+                                    let toast = match cur_lang {
+                                        ResolvedLang::EnUs => format!("{prefix}: {err}"),
+                                        ResolvedLang::ZhCn
+                                        | ResolvedLang::ZhTw
+                                        | ResolvedLang::JaJp => {
+                                            format!("{prefix}：{err}")
+                                        }
+                                    };
+                                    s.pawnio_install_stage
+                                        .set(PawnIoInstallStage::Failed(err));
+                                    s.toast_msg.set(Some(toast));
+                                }
+                            }
+                        });
+                    });
+                    break 'poll;
+                }
+
+                if let Some(stage) = latest_stage {
+                    batch(|| {
+                        state().with(|s| {
+                            if s.pawnio_install_stage.get_untracked() != stage {
+                                s.pawnio_install_stage.set(stage);
+                            }
+                        });
+                    });
+                }
+
+                if disconnected {
+                    batch(|| {
+                        state().with(|s| {
+                            s.pawnio_install_stage.set(PawnIoInstallStage::Idle);
+                        });
+                    });
+                    break 'poll;
+                }
+
                 timer(PAWNIO_UI_POLL_STEP).await;
             }
 

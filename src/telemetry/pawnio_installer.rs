@@ -19,7 +19,7 @@ use std::io::Read;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -61,14 +61,39 @@ const ELEVATED_WAIT_TIMEOUT_MS: u32 = 5 * 60 * 1000;
 
 const REQUIRED_MODULE_NAMES: &[&str] = &[MODULE_AMD_FAMILY17, MODULE_INTEL_MSR, MODULE_LPC_IO];
 
+/// Live transfer progress metrics streamed from `curl.exe --progress-meter`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DownloadProgress {
+    /// Completion percentage (`0..=100`) when total size is known.
+    pub percent: Option<u8>,
+    /// Bytes received so far.
+    pub downloaded_bytes: u64,
+    /// Total expected bytes when reported by the remote server.
+    pub total_bytes: Option<u64>,
+    /// Current transfer throughput in bytes per second when available.
+    pub speed_bps: Option<u64>,
+}
+
+impl DownloadProgress {
+    /// Returns completion percentage (`0..=100`), computing it from `downloaded_bytes / total_bytes`
+    /// when `percent` is not explicitly populated.
+    pub fn effective_percent(&self) -> Option<u8> {
+        self.percent.map(|p| p.min(100)).or_else(|| {
+            self.total_bytes
+                .filter(|&t| t > 0)
+                .map(|t| ((self.downloaded_bytes.saturating_mul(100)) / t).min(100) as u8)
+        })
+    }
+}
+
 /// Live progress stage for background PawnIO installation or uninstallation.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum PawnIoInstallStage {
     #[default]
     Idle,
-    DownloadingDriver,
+    DownloadingDriver(DownloadProgress),
     InstallingDriver,
-    DownloadingModules,
+    DownloadingModules(DownloadProgress),
     Uninstalling,
     Failed(String),
 }
@@ -78,11 +103,82 @@ impl PawnIoInstallStage {
     pub fn is_busy(&self) -> bool {
         matches!(
             self,
-            Self::DownloadingDriver
+            Self::DownloadingDriver(_)
                 | Self::InstallingDriver
-                | Self::DownloadingModules
+                | Self::DownloadingModules(_)
                 | Self::Uninstalling
         )
+    }
+
+    /// Returns live download metrics when a driver or signed-module download is in progress.
+    pub fn download_progress(&self) -> Option<&DownloadProgress> {
+        match self {
+            Self::DownloadingDriver(p) | Self::DownloadingModules(p) => Some(p),
+            Self::Idle | Self::InstallingDriver | Self::Uninstalling | Self::Failed(_) => None,
+        }
+    }
+
+    /// Format a byte count into a concise human-readable unit (`"1.4 MB"`, `"84 KB"`, `"512 B"`).
+    pub fn format_bytes_short(bytes: u64) -> String {
+        const KIB: f64 = 1024.0;
+        const MIB: f64 = 1024.0 * 1024.0;
+        const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+        let b = bytes as f64;
+        if b >= 1023.5 * MIB {
+            format!("{:.1} GB", b / GIB)
+        } else if b >= 1023.5 * KIB {
+            format!("{:.1} MB", b / MIB)
+        } else if bytes >= 1024 {
+            format!("{:.0} KB", b / KIB)
+        } else {
+            format!("{bytes} B")
+        }
+    }
+
+    /// Format live transfer telemetry for download stages (e.g. `"48% · 1.6 / 3.3 MB · 1.8 MB/s"`,
+    /// `"48% · 1.6 / 3.3 MB"`, or `"420 KB"` when total size is unknown).
+    pub fn format_progress_suffix(&self) -> Option<String> {
+        let p = self.download_progress()?;
+        let mut parts: Vec<String> = Vec::with_capacity(3);
+
+        if let Some(pct) = p.effective_percent() {
+            parts.push(format!("{pct}%"));
+        }
+
+        if let Some(total) = p.total_bytes.filter(|&t| t > 0) {
+            parts.push(format_transfer_ratio(p.downloaded_bytes, total));
+        } else if p.downloaded_bytes > 0 {
+            parts.push(Self::format_bytes_short(p.downloaded_bytes));
+        }
+
+        if let Some(speed) = p.speed_bps.filter(|&s| s > 0) {
+            parts.push(format!("{}/s", Self::format_bytes_short(speed)));
+        }
+
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join(" · "))
+        }
+    }
+}
+
+fn format_transfer_ratio(downloaded: u64, total: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+    let d = downloaded as f64;
+    let t = total as f64;
+    if t >= 1023.5 * MIB {
+        format!("{:.1} / {:.1} GB", d / GIB, t / GIB)
+    } else if t >= 1023.5 * KIB {
+        format!("{:.1} / {:.1} MB", d / MIB, t / MIB)
+    } else if total >= 1024 {
+        format!("{:.0} / {:.0} KB", d / KIB, t / KIB)
+    } else {
+        format!("{downloaded} / {total} B")
     }
 }
 
@@ -228,6 +324,94 @@ pub fn extract_zip_url_from_release_json(json_str: &str) -> String {
 /// Validate that a binary buffer begins with the Windows PE/MZ magic header (`b"MZ"`).
 pub fn validate_pe_header(bytes: &[u8]) -> bool {
     bytes.len() >= 2 && bytes[0] == b'M' && bytes[1] == b'Z'
+}
+
+/// Parse a `curl.exe` transfer size or speed token (e.g. `"3331k"`, `"450.0k"`, `"1.5M"`,
+/// `"83556"`, `"0"`) into bytes using binary 1024-based units (`k`/`K`, `M`, `G`, `T`).
+pub fn parse_curl_size(token: &str) -> Option<u64> {
+    let s = token.trim();
+    if s.is_empty() || s == "--" {
+        return None;
+    }
+
+    let last = *s.as_bytes().last()?;
+    let (num_part, multiplier): (&str, f64) = match last {
+        b'k' | b'K' => (&s[..s.len() - 1], 1024.0),
+        b'm' | b'M' => (&s[..s.len() - 1], 1024.0 * 1024.0),
+        b'g' | b'G' => (&s[..s.len() - 1], 1024.0 * 1024.0 * 1024.0),
+        b't' | b'T' => (&s[..s.len() - 1], 1024.0 * 1024.0 * 1024.0 * 1024.0),
+        b'0'..=b'9' => (s, 1.0),
+        _ => return None,
+    };
+
+    if num_part.is_empty() || !num_part.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return None;
+    }
+
+    if multiplier == 1.0 && !num_part.contains('.') {
+        return num_part.parse::<u64>().ok();
+    }
+
+    let val: f64 = num_part.parse().ok()?;
+    if !val.is_finite() || val < 0.0 {
+        return None;
+    }
+    let scaled = (val * multiplier).round();
+    if !scaled.is_finite() || scaled < 0.0 || scaled > u64::MAX as f64 {
+        return None;
+    }
+    Some(scaled as u64)
+}
+
+fn is_curl_time_token(token: &str) -> bool {
+    token == "--:--:--"
+        || token.contains(':')
+        || (token.len() >= 2
+            && matches!(token.as_bytes().last(), Some(b'd' | b'h' | b'm' | b's'))
+            && token[..token.len() - 1].bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Parse a single stderr line emitted by `curl.exe --progress-meter`.
+///
+/// Handles both classic 12-column lines (with `--:--:--` placeholders) and newer curl 8.x lines
+/// where unknown time columns are blank (9..=12 tokens). Header, blank, and error lines return `None`.
+pub fn parse_curl_progress_line(line: &str) -> Option<DownloadProgress> {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    if !(9..=12).contains(&tokens.len()) {
+        return None;
+    }
+
+    let pct_total: u8 = tokens[0].parse().ok()?;
+    let total_raw = parse_curl_size(tokens[1])?;
+    let pct_recd: u8 = tokens[2].parse().ok()?;
+    let downloaded_bytes = parse_curl_size(tokens[3])?;
+    let pct_xferd: u8 = tokens[4].parse().ok()?;
+    let _xferd = parse_curl_size(tokens[5])?;
+    let avg_dload = parse_curl_size(tokens[6])?;
+    let _avg_upload = parse_curl_size(tokens[7])?;
+
+    if pct_total > 100 || pct_recd > 100 || pct_xferd > 100 {
+        return None;
+    }
+
+    for &time_tok in &tokens[8..tokens.len() - 1] {
+        if !is_curl_time_token(time_tok) {
+            return None;
+        }
+    }
+
+    let cur_speed = parse_curl_size(tokens[tokens.len() - 1])?;
+    let total_bytes = (total_raw > 0).then_some(total_raw);
+    let percent = total_bytes.map(|_| pct_recd.max(pct_total).min(100));
+    let raw_speed = if cur_speed > 0 { cur_speed } else { avg_dload };
+    let speed_bps = (raw_speed > 0).then_some(raw_speed);
+
+    Some(DownloadProgress {
+        percent,
+        downloaded_bytes,
+        total_bytes,
+        speed_bps,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -404,7 +588,14 @@ fn read_windows_registry_proxy() -> Option<String> {
     }
 }
 
-fn run_curl_hidden(extra_args: &[&str], url: &str, dest: Option<&Path>) -> Result<Vec<u8>, String> {
+const PROGRESS_THROTTLE: Duration = Duration::from_millis(100);
+
+fn is_curl_progress_header(trimmed: &str) -> bool {
+    (trimmed.starts_with('%') && trimmed.contains("Total") && trimmed.contains("Received"))
+        || (trimmed.starts_with("Dload") && trimmed.contains("Upload") && trimmed.contains("Speed"))
+}
+
+fn run_curl_hidden(extra_args: &[&str], url: &str) -> Result<Vec<u8>, String> {
     let curl = system32_tool("curl.exe", "curl.exe");
     let mut cmd = Command::new(curl);
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -418,9 +609,6 @@ fn run_curl_hidden(extra_args: &[&str], url: &str, dest: Option<&Path>) -> Resul
         "--max-time",
         "60",
     ]);
-    if let Some(out_path) = dest {
-        cmd.arg("-o").arg(out_path);
-    }
     cmd.arg(url);
 
     let output = cmd
@@ -439,19 +627,144 @@ fn run_curl_hidden(extra_args: &[&str], url: &str, dest: Option<&Path>) -> Resul
     }
 }
 
-/// Download a file over HTTPS using Windows inbox `curl.exe` (`CREATE_NO_WINDOW`), automatically
-/// falling back to the Windows Internet Settings `ProxyServer` registry entry if direct download
-/// fails and no `HTTPS_PROXY`/`HTTP_PROXY` environment variable is set.
-pub fn download_file(url: &str, dest: &Path) -> Result<(), PawnIoSetupError> {
+fn run_curl_download_with_progress(
+    extra_args: &[&str],
+    url: &str,
+    dest: &Path,
+    on_progress: &mut impl FnMut(DownloadProgress),
+) -> Result<(), String> {
+    let curl = system32_tool("curl.exe", "curl.exe");
+    let mut cmd = Command::new(curl);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.args(extra_args);
+    cmd.args([
+        "-fL",
+        "--progress-meter",
+        "--retry",
+        "2",
+        "--connect-timeout",
+        "10",
+        "--max-time",
+        "90",
+    ]);
+    cmd.arg("-o").arg(dest);
+    cmd.arg(url);
+    cmd.stdout(Stdio::null());
+    cmd.stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to launch curl.exe: {e}"))?;
+
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "Failed to capture curl.exe progress pipe".to_string())?;
+
+    let mut buf = [0u8; 512];
+    let mut pending = Vec::<u8>::with_capacity(256);
+    let mut last_emit = Instant::now();
+    let mut last_emitted = DownloadProgress::default();
+    let mut last_progress = DownloadProgress::default();
+    let mut error_lines: Vec<String> = Vec::new();
+
+    let mut handle_line = |raw_line: &str| {
+        if let Some(progress) = parse_curl_progress_line(raw_line) {
+            last_progress = progress.clone();
+            let percent_changed = progress.percent != last_emitted.percent;
+            let throttle_elapsed = last_emit.elapsed() >= PROGRESS_THROTTLE;
+            if progress != last_emitted && (percent_changed || throttle_elapsed) {
+                last_emitted = progress.clone();
+                last_emit = Instant::now();
+                on_progress(progress);
+            }
+        } else {
+            let trimmed = raw_line.trim();
+            if !trimmed.is_empty() && !is_curl_progress_header(trimmed) {
+                if error_lines.len() >= 6 {
+                    error_lines.remove(0);
+                }
+                error_lines.push(trimmed.to_string());
+            }
+        }
+    };
+
+    loop {
+        match stderr.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                for &b in &buf[..n] {
+                    if b == b'\r' || b == b'\n' {
+                        if !pending.is_empty() {
+                            let line = String::from_utf8_lossy(&pending);
+                            handle_line(&line);
+                            pending.clear();
+                        }
+                    } else if pending.len() < 4096 {
+                        pending.push(b);
+                    }
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+
+    if !pending.is_empty() {
+        let line = String::from_utf8_lossy(&pending);
+        handle_line(&line);
+        pending.clear();
+    }
+
+    let status = child
+        .wait()
+        .map_err(|e| format!("Failed waiting for curl.exe: {e}"))?;
+
+    if status.success() {
+        let final_size = fs::metadata(dest).ok().map(|m| m.len());
+        let total_bytes = final_size.or(last_progress.total_bytes).or_else(|| {
+            (last_progress.downloaded_bytes > 0).then_some(last_progress.downloaded_bytes)
+        });
+        let downloaded_bytes = final_size
+            .or(total_bytes)
+            .unwrap_or(last_progress.downloaded_bytes);
+        on_progress(DownloadProgress {
+            percent: Some(100),
+            downloaded_bytes,
+            total_bytes,
+            speed_bps: last_progress.speed_bps,
+        });
+        Ok(())
+    } else {
+        let code = status.code().unwrap_or(-1);
+        let detail = error_lines.join(" | ");
+        if detail.is_empty() {
+            Err(format!("curl.exe exited with status {code}"))
+        } else {
+            Err(format!("curl.exe failed ({code}): {detail}"))
+        }
+    }
+}
+
+/// Download a file over HTTPS using Windows inbox `curl.exe --progress-meter` (`CREATE_NO_WINDOW`),
+/// streaming throttled real-time `DownloadProgress` updates and automatically falling back to the
+/// Windows Internet Settings `ProxyServer` registry entry if direct download fails and no proxy
+/// environment variable is configured.
+pub fn download_file(
+    url: &str,
+    dest: &Path,
+    on_progress: &mut impl FnMut(DownloadProgress),
+) -> Result<(), PawnIoSetupError> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| {
             PawnIoSetupError::Message(format!("Failed to prepare download folder: {e}"))
         })?;
     }
     let _ = fs::remove_file(dest);
+    on_progress(DownloadProgress::default());
 
-    match run_curl_hidden(&[], url, Some(dest)) {
-        Ok(_) => Ok(()),
+    match run_curl_download_with_progress(&[], url, dest, on_progress) {
+        Ok(()) => Ok(()),
         Err(first_err) => {
             let _ = fs::remove_file(dest);
             if !has_env_proxy() {
@@ -459,8 +772,14 @@ pub fn download_file(url: &str, dest: &Path) -> Result<(), PawnIoSetupError> {
                     log::info!(
                         "Direct download failed for {url}; retrying via registry proxy {proxy}"
                     );
-                    match run_curl_hidden(&["--proxy", &proxy], url, Some(dest)) {
-                        Ok(_) => return Ok(()),
+                    on_progress(DownloadProgress::default());
+                    match run_curl_download_with_progress(
+                        &["--proxy", &proxy],
+                        url,
+                        dest,
+                        on_progress,
+                    ) {
+                        Ok(()) => return Ok(()),
                         Err(proxy_err) => {
                             let _ = fs::remove_file(dest);
                             return Err(PawnIoSetupError::Message(format!(
@@ -479,13 +798,13 @@ pub fn download_file(url: &str, dest: &Path) -> Result<(), PawnIoSetupError> {
 
 fn fetch_text(url: &str) -> Result<String, String> {
     let header_args = ["-H", "User-Agent: AuraStudio/1.0"];
-    match run_curl_hidden(&header_args, url, None) {
+    match run_curl_hidden(&header_args, url) {
         Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
         Err(first_err) => {
             if !has_env_proxy() {
                 if let Some(proxy) = read_windows_registry_proxy() {
                     let proxy_args = ["-H", "User-Agent: AuraStudio/1.0", "--proxy", &proxy];
-                    if let Ok(bytes) = run_curl_hidden(&proxy_args, url, None) {
+                    if let Ok(bytes) = run_curl_hidden(&proxy_args, url) {
                         return Ok(String::from_utf8_lossy(&bytes).into_owned());
                     }
                 }
@@ -656,6 +975,13 @@ fn find_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
 /// built-in `tar.exe`, validate binary sizes, and copy `AMDFamily17.bin`, `IntelMSR.bin`,
 /// and `LpcIO.bin` into `%APPDATA%\AuraStudio\pawnio\modules\`.
 pub fn ensure_signed_modules() -> Result<(), PawnIoSetupError> {
+    ensure_signed_modules_with_progress(&mut |_| {})
+}
+
+/// Download and deploy signed PawnIO `.bin` modules while streaming live `DownloadProgress` updates.
+pub fn ensure_signed_modules_with_progress(
+    on_progress: &mut impl FnMut(DownloadProgress),
+) -> Result<(), PawnIoSetupError> {
     let temp_guard = TempDirGuard::new(pawnio_temp_root())?;
     let zip_path = temp_guard.path().join("modules.zip");
     let extract_dir = temp_guard.path().join("extracted");
@@ -673,12 +999,12 @@ pub fn ensure_signed_modules() -> Result<(), PawnIoSetupError> {
         }
     };
 
-    if let Err(primary_err) = download_file(&resolved_url, &zip_path) {
+    if let Err(primary_err) = download_file(&resolved_url, &zip_path, on_progress) {
         if resolved_url != PAWNIO_MODULES_FALLBACK_URL {
             log::warn!(
                 "Primary module download failed ({primary_err}); retrying fallback archive URL"
             );
-            download_file(PAWNIO_MODULES_FALLBACK_URL, &zip_path)?;
+            download_file(PAWNIO_MODULES_FALLBACK_URL, &zip_path, on_progress)?;
         } else {
             return Err(primary_err);
         }
@@ -766,8 +1092,12 @@ pub fn auto_install_pawnio(
         let temp_guard = TempDirGuard::new(pawnio_temp_root())?;
         let setup_exe = temp_guard.path().join("PawnIO_setup.exe");
 
-        on_stage(PawnIoInstallStage::DownloadingDriver);
-        download_file(PAWNIO_SETUP_URL, &setup_exe)?;
+        on_stage(PawnIoInstallStage::DownloadingDriver(
+            DownloadProgress::default(),
+        ));
+        download_file(PAWNIO_SETUP_URL, &setup_exe, &mut |progress| {
+            on_stage(PawnIoInstallStage::DownloadingDriver(progress));
+        })?;
         verify_downloaded_installer(&setup_exe)?;
 
         on_stage(PawnIoInstallStage::InstallingDriver);
@@ -787,8 +1117,12 @@ pub fn auto_install_pawnio(
     }
 
     if !has_required_modules() {
-        on_stage(PawnIoInstallStage::DownloadingModules);
-        ensure_signed_modules()?;
+        on_stage(PawnIoInstallStage::DownloadingModules(
+            DownloadProgress::default(),
+        ));
+        ensure_signed_modules_with_progress(&mut |progress| {
+            on_stage(PawnIoInstallStage::DownloadingModules(progress));
+        })?;
     }
 
     Ok(())
@@ -901,9 +1235,163 @@ mod tests {
         assert!(!PawnIoInstallStage::default().is_busy());
         assert!(!PawnIoInstallStage::Idle.is_busy());
         assert!(!PawnIoInstallStage::Failed("network error".to_string()).is_busy());
-        assert!(PawnIoInstallStage::DownloadingDriver.is_busy());
+        assert!(PawnIoInstallStage::DownloadingDriver(DownloadProgress::default()).is_busy());
         assert!(PawnIoInstallStage::InstallingDriver.is_busy());
-        assert!(PawnIoInstallStage::DownloadingModules.is_busy());
+        assert!(PawnIoInstallStage::DownloadingModules(DownloadProgress::default()).is_busy());
         assert!(PawnIoInstallStage::Uninstalling.is_busy());
+
+        let sample = DownloadProgress {
+            percent: Some(48),
+            downloaded_bytes: 1_677_722,
+            total_bytes: Some(3_460_301),
+            speed_bps: Some(1_887_437),
+        };
+        assert_eq!(
+            PawnIoInstallStage::DownloadingDriver(sample.clone()).download_progress(),
+            Some(&sample)
+        );
+        assert_eq!(
+            PawnIoInstallStage::DownloadingModules(sample.clone()).download_progress(),
+            Some(&sample)
+        );
+        assert_eq!(PawnIoInstallStage::InstallingDriver.download_progress(), None);
+        assert_eq!(PawnIoInstallStage::Idle.download_progress(), None);
+    }
+
+    #[test]
+    fn parse_curl_size_handles_bytes_k_m_g() {
+        assert_eq!(parse_curl_size("3331k"), Some(3331 * 1024));
+        assert_eq!(parse_curl_size("450.0k"), Some(450 * 1024));
+        assert_eq!(parse_curl_size("128K"), Some(128 * 1024));
+        assert_eq!(parse_curl_size("1.5M"), Some(1_572_864));
+        assert_eq!(parse_curl_size("2G"), Some(2 * 1024 * 1024 * 1024));
+        assert_eq!(parse_curl_size("1T"), Some(1024u64 * 1024 * 1024 * 1024));
+        assert_eq!(parse_curl_size("83556"), Some(83_556));
+        assert_eq!(parse_curl_size("0"), Some(0));
+        assert_eq!(parse_curl_size("--"), None);
+        assert_eq!(parse_curl_size(""), None);
+        assert_eq!(parse_curl_size("00:02"), None);
+        assert_eq!(parse_curl_size("NaN"), None);
+    }
+
+    #[test]
+    fn parse_curl_progress_line_extracts_percent_bytes_and_speed() {
+        // Header, blank, and diagnostic lines must be ignored cleanly.
+        assert_eq!(
+            parse_curl_progress_line(
+                "  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current"
+            ),
+            None
+        );
+        assert_eq!(
+            parse_curl_progress_line(
+                "                                 Dload  Upload   Total   Spent    Left  Speed"
+            ),
+            None
+        );
+        assert_eq!(parse_curl_progress_line("   "), None);
+        assert_eq!(
+            parse_curl_progress_line("curl: (22) The requested URL returned error: 404"),
+            None
+        );
+
+        // Classic 12-column curl line with --:--:-- placeholders.
+        let classic = parse_curl_progress_line(
+            " 48 3331k   48 1600k    0     0  1843k      0  0:00:01  0:00:01 --:--:-- 1843k",
+        )
+        .expect("classic 12-column progress line should parse");
+        assert_eq!(classic.percent, Some(48));
+        assert_eq!(classic.total_bytes, Some(3331 * 1024));
+        assert_eq!(classic.downloaded_bytes, 1600 * 1024);
+        assert_eq!(classic.speed_bps, Some(1843 * 1024));
+
+        // Curl 8.x line where Time Left is blank (11 tokens) and decimal k units are used.
+        let curl8_done = parse_curl_progress_line(
+            " 99 450.0k  99 445.6k   0      0 178.2k      0   00:02   00:02         178.2k",
+        )
+        .expect("curl 8.x 11-token progress line should parse");
+        assert_eq!(curl8_done.percent, Some(99));
+        assert_eq!(curl8_done.total_bytes, Some(450 * 1024));
+        assert_eq!(curl8_done.downloaded_bytes, (445.6 * 1024.0_f64).round() as u64);
+        assert_eq!(curl8_done.speed_bps, Some((178.2 * 1024.0_f64).round() as u64));
+
+        // Curl 8.x initial 9-token line with all three Time columns blank.
+        let curl8_init = parse_curl_progress_line(
+            "  0      0   0      0   0      0      0      0                              0",
+        )
+        .expect("curl 8.x initial line should parse");
+        assert_eq!(curl8_init, DownloadProgress::default());
+
+        // Unknown total size (chunked transfer) leaves percent and total_bytes as None.
+        let chunked = parse_curl_progress_line(
+            "  0     0    0  420k    0     0   512k      0 --:--:--  0:00:01 --:--:--     0",
+        )
+        .expect("chunked transfer line should parse");
+        assert_eq!(chunked.percent, None);
+        assert_eq!(chunked.total_bytes, None);
+        assert_eq!(chunked.downloaded_bytes, 420 * 1024);
+        assert_eq!(chunked.speed_bps, Some(512 * 1024));
+    }
+
+    #[test]
+    fn format_progress_suffix_formats_mb_and_kb_cleanly() {
+        assert_eq!(PawnIoInstallStage::format_bytes_short(512), "512 B");
+        assert_eq!(PawnIoInstallStage::format_bytes_short(84 * 1024), "84 KB");
+        assert_eq!(
+            PawnIoInstallStage::format_bytes_short((1.4 * 1024.0 * 1024.0) as u64),
+            "1.4 MB"
+        );
+
+        let driver_mid = PawnIoInstallStage::DownloadingDriver(DownloadProgress {
+            percent: Some(48),
+            downloaded_bytes: (1.6 * 1024.0 * 1024.0) as u64,
+            total_bytes: Some((3.3 * 1024.0 * 1024.0) as u64),
+            speed_bps: Some((1.8 * 1024.0 * 1024.0) as u64),
+        });
+        assert_eq!(
+            driver_mid.format_progress_suffix().as_deref(),
+            Some("48% · 1.6 / 3.3 MB · 1.8 MB/s")
+        );
+
+        let driver_zero_speed = PawnIoInstallStage::DownloadingDriver(DownloadProgress {
+            percent: Some(48),
+            downloaded_bytes: (1.6 * 1024.0 * 1024.0) as u64,
+            total_bytes: Some((3.3 * 1024.0 * 1024.0) as u64),
+            speed_bps: Some(0),
+        });
+        assert_eq!(
+            driver_zero_speed.format_progress_suffix().as_deref(),
+            Some("48% · 1.6 / 3.3 MB")
+        );
+
+        let modules_kb = PawnIoInstallStage::DownloadingModules(DownloadProgress {
+            percent: Some(50),
+            downloaded_bytes: 42 * 1024,
+            total_bytes: Some(84 * 1024),
+            speed_bps: Some(210 * 1024),
+        });
+        assert_eq!(
+            modules_kb.format_progress_suffix().as_deref(),
+            Some("50% · 42 / 84 KB · 210 KB/s")
+        );
+
+        let unknown_total = PawnIoInstallStage::DownloadingModules(DownloadProgress {
+            percent: None,
+            downloaded_bytes: 420 * 1024,
+            total_bytes: None,
+            speed_bps: None,
+        });
+        assert_eq!(
+            unknown_total.format_progress_suffix().as_deref(),
+            Some("420 KB")
+        );
+
+        assert_eq!(
+            PawnIoInstallStage::DownloadingDriver(DownloadProgress::default())
+                .format_progress_suffix(),
+            None
+        );
+        assert_eq!(PawnIoInstallStage::InstallingDriver.format_progress_suffix(), None);
+        assert_eq!(PawnIoInstallStage::Idle.format_progress_suffix(), None);
     }
 }

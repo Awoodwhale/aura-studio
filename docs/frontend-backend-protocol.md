@@ -73,7 +73,7 @@ sequenceDiagram
 
     par Background Hardware & Sensor Probe
         Refresh->>Engine: Read frame_seq before reconnect
-        Refresh->>Telem: refresh_now() (bypasses 15s WMI throttle)
+        Refresh->>Telem: refresh_now() (bypasses 15s WMI throttle + triggers 1-shot BIOS Q-Fan read)
         Refresh->>Engine: request_reconnect() (wakes aura-hid-engine)
         Refresh->>Guard: check_asus_conflict() (CREATE_NO_WINDOW sc.exe)
         Refresh->>Refresh: pawnio_installer::is_driver_installed() (stat only)
@@ -155,20 +155,20 @@ sequenceDiagram
             Store-->>UI: ToastPawnIoEnabled + immediate telemetry probe
         else needs_auto_install() == true (driver or .bin missing)
             Note over Store: Guard: no-op if pawnio_install_stage.is_busy()
-            Store->>Store: Set pawnio_install_stage (DownloadingDriver / DownloadingModules)
+            Store->>Store: Set pawnio_install_stage (DownloadingDriver(default) / DownloadingModules(default))
             Store->>Setup: Spawn "aura-pawnio-setup" with mpsc::Sender
             Store->>Store: Owner::detached().run(|| spawn(async ...))
             par Background Download, Verify & UAC Install
                 Setup->>Inst: auto_install_pawnio(on_stage)
-                Inst->>Setup: Emit DownloadingDriver -> curl.exe + PE MZ + Authenticode Valid
+                Inst->>Setup: Stream DownloadingDriver(DownloadProgress) via curl.exe --progress-meter (~10 Hz) + PE MZ + Authenticode Valid
                 Inst->>Setup: Emit InstallingDriver -> ShellExecuteExW("runas", "-install") + cleanup
-                Inst->>Setup: Emit DownloadingModules -> tar.exe -> %APPDATA%\AuraStudio\pawnio\modules\
+                Inst->>Setup: Stream DownloadingModules(DownloadProgress) -> tar.exe -> %APPDATA%\AuraStudio\pawnio\modules\
                 Setup->>Telem: On Ok: reset_pawnio_probe(), wait up to 2s for poll_seq() advance
                 Setup->>Store: Send PawnIoInstallEvent::Finished via mpsc
-            and UI-Thread Detached Consumer (50ms poll)
-                Store->>Store: Drain Stage/Finished inside batch(...)
-                Note over Store: Updates pawnio_install_stage, pawnio_driver_detected, telemetry, localized toast
-                Store-->>UI: Spinner stops -> Connected badge or Retry Install button
+            and UI-Thread Detached Consumer (50ms poll, drains all queued stages)
+                Store->>Store: Drain all queued Stage updates & Finished inside single batch(...)
+                Note over Store: Updates pawnio_install_stage (animated progress bar + tabular_nums suffix), pawnio_driver_detected, telemetry, localized toast
+                Store-->>UI: Progress bar finishes -> Connected badge or Retry Install button
             end
         end
     else Click 1-Click Uninstall Driver
@@ -197,7 +197,7 @@ sequenceDiagram
 | 3 | `config` | `Signal<AppConfig>` | `AuraEngine::global().config()` | All live config mutators (`set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async`), `refresh_status_and_telemetry`, `apply_refresh_completion` | All pages, `titlebar.rs`, `sidebar.rs`, `lib.rs` | On edit / topology change |
 | 4 | `status` | `Signal<DeviceStatusSnapshot>` | `AuraEngine::global().status_snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion` | `sidebar.rs`, `devices_page.rs`, `settings_page.rs` | 1 Hz / refresh |
 | 5 | `frame` | `Signal<LiveFrameSnapshot>` | `render_sync_frame(&cfg, &base, &telem)` | `refresh_frame_if_needed`, `force_refresh_frame`, `apply_refresh_completion` | **ONLY** `preview.rs` (expanded 3D stage) | Gated 30 FPS / on edit |
-| 6 | `telemetry` | `Signal<TelemetrySnapshot>` | `TelemetryService::global().snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion`, `install_pawnio_async`, `uninstall_pawnio_async` | `devices_page.rs`, `settings_page.rs` (`pawnio_state`), `studio_page.rs` (reactive cards) | 1 Hz / refresh |
+| 6 | `telemetry` | `Signal<TelemetrySnapshot>` | `TelemetryService::global().snapshot()` | `refresh_status_and_telemetry`, `apply_refresh_completion`, `install_pawnio_async`, `uninstall_pawnio_async` | `devices_page.rs` (GPU/CPU/RAM/MB fans + read-only `bios_fan_profiles` Direct2D curve plots), `settings_page.rs` (`pawnio_state`), `studio_page.rs` (reactive cards) | 1 Hz / refresh (BIOS curves: startup + `refresh_now()` only) |
 | 7 | `target` | `Signal<EditTarget>` | `Global` if `sync_all` else first enabled `Zone(id)` | `set_target`, `open_studio_for_zone`, `apply_preset*`, `reset_to_preset_default` | `studio_page.rs`, `preview.rs` | User click / preset apply |
 | 8 | `autostart` | `Signal<bool>` | `autostart::is_autostart_enabled()` | `set_autostart` | `settings_page.rs` | User toggle |
 | 9 | `main_open` | `Signal<bool>` | `!start_minimized` (`--minimized`) | `show_main_window`, `lib.rs::on_open_change` | `lib.rs` (`window.open`), `refresh_frame_if_needed` | Window show/hide |
@@ -214,7 +214,7 @@ sequenceDiagram
 | 20 | `draft_anim_time` | `Signal<f32>` | `0.0` | `refresh_frame_if_needed` (`+= 1.0 / 30.0`) | `refresh_frame_if_needed`, `force_refresh_frame`, `apply_refresh_completion` | Gated 30 FPS (sandbox only) |
 | 21 | `show_tuning_tutorial` | `Signal<bool>` | `false` | `toggle_tuning_tutorial` | `studio_page.rs` | User toggle |
 | 22 | `is_refreshing` | `Signal<bool>` | `false` | `refresh_devices`, `apply_refresh_completion` | `controls.rs::refresh_devices_button` | On refresh |
-| 23 | `pawnio_install_stage` | `Signal<PawnIoInstallStage>` | `PawnIoInstallStage::Idle` | `set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async` | `settings_page.rs` (progress pill, retry/uninstall buttons), `devices_page.rs` (banner) | During setup/uninstall |
+| 23 | `pawnio_install_stage` | `Signal<PawnIoInstallStage>` | `PawnIoInstallStage::Idle` | `set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async` | `settings_page.rs` (progress pill, live 6px cyan progress bar + `format_progress_suffix()`, retry/uninstall buttons), `devices_page.rs` (banner + live progress bar) | Streamed ~10 Hz / 50 ms drain during setup/uninstall |
 | 24 | `pawnio_driver_detected` | `Signal<bool>` | `pawnio_installer::is_driver_installed()` | `set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async`, `apply_refresh_completion` | `settings_page.rs` (1-click Uninstall Driver button) | On setup/uninstall/refresh |
 
 ---
@@ -251,11 +251,16 @@ Toggling **Settings -> PawnIO** calls `store::set_pawnio_enabled(enabled: bool)`
 1. Calls `AuraEngine::global().set_pawnio_enabled(enabled)`, which updates `AppConfig.pawnio_enabled`, marks the debounced `config.json` save dirty, and notifies `TelemetryService::global().set_pawnio_enabled(enabled)`.
 2. When `enabled == true`:
    - Checks `pawnio_installer::needs_auto_install()` (pure file stat, zero DLL load).
-   - If `true` (missing `PawnIOLib.dll` or missing required `.bin` modules), invokes `store::install_pawnio_async()`, which spawns `"aura-pawnio-setup"` and streams `PawnIoInstallStage` transitions (`DownloadingDriver` -> `InstallingDriver` -> `DownloadingModules` -> `Idle` / `Failed`) back to the UI thread over `mpsc` + `Owner::detached()` + `batch(...)`. On success, it calls `TelemetryService::reset_pawnio_probe()`, waits up to 2 s for `poll_seq()` to advance, and shows `ToastPawnIoInstallSuccess`.
+   - If `true` (missing `PawnIOLib.dll` or missing required `.bin` modules), invokes `store::install_pawnio_async()`, which spawns `"aura-pawnio-setup"` and streams `PawnIoInstallStage` updates (`DownloadingDriver(DownloadProgress)` -> `InstallingDriver` -> `DownloadingModules(DownloadProgress)` -> `Idle` / `Failed`) over `mpsc`. On the UI thread, the `Owner::detached()` consumer polls every `50 ms` (`PAWNIO_UI_POLL_STEP`), drains **all** queued `PawnIoInstallEvent::Stage` messages per tick so progress bars never lag, and applies the latest state inside a single `batch(...)` — driving the live `6px` animated cyan progress bar (`.transition_all().duration(140.0).ease_out()`) and `tabular_nums()` suffix (`format_progress_suffix()`) in both `settings_page.rs` and `devices_page.rs`. On success, it calls `TelemetryService::reset_pawnio_probe()`, waits up to 2 s for `poll_seq()` to advance, and shows `ToastPawnIoInstallSuccess`.
    - If `false` (already installed), calls `TelemetryService::reset_pawnio_probe()`, refreshes `s.telemetry` immediately (plus a detached 160 ms follow-up refresh), and shows `ToastPawnIoEnabled`.
 3. When `enabled == false`, `TelemetryService` resets `TelemetrySnapshot.pawnio_state = PawnIoState::Disabled` immediately, `aura-telemetry` calls `pawnio_close` + `FreeLibrary` on wake, and the UI displays `ToastPawnIoDisabled`.
 4. Clicking **Uninstall Driver** calls `store::uninstall_pawnio_async()`, which immediately sets `pawnio_enabled = false` and `pawnio_install_stage = Uninstalling`, waits for `TelemetryService::disable_pawnio_and_wait_unload(Duration::from_secs(2))` on `"aura-pawnio-uninstall"` so `PawnIOLib.dll` is unloaded cleanly, executes `pawnio_installer::uninstall_pawnio()`, refreshes telemetry, updates `pawnio_driver_detected`, and shows `ToastPawnIoUninstallDone`.
 5. On process boot, `AuraEngine::global()` syncs `config.pawnio_enabled` into `TelemetryService::global().set_pawnio_enabled(...)` so saved user opt-in persists across restarts while fresh installs always start `false` (zero download, zero DLL load).
+
+### Read-Only BIOS Q-Fan Curves Bridge (`TelemetryService` -> `devices_page.rs`)
+
+- `TelemetrySnapshot.bios_fan_profiles: Vec<BiosFanProfile>` is populated on `aura-telemetry` **once at startup / first active poll** and **only re-queried when `TelemetryService::refresh_now()` is called** (when entering `AppPage::Devices` or clicking **Refresh Devices**). Steady 1 Hz telemetry ticks skip BIOS WMI queries completely.
+- Inside `src/ui/devices_page.rs`, `motherboard_fans_card()` mounts `bios_fan_curves_section()` whenever `!bios_fan_profiles.is_empty()` in a responsive 2-column grid (`1-col` when `content_w < 740.0`). Headers with valid curve points render a `72px` pure `SourceOver` Direct2D `canvas()` (`bios_fan_curve_canvas()`, plotting `20°C..100°C` x `0%..100%` plus an optional live CPU temperature marker from `cpu_temp_c` + `sample_curve_duty()`) and temperature -> duty pill chips; preset-managed headers without exposed manual points show their BIOS `Mode`, `Profile`, `Temp Source`, `Min Limit RPM`, and `BiosFanPresetManagedHint`. Neither `bios_fan_curve_canvas()` nor any other widget on `devices_page.rs` subscribes to `s.frame`.
 
 ---
 

@@ -1,6 +1,6 @@
 # Hardware Protocols, Telemetry Pipelines & Anti-Cheat Safety
 
-By default (`pawnio_enabled = false`), every hardware write and sensor read in Aura Studio runs strictly in **Windows user mode** using Microsoft inbox drivers, official vendor user-mode DLLs, and read-only shared memory/WMI. Users who want direct CPU temperature and Nuvoton SuperIO fan RPM without running HWiNFO64 can optionally opt into **PawnIO** in Settings, where Aura Studio automatically downloads, Authenticode-verifies, and installs the official signed driver (via Windows UAC) and official signed `.bin` sensor modules, with a 1-click **Uninstall Driver** button to remove it anytime. This document provides the byte-level protocol reference, ABI layouts, telemetry pipelines, optional PawnIO reader and auto-installer specifications, anti-cheat notes, and the developer guide for adding new lighting controllers.
+By default (`pawnio_enabled = false`), every hardware write and sensor read in Aura Studio runs strictly in **Windows user mode** using Microsoft inbox drivers, official vendor user-mode DLLs, and read-only shared memory/WMI (including read-only ASUS BIOS Q-Fan curve queries through Microsoft inbox `wmiacpi.sys`). Users who want direct CPU temperature and Nuvoton SuperIO fan RPM without running HWiNFO64 can optionally opt into **PawnIO** in Settings, where Aura Studio automatically downloads (streaming live progress metrics via `curl.exe --progress-meter`), Authenticode-verifies, and installs the official signed driver (via Windows UAC) and official signed `.bin` sensor modules, with a 1-click **Uninstall Driver** button to remove it anytime. This document provides the byte-level protocol reference, ABI layouts, telemetry pipelines, BIOS Q-Fan WMI spec, optional PawnIO reader and auto-installer specifications, anti-cheat notes, and the developer guide for adding new lighting controllers.
 
 ---
 
@@ -134,11 +134,12 @@ flowchart LR
         DXGI["DXGI + optional AMD atiadlxx.dll (Fallback for AMD/Intel)"]
     end
 
-    subgraph SYS_SRC["CPU, RAM & Motherboard Fans (1 Hz on aura-telemetry)"]
-        CPUMEM["Registry + GetSystemTimes + GlobalMemoryStatusEx"]
-        PAWN["Optional PawnIO (Opt-In Only, pawnio_enabled = true)"]
-        HWINFO["HWiNFO64 SM2 (HWiNFO_SENS_SM2, under 0.05 ms)"]
+    subgraph SYS_SRC["CPU, RAM, Motherboard Fans & BIOS Curves (aura-telemetry)"]
+        CPUMEM["Registry + GetSystemTimes + GlobalMemoryStatusEx (1 Hz)"]
+        PAWN["Optional PawnIO (Opt-In Only, pawnio_enabled = true, 1 Hz)"]
+        HWINFO["HWiNFO64 SM2 (HWiNFO_SENS_SM2, under 0.05 ms, 1 Hz)"]
         WMI["LHM / OHM WMI (LibreHardwareMonitor, 15s reprobe)"]
+        BIOS["ASUS BIOS Q-Fan WMI (root/wmi ASUSManagement, Read-Only, Startup + Refresh)"]
     end
 
     subgraph AUD_SRC["Audio Peak (30 FPS on aura-hid-engine, AudioReactive only)"]
@@ -151,6 +152,7 @@ flowchart LR
     PAWN -.->|"Priority 1 when enabled"| TEL_SNAP
     HWINFO -->|"Default Priority 1 / Fallback"| TEL_SNAP
     WMI -->|"Default Priority 2 / Fallback"| TEL_SNAP
+    BIOS -->|"One-shot on boot & Refresh"| TEL_SNAP
     WASAPI -->|"set_audio_peak()"| TEL_SNAP
 ```
 
@@ -187,7 +189,30 @@ flowchart LR
   - Queries `SELECT Name, SensorType, Value, Parent FROM Sensor WHERE SensorType='Fan' OR SensorType='Temperature'` via `IWbemObjectAccess` (`WMI_NEXT_TIMEOUT_MS = 2000 ms`, capped at `2048` rows).
   - Rate-limited to `WMI_REPROBE_INTERVAL = 15 s` when absent so idle CPU stays near 0%; bypassed immediately when `force_probe == true` (manual Refresh or entering `Devices` page).
 
-### 3.4 Optional Opt-In PawnIO Telemetry & Auto-Installer (`src/telemetry/pawnio.rs`, `src/telemetry/pawnio_installer.rs`)
+### 3.4 Read-Only ASUS BIOS Q-Fan Curve Reader (`src/telemetry/bios_fan_curves.rs`)
+
+Aura Studio reads ASUS motherboard BIOS Q-Fan header policies and temperature-to-duty curves strictly in **pure user mode** using Win32 COM/WMI (`windows::Win32::System::Wmi`) against the standard Windows `root\wmi` class `ASUSManagement` (`ACPI\PNP0C14\AsusMbSwInterface_0`, exposed by Microsoft's inbox signed `wmiacpi.sys` driver — zero custom Ring-0 drivers, zero ASUS background services, and zero subprocesses):
+
+- **Strict Read-Only Guardrail (Zero Writes)**:
+  - Connects to `root\wmi` via `CoInitializeEx(COINIT_MULTITHREADED)` + `IWbemLocator::ConnectServer` + `CoSetProxyBlanket` (`RPC_C_AUTHN_WINNT`, `RPC_C_AUTHN_LEVEL_PKT_PRIVACY`, `RPC_C_IMP_LEVEL_IMPERSONATE`), queries `SELECT InstanceName FROM ASUSManagement`, and calls `IWbemServices::ExecMethod` + `IWbemObjectAccess`.
+  - `exec_readonly_method()` enforces `method_name.starts_with("Get")` (with `debug_assert!` and runtime early return) — **`Set*` methods are strictly forbidden and never invoked**.
+- **Read-Only WMI Methods (`FanType = 0..=7`)**:
+
+| WMI Method | Input Parameters | Output Properties | Purpose & Behavior |
+| :--- | :--- | :--- | :--- |
+| `GetFanPolicy` | `FanType: UInt8` (`0..=7`) | `ErrorCode: UInt32`, `Mode: String`, `Profile: String`, `Source: String`, `LowLimit: UInt32` | Reads control mode (`PWM` / `DC` / `AUTO`), Q-Fan profile (`STANDARD` / `SILENT` / `TURBO` / `MANUAL` / `FULL SPEED`), thermal source (`CPU`, `Motherboard`, etc.; `resolve_temp_source()` defaults empty source on `FanType=0` to `"CPU"`), and minimum RPM warning limit (`LowLimit`). |
+| `GetManualFanCurvePro` | `FanType: UInt8`, `Mode: String` (`curve_query_mode()`: `"PWM"` when policy mode is empty or `"AUTO"`) | `ErrorCode: UInt32`, `Point1Temp..Point8Temp: UInt8`, `Point1Duty..Point8Duty: UInt8` | Reads up to 8 `(temp_c, duty_pct)` BIOS curve points (verified live on `TUF GAMING B850M-PLUS WIFI7` `CPU_FAN`: `20°C->20%`, `30°C->26%`, `40°C->34%`, `50°C->45%`, `60°C->60%`, `67°C->80%`, `70°C->100%`, `100°C->100%`). |
+| `GetManualFanCurve` | `FanType: UInt8`, `Mode: String` | `ErrorCode: UInt32`, `LowTemp`/`LowDuty`, `MidTemp`/`MidDuty`, `HighTemp`/`HighDuty` | Automatic 3-point fallback for older ASUS boards if `GetManualFanCurvePro` returns a non-zero `ErrorCode`. |
+
+- **Header Mapping & Normalization**:
+  - `fan_type_header_name()`: `0 -> CPU_FAN`, `1..=4 -> CHA_FAN1..CHA_FAN4`, `5 -> AIO_PUMP`, `6 -> W_PUMP+`, `7 -> CPU_OPT` (fallback `FAN_<id>`).
+  - `normalize_curve_points(raw: &[(u8, u8)]) -> Vec<FanCurvePoint>`: rejects empty slices and all-zero dummy duty tables (common on `STANDARD`-managed chassis headers so UI shows `BiosFanPresetManagedHint` instead of fake `0%` curves), filters valid temperatures `1..=120 °C`, clamps duties `0..=100%`, sorts ascending by temperature, deduplicates identical temperatures by max duty, and collapses redundant intermediate trailing `100%` points while keeping both the first `100%` inflection point and the final endpoint.
+  - `sample_curve_duty(points, temp_c)`: linearly interpolates expected duty % along the curve for the live CPU temperature marker on the Device Info Direct2D plot.
+- **Zero 1 Hz Polling Cost & Graceful Degradation**:
+  - `TelemetryService` populates `TelemetrySnapshot.bios_fan_profiles: Vec<BiosFanProfile>` **once at startup / first active poll** and **only again when `refresh_now()` is explicitly called** (`ControlState.bios_refresh_requested`). Steady 1 Hz telemetry ticks perform zero BIOS WMI calls.
+  - Returns `Vec::new()` cleanly (zero panics or error spam) on non-ASUS motherboards, missing `ASUSManagement`, or `WBEM_E_ACCESS_DENIED`.
+
+### 3.5 Optional Opt-In PawnIO Telemetry & Auto-Installer (`src/telemetry/pawnio.rs`, `src/telemetry/pawnio_installer.rs`)
 
 Aura Studio never bundles any `.sys` kernel driver and never downloads, installs, or loads PawnIO unless the user explicitly opts in via **Settings -> PawnIO** (`AppConfig.pawnio_enabled = true`) or clicks **Auto-Install PawnIO**. When enabled, `aura-telemetry` activates `PawnIoReader` to read CPU temperature and Nuvoton SuperIO fan RPM via the official signed **PawnIO** driver (`namazso/PawnIO.Setup`) and signed bytecode modules (`namazso/PawnIO.Modules`):
 
@@ -203,8 +228,15 @@ Aura Studio never bundles any `.sys` kernel driver and never downloads, installs
     - `PAWNIO_SETUP_URL`: `https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe`
     - `PAWNIO_MODULES_API_URL`: `https://api.github.com/repos/namazso/PawnIO.Modules/releases/latest` (parses first HTTPS `.zip` asset via `extract_zip_url_from_release_json()`)
     - `PAWNIO_MODULES_FALLBACK_URL`: `https://github.com/namazso/PawnIO.Modules/releases/download/0.2.12/release_0_2_12.zip`
-  - **Live Progress State Machine (`PawnIoInstallStage`)**: `Idle`, `DownloadingDriver`, `InstallingDriver`, `DownloadingModules`, `Uninstalling`, `Failed(String)` (`is_busy()` returns `true` for the four active stages). Structured errors use `PawnIoSetupError::{Cancelled, Message(String)}`.
-  - **Proxy-Resilient HTTPS Download (`download_file()`)**: invokes `System32\curl.exe -fsSL --retry 2 --connect-timeout 10 --max-time 60` (`CREATE_NO_WINDOW`). Environment proxies (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`) are honored natively; if direct download fails with no env proxy set, `read_windows_registry_proxy()` reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ProxyServer` (even when `ProxyEnable == 0`, supporting local proxy clients), normalizes plain or multi-protocol strings (`http=...;https=...`, `socks=...`) via `parse_proxy_server_reg()`, and retries with `--proxy`.
+  - **Live Progress State Machine (`PawnIoInstallStage` & `DownloadProgress`)**:
+    - `DownloadProgress { percent: Option<u8>, downloaded_bytes: u64, total_bytes: Option<u64>, speed_bps: Option<u64> }` (+ `effective_percent()` fallback from `downloaded_bytes / total_bytes`).
+    - `PawnIoInstallStage`: `Idle`, `DownloadingDriver(DownloadProgress)`, `InstallingDriver`, `DownloadingModules(DownloadProgress)`, `Uninstalling`, `Failed(String)`.
+    - Helper methods: `is_busy()` (`true` for the four active stages), `download_progress() -> Option<&DownloadProgress>`, `format_bytes_short(bytes)`, and `format_progress_suffix() -> Option<String>` (producing concise `tabular_nums()` readouts like `"48% · 1.6 / 3.3 MB · 1.8 MB/s"`, `"48% · 1.6 / 3.3 MB"`, or `"420 KB"`). Structured errors use `PawnIoSetupError::{Cancelled, Message(String)}`.
+  - **Streaming Proxy-Resilient HTTPS Download (`download_file()`)**:
+    - Spawns hidden `System32\curl.exe -fL --progress-meter --retry 2 --connect-timeout 10 --max-time 90 -o <dest> <url>` (`CREATE_NO_WINDOW`, `stdout(Stdio::null())`, `stderr(Stdio::piped())`; omits `-s` so curl emits live progress).
+    - Emits an initial `DownloadProgress::default()` immediately, reads stderr incrementally splitting on `\r` and `\n`, parses both classic 12-column and curl 8.x 9..=12-token progress lines (`parse_curl_progress_line()` + `parse_curl_size()` using 1024-based `k`/`K`, `M`, `G`, `T` units), throttles emissions to `PROGRESS_THROTTLE = 100 ms` or whenever `percent` changes, and emits `percent: Some(100)` once `curl.exe` exits 0.
+    - Environment proxies (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`) are honored natively; if direct download fails with no env proxy set, `read_windows_registry_proxy()` reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ProxyServer` (even when `ProxyEnable == 0`, supporting local proxy clients), normalizes plain or multi-protocol strings (`http=...;https=...`, `socks=...`) via `parse_proxy_server_reg()`, resets progress to default, and retries with `--proxy`.
+    - Metadata fetches (`fetch_text()` for `PAWNIO_MODULES_API_URL`) use silent `curl.exe -fsSL --retry 2 --connect-timeout 10 --max-time 60` with the same registry proxy fallback.
   - **Pre-Execution Binary & Authenticode Verification (`verify_downloaded_installer()`)**:
     1. Rejects files outside `100 KiB < size < 20 MiB` (`MIN_INSTALLER_BYTES`..`MAX_INSTALLER_BYTES`).
     2. Verifies Windows PE magic `b"MZ"` via `validate_pe_header()`.
@@ -271,7 +303,8 @@ Aura Studio ships **zero kernel drivers** and runs **100% pure user-mode by defa
 | CPU & RAM | Win32 Registry, `GetSystemTimes`, `GlobalMemoryStatusEx` | **None** | No | Zero conflict |
 | Audio Reactivity | Windows inbox WASAPI `IAudioMeterInformation` | **None** | No | Zero conflict |
 | MB Fans & CPU Temp (Default) | Read-only `OpenFileMappingW` (`HWiNFO64 SM2`) / WMI | **None** | No | Zero conflict |
-| MB Fans & CPU Temp (Opt-In PawnIO) | Official signed `PawnIOLib.dll` + signed `.bin` modules (`pawnio_enabled = true`; auto-downloaded & Authenticode-verified on demand) | **None bundled** (on-demand UAC install; 1-click uninstall) | UAC for install/uninstall; reads may need admin | **OFF by default** (zero download, zero DLL load, zero contact when off). Signed restricted-module driver (not `WinRing0`), but still kernel-mode; keep **OFF** (or uninstall) for strict anti-cheat games. |
+| ASUS BIOS Q-Fan Curves (Default) | Read-only COM/WMI `root\wmi\ASUSManagement` via Windows inbox `wmiacpi.sys` (`Get*` methods only; startup + manual refresh) | **None** | No | Zero conflict |
+| MB Fans & CPU Temp (Opt-In PawnIO) | Official signed `PawnIOLib.dll` + signed `.bin` modules (`pawnio_enabled = true`; auto-downloaded with live progress & Authenticode-verified on demand) | **None bundled** (on-demand UAC install; 1-click uninstall) | UAC for install/uninstall; reads may need admin | **OFF by default** (zero download, zero DLL load, zero contact when off). Signed restricted-module driver (not `WinRing0`), but still kernel-mode; keep **OFF** (or uninstall) for strict anti-cheat games. |
 | ASUS Conflict Guard | Windows inbox `sc.exe query` (`CREATE_NO_WINDOW`) | **None** | Only to stop service | Zero conflict |
 
 ---

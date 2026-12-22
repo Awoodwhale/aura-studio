@@ -103,7 +103,7 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/devices.png" alt="Aura Studio Devices and Telemetry" width="100%" /><br />
-      <sub><strong>Devices</strong> · Non-admin RTX GPU telemetry (temp, load, power, VRAM, per-fan RPM), CPU/RAM, motherboard fans, and ARGB zone setup</sub>
+      <sub><strong>Devices</strong> · Non-admin RTX GPU telemetry (temp, load, power, VRAM, per-fan RPM), CPU/RAM, motherboard fans, read-only ASUS BIOS Q-Fan curves, and ARGB zone setup</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings.png" alt="Aura Studio Settings and Diagnostics" width="100%" /><br />
@@ -137,9 +137,10 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
   - Turn on **Preview-Only Sandbox** to experiment in the 3D preview without writing to hardware; click **Apply to Hardware** when ready or **Discard** to revert.
   - Click **Reset Default** anytime to restore the current preset's original colors and timing.
 
-- **Pure User-Mode by Default, 1-Click Optional PawnIO**
-  - By default (`pawnio_enabled = false`), Aura Studio uses only Windows inbox `HidUsb.sys`, NVIDIA `nvapi64.dll` / `nvml.dll`, DXGI / AMD ADL2, WASAPI, and read-only HWiNFO64 Shared Memory / LHM WMI. **Zero Ring-0 kernel driver is installed or loaded**, keeping it safe with Tencent ACE, Riot Vanguard, FACEIT, EAC, and BattlEye.
-  - Want direct CPU temperature and motherboard/case fan RPM without running HWiNFO64? Flip the **PawnIO** switch ON in **Settings** (or click **Auto-Install PawnIO**): Aura Studio automatically downloads, Authenticode-verifies, and installs the official signed `PawnIO_setup.exe` (via a standard Windows UAC prompt) along with the official signed `.bin` sensor modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) — no manual downloading needed. Settings also includes a 1-click **Uninstall Driver** button to remove PawnIO cleanly anytime.
+- **Pure User-Mode by Default, BIOS Q-Fan Readout & 1-Click Optional PawnIO**
+  - By default (`pawnio_enabled = false`), Aura Studio uses only Windows inbox `HidUsb.sys`, NVIDIA `nvapi64.dll` / `nvml.dll`, DXGI / AMD ADL2, WASAPI, read-only HWiNFO64 Shared Memory / LHM WMI, and read-only ASUS BIOS Q-Fan WMI (`root\wmi\ASUSManagement` via inbox `wmiacpi.sys`). **Zero Ring-0 kernel driver is installed or loaded**, keeping it safe with Tencent ACE, Riot Vanguard, FACEIT, EAC, and BattlEye.
+  - On supported ASUS motherboards, **Devices** automatically displays a **read-only BIOS Q-Fan curve readout** (per-header PWM/DC/AUTO mode, profile, temp source, min RPM limit, and a live temperature-to-duty curve chart — zero writes to BIOS, queried only at startup and on manual refresh).
+  - Want direct CPU temperature and motherboard/case fan RPM without running HWiNFO64? Flip the **PawnIO** switch ON in **Settings** (or click **Auto-Install PawnIO**): Aura Studio automatically downloads the official signed `PawnIO_setup.exe` and `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) with a **real-time download progress bar** (percentage, MB progress, and speed), verifies the Authenticode signature, and installs via a standard Windows UAC prompt. Settings also includes a 1-click **Uninstall Driver** button to remove PawnIO cleanly anytime.
 
 - **Native Desktop Convenience**
   - **Dark / Light / System** themes and **4 UI languages** (English, Simplified Chinese, Traditional Chinese, Japanese; auto-detects Windows locale by default).
@@ -156,7 +157,8 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
 | **Motherboard ARGB** | **ASUS Aura USB HID controllers**<br>Verified on `TUF GAMING B850M-PLUS WIFI7` (`0B05:1BED`). Supports Gen1–Gen5 (`0x18F3`, `0x1939`, `0x19AF`, `0x1AA6`, `0x1BED`, `0x1B29`), legacy controllers (`0x1867`, `0x1872`, `0x18A3`, `0x18A5`, `0x1889`), and heuristic discovery for newer Aura boards. | Pure user-mode Win32 HID (`HidUsb.sys`). No ASUS `LightingService` or Armoury Crate required. |
 | **GPU RGB** | **NVIDIA RTX GPUs** using Gainward / GALAX / Palit `0x51` and Palit / Gainward `0x49` I2C protocols (verified on Gainward RTX 5070 Ti `10B0:205C`). | Pure user-mode dynamic `nvapi64.dll` at 100 kHz I2C. Requires both PCI ID and read-only MCU register fingerprint match before writing; writes live RAM only (never flashes EEPROM). |
 | **GPU Telemetry** | **NVIDIA** (temp, load, power, VRAM, per-fan RPM & zero-RPM detection)<br>**AMD Radeon / Intel** (basic info via DXGI; AMD edge temp, load, and fan RPM via ADL2) | Pure user-mode `nvml.dll` (no admin needed), falling back to Windows DXGI + dynamic `atiadlxx.dll`. |
-| **CPU Temp & Case / Cooler Fans** | Motherboard CPU, AIO pump, and chassis fan headers + CPU package temp | **Default (pure user-mode)**: **HWiNFO64 Shared Memory** (`< 0.05 ms`, anti-cheat safe) or **LibreHardwareMonitor / OpenHardwareMonitor WMI**.<br>**Optional opt-in (`Settings → PawnIO`)**: Toggle ON to automatically download, Authenticode-verify, and install the official signed **PawnIO** driver (`PawnIO_setup.exe`) and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) for direct reads without HWiNFO64, with 1-click **Uninstall Driver** in Settings. |
+| **CPU Temp & Case / Cooler Fans** | Motherboard CPU, AIO pump, and chassis fan headers + CPU package temp | **Default (pure user-mode)**: **HWiNFO64 Shared Memory** (`< 0.05 ms`, anti-cheat safe) or **LibreHardwareMonitor / OpenHardwareMonitor WMI**.<br>**Optional opt-in (`Settings → PawnIO`)**: Toggle ON to automatically download (with a real-time progress bar), Authenticode-verify, and install the official signed **PawnIO** driver (`PawnIO_setup.exe`) and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) for direct reads without HWiNFO64, with 1-click **Uninstall Driver** in Settings. |
+| **BIOS Q-Fan Curves (Read-Only)** | Supported ASUS motherboards (`CPU_FAN`, `CHA_FAN1–4`, `AIO_PUMP`, etc.) | Pure user-mode read-only WMI (`root\wmi\ASUSManagement` via Windows inbox `wmiacpi.sys`, zero writes, queried once at startup and on Refresh). Displays header mode, profile, temp source, min limit, and curve plot in **Devices**. |
 | **No Hardware / Offline Tryout** | Any 64-bit Windows 10 / 11 PC | Built-in **Virtual Demo Mode** (3 motherboard ARGB zones + 1 virtual RTX 5070 Ti), enabled automatically if no supported controller is found or manually in Settings. |
 
 ---
@@ -220,7 +222,7 @@ Start silently in the system tray (no window shown; ideal for autostart):
 If you want CPU temperature and cooler/case fan RPM directly inside Aura Studio **without keeping HWiNFO64 running**, you don't have to download anything manually:
 
 1. Open **Settings → PawnIO** and turn the switch **ON** (or click **Auto-Install PawnIO** in **Settings** or the **Devices** fan card).
-2. If the driver or modules aren't on your system yet, Aura Studio automatically downloads the official signed `PawnIO_setup.exe` (`namazso/PawnIO.Setup`), verifies its PE header and Windows Authenticode signature, runs the installer after your Windows UAC confirmation, and deploys the official signed `.bin` sensor modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin` from `namazso/PawnIO.Modules`) to `%APPDATA%\AuraStudio\pawnio\modules\`.
+2. If the driver or modules aren't on your system yet, Aura Studio automatically downloads the official signed `PawnIO_setup.exe` (`namazso/PawnIO.Setup`) with a live download progress bar (percent, MB transferred, and speed), verifies its PE header and Windows Authenticode signature, runs the installer after your Windows UAC confirmation, and deploys the official signed `.bin` sensor modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin` from `namazso/PawnIO.Modules`) to `%APPDATA%\AuraStudio\pawnio\modules\`.
 3. Once finished, Aura Studio connects immediately and shows live CPU temp and motherboard/case fan RPM (falling back to HWiNFO64 / WMI if unavailable).
 4. Want to go back anytime? Toggle PawnIO **OFF** to close all driver handles immediately, or click **Uninstall Driver** in **Settings** to cleanly remove PawnIO in one click.
 
@@ -385,7 +387,7 @@ aura-studio/
 │   ├── tray_win32.rs                # Dedicated Win32 tray thread, preset menus, power/USB reconnect
 │   ├── hal/                         # ASUS Aura USB HID, NVIDIA NVAPI I2C, Virtual Demo controllers
 │   ├── engine/                      # 30 FPS engine, 14 effects, Gamma 2.2 LUT, 86 presets, ASUS guard
-│   ├── telemetry/                   # NVML/ADL2/DXGI, CPU/RAM, HWiNFO64 SM2, LHM WMI, WASAPI, optional PawnIO & auto-installer
+│   ├── telemetry/                   # NVML/ADL2/DXGI, CPU/RAM, HWiNFO64 SM2, LHM WMI, ASUS BIOS Q-Fan WMI, WASAPI, optional PawnIO & auto-installer
 │   └── ui/                          # Frameless titlebar, collapsible sidebar, 3D chassis canvas, 4 pages
 ├── build.rs                         # Win32 icon & PE version metadata embedding
 ├── Cargo.toml                       # Rust 2024 package manifest

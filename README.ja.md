@@ -103,7 +103,7 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/devices.png" alt="Aura Studio デバイス情報とテレメトリ" width="100%" /><br />
-      <sub><strong>デバイス情報</strong> · 管理者権限不要で RTX GPU の温度 / 使用率 / 電力 / VRAM / 各ファン RPM を取得。CPU・メモリ・マザーボードファン・ARGB ゾーン管理</sub>
+      <sub><strong>デバイス情報</strong> · 管理者権限不要で RTX GPU の温度 / 使用率 / 電力 / VRAM / 各ファン RPM を取得。CPU・メモリ・マザーボードファン・ASUS BIOS Q-Fan 読み取り専用カーブ・ARGB ゾーン管理</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings.png" alt="Aura Studio 設定と診断" width="100%" /><br />
@@ -137,9 +137,10 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
   - **プレビュー専用サンドボックス** を有効にすると、実機の LED を変更せず 3D ケース上だけで色や速度を試せます。確定時のみ **ハードウェアに適用**、取り消す場合は **破棄** をクリックするだけです。
   - ツールバーの **初期値に戻す** から、いつでも選択中プリセットの元の色・パラメータに戻せます。
 
-- **デフォルトは純粋ユーザーモード、PawnIO はワンクリック自動導入に対応**
-  - 既定（`pawnio_enabled = false`）では Windows 標準 `HidUsb.sys`、NVIDIA 公式 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI、および読み取り専用 HWiNFO64 共有メモリ / LHM WMI のみを使用します。**Ring-0 カーネルドライバは一切導入・ロードされず**、Tencent ACE / Riot Vanguard / FACEIT / EAC / BattlEye と競合しません。
-  - HWiNFO64 を常駐させずに CPU 温度とマザーボード/ケースファン回転数を直接取得したい場合は、**設定 → PawnIO** のスイッチをオンにするだけ（または **PawnIO を自動インストール** をクリック）。公式署名済みの `PawnIO_setup.exe`（Windows 標準の UAC 確認あり）と署名済み `.bin` センサーモジュール（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`）を**自動でダウンロード・署名検証・インストール**するため、手動でファイルを探す必要はありません。設定画面の **ドライバ削除** ボタンからいつでも 1 クリックでアンインストールできます。
+- **既定は純粋ユーザーモード、BIOS Q-Fan カーブ表示 & ワンクリック任意 PawnIO**
+  - 既定（`pawnio_enabled = false`）では Windows 標準 `HidUsb.sys`、NVIDIA 公式 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI、読み取り専用 HWiNFO64 共有メモリ / LHM WMI、および読み取り専用 ASUS BIOS WMI（Windows 標準 `wmiacpi.sys`）のみを使用します。**Ring-0 カーネルドライバは一切導入・ロードされず**、Tencent ACE / Riot Vanguard / FACEIT / EAC / BattlEye と競合しません。
+  - 対応する ASUS マザーボードでは、**デバイス情報** 画面に **読み取り専用の BIOS Q-Fan カーブ** を自動表示します（各ヘッダの PWM/DC/AUTO モード、プロファイル、温度ソース、下限回転数、温度-デューティ比グラフを表示。BIOS への書き込みは一切なく、起動時と手動更新時のみ読み取ります）。
+  - HWiNFO64 を常駐させずに CPU 温度とマザーボード/ケースファン回転数を直接取得したい場合は、**設定 → PawnIO** のスイッチをオンにするだけ（または **PawnIO を自動インストール** をクリック）。**リアルタイムのダウンロード進捗バー**（進捗率・MB 数・転送速度）を表示しながら公式署名済み `PawnIO_setup.exe` と `.bin` センサーモジュール（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`）を自動取得・Authenticode 検証し、Windows 標準の UAC 確認を経て導入します。設定画面の **ドライバ削除** からいつでも 1 クリックでアンインストールできます。
 
 - **デスクトップ常駐機能**
   - **ダーク / ライト / システム連動** テーマと **4 言語 UI**（English / 简体中文 / 繁體中文 / 日本語。既定は OS 言語に自動追従）。
@@ -156,7 +157,8 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
 | **マザーボード ARGB** | **ASUS Aura USB HID コントローラ**<br>実機確認: `TUF GAMING B850M-PLUS WIFI7`（`0B05:1BED`）。Gen1〜Gen5（`0x18F3`, `0x1939`, `0x19AF`, `0x1AA6`, `0x1BED`, `0x1B29`）、旧型（`0x1867`, `0x1872`, `0x18A3`, `0x18A5`, `0x1889`）、および新型 ASUS ボード向けヒューリスティック検出に対応。 | 純粋ユーザーモード Win32 HID（`HidUsb.sys`）。ASUS `LightingService` や Armoury Crate 不要。 |
 | **GPU RGB** | **NVIDIA RTX GPU**: Gainward / GALAX / Palit `0x51` および Palit / Gainward `0x49` I2C プロトコル（実機確認: Gainward RTX 5070 Ti `10B0:205C`）。 | 純粋ユーザーモードで `nvapi64.dll` を動的ロード（100 kHz I2C）。書き込み前に PCI ID と読み取り専用 MCU レジスタ指紋を検証し、揮発 RAM のみ更新（Flash 書き換えなし）。 |
 | **GPU テレメトリ** | **NVIDIA**（温度、使用率、消費電力、VRAM、個別ファン RPM、セミファンレス停止判定）<br>**AMD Radeon / Intel**（DXGI で基本情報取得、AMD は ADL2 で温度・使用率・ファン回転数に対応） | 純粋ユーザーモード `nvml.dll`（管理者権限不要）。非 NVIDIA 環境では Windows DXGI + 動的 `atiadlxx.dll` へフォールバック。 |
-| **CPU 温度・ケースファン** | マザーボードの CPU ファン、水冷ポンプ、ケースファン RPM、CPU パッケージ温度 | **デフォルト（ユーザーモード）**: **HWiNFO64 共有メモリ**（`< 0.05 ms`、アンチチート競合なし）または **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**任意オプトイン（設定 → PawnIO）**: オンにするだけで公式署名 **PawnIO** ドライバ（`PawnIO_setup.exe`）と `.bin` モジュール（`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`）を自動取得・Authenticode 検証・インストール。設定から 1 クリックで **ドライバ削除** 可能。 |
+| **CPU 温度・ケースファン** | マザーボードの CPU ファン、水冷ポンプ、ケースファン RPM、CPU パッケージ温度 | **デフォルト（ユーザーモード）**: **HWiNFO64 共有メモリ**（`< 0.05 ms`、アンチチート競合なし）または **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**任意オプトイン（設定 → PawnIO）**: オンにするだけでリアルタイム進捗バー付きで公式署名 **PawnIO** ドライバ（`PawnIO_setup.exe`）と `.bin` モジュール（`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`）を自動取得・Authenticode 検証・インストール。設定から 1 クリックで **ドライバ削除** 可能。 |
+| **BIOS Q-Fan カーブ（読み取り専用）** | 対応 ASUS マザーボード（`CPU_FAN`, `CHA_FAN1–4`, `AIO_PUMP` など） | 純粋ユーザーモードの読み取り専用 WMI（Windows 標準 `wmiacpi.sys` 経由で `root\wmi\ASUSManagement` を参照、書き込みゼロ、起動時と手動更新時のみ取得）。**デバイス情報** 画面でモード・プロファイル・温度カーブグラフを表示。 |
 | **実機なしでの試用** | 64-bit Windows 10 / 11 PC 全般 | 内蔵の **仮想デモモード**（仮想マザーボード 3 ゾーン + 仮想 RTX 5070 Ti）。対応機器がない場合は自動起動し、設定画面から手動切替も可能。 |
 
 ---
@@ -220,7 +222,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Laun
 HWiNFO64 を常駐させずに CPU 温度とマザーボード/ケースファン回転数を直接読み取りたい場合でも、手動ダウンロードは不要です：
 
 1. Aura Studio の **設定 → PawnIO** をオンにします（設定または **デバイス情報** のファンカードにある **PawnIO を自動インストール** を押しても同様に実行できます）。
-2. ドライバや署名モジュールが未導入の場合、Aura Studio が公式 GitHub リリースから `PawnIO_setup.exe`（`namazso/PawnIO.Setup`）を自動ダウンロードし、PE ヘッダと Windows Authenticode 署名を検証したうえで UAC 確認を経てインストールします。続けて公式署名 `.bin` モジュール（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`、`namazso/PawnIO.Modules`）を `%APPDATA%\AuraStudio\pawnio\modules\` に自動配置します。
+2. ドライバや署名モジュールが未導入の場合、Aura Studio が進捗バー・MB 数・転送速度をリアルタイム表示しながら公式 GitHub リリースから `PawnIO_setup.exe`（`namazso/PawnIO.Setup`）を自動ダウンロードし、PE ヘッダと Windows Authenticode 署名を検証したうえで UAC 確認を経てインストールします。続けて公式署名 `.bin` モジュール（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`、`namazso/PawnIO.Modules`）を `%APPDATA%\AuraStudio\pawnio\modules\` に自動配置します。
 3. 完了すると即座に接続し、CPU 温度とマザーボード/ケースファン回転数を表示します（利用できない場合は自動で HWiNFO64 / WMI へフォールバックします）。
 4. やめたいときはスイッチをオフに戻せばハンドルが即座に閉じられ純粋ユーザーモードへ復帰します。ドライバ自体を消したい場合は **設定** の **ドライバ削除** ボタンで 1 クリック削除できます。
 
@@ -385,7 +387,7 @@ aura-studio/
 │   ├── tray_win32.rs                # 専用 Win32 トレイスレッド、プリセットメニュー、復帰・USB 再接続監視
 │   ├── hal/                         # ASUS Aura USB HID、NVIDIA NVAPI I2C、仮想デモコントローラ
 │   ├── engine/                      # 30 FPS エンジン、14 モード、Gamma 2.2 LUT、86 プリセット、競合検出
-│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/メモリ、HWiNFO64 SM2、LHM WMI、WASAPI、任意 PawnIO & 自動インストーラ
+│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/メモリ、HWiNFO64 SM2、LHM WMI、ASUS BIOS Q-Fan WMI、WASAPI、任意 PawnIO & 自動インストーラ
 │   └── ui/                          # フレームレスタイトルバー、折りたたみサイドバー、3D キャンバス、4 画面
 ├── build.rs                         # Windows アイコン＆PE バージョン埋め込み
 ├── Cargo.toml                       # Rust 2024 パッケージ定義

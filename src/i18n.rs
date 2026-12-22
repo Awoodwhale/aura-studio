@@ -509,6 +509,11 @@ pub enum TextKey {
     TelemetryPawnIoModulesMissingHint,
     TelemetryPawnIoErrorHint,
     TelemetrySensorSource,
+    SectionBiosFanCurves,
+    BiosFanSourceLabel,
+    BiosFanLowLimitLabel,
+    BiosFanPresetManagedHint,
+    BiosFanReadOnlyBadge,
     ZoneStatusOn,
     ZoneStatusOff,
     BtnTuneZone,
@@ -754,6 +759,11 @@ impl TextKey {
         TextKey::TelemetryPawnIoModulesMissingHint,
         TextKey::TelemetryPawnIoErrorHint,
         TextKey::TelemetrySensorSource,
+        TextKey::SectionBiosFanCurves,
+        TextKey::BiosFanSourceLabel,
+        TextKey::BiosFanLowLimitLabel,
+        TextKey::BiosFanPresetManagedHint,
+        TextKey::BiosFanReadOnlyBadge,
         TextKey::ZoneStatusOn,
         TextKey::ZoneStatusOff,
         TextKey::BtnTuneZone,
@@ -2154,6 +2164,40 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, ToastPawnIoUninstallDone) => "PawnIO driver uninstalled — returned to pure user-mode",
         (ZhTw, ToastPawnIoUninstallDone) => "PawnIO 驅動已解除安裝，已切回純使用者態模式",
         (JaJp, ToastPawnIoUninstallDone) => "PawnIO ドライバを削除し、完全ユーザーモードへ戻しました",
+
+        // Read-Only BIOS Q-Fan Curves
+        (ZhCn, SectionBiosFanCurves) => "BIOS 风扇调速配置",
+        (EnUs, SectionBiosFanCurves) => "BIOS Fan Curves",
+        (ZhTw, SectionBiosFanCurves) => "BIOS 風扇調速設定",
+        (JaJp, SectionBiosFanCurves) => "BIOS ファンカーブ設定",
+
+        (ZhCn, BiosFanSourceLabel) => "温控源",
+        (EnUs, BiosFanSourceLabel) => "Temp Source",
+        (ZhTw, BiosFanSourceLabel) => "溫控來源",
+        (JaJp, BiosFanSourceLabel) => "温度ソース",
+
+        (ZhCn, BiosFanLowLimitLabel) => "最低转速限",
+        (EnUs, BiosFanLowLimitLabel) => "Min Limit",
+        (ZhTw, BiosFanLowLimitLabel) => "最低轉速限",
+        (JaJp, BiosFanLowLimitLabel) => "下限回転数",
+
+        (ZhCn, BiosFanPresetManagedHint) => {
+            "当前使用主板 BIOS 内置策略（在 BIOS Q-Fan 切至 Manual 后可显示自定义温度曲线）"
+        }
+        (EnUs, BiosFanPresetManagedHint) => {
+            "Managed by motherboard BIOS preset (switch to Manual in BIOS Q-Fan to expose custom points)"
+        }
+        (ZhTw, BiosFanPresetManagedHint) => {
+            "目前使用主機板 BIOS 內建策略（於 BIOS Q-Fan 切至 Manual 可顯示自訂溫度曲線）"
+        }
+        (JaJp, BiosFanPresetManagedHint) => {
+            "マザーボード BIOS プリセット制御中（BIOS Q-Fan で Manual にするとカスタムカーブを表示）"
+        }
+
+        (ZhCn, BiosFanReadOnlyBadge) => "BIOS 只读读取",
+        (EnUs, BiosFanReadOnlyBadge) => "BIOS Read-Only",
+        (ZhTw, BiosFanReadOnlyBadge) => "BIOS 唯讀讀取",
+        (JaJp, BiosFanReadOnlyBadge) => "BIOS 読み取り専用",
     }
 }
 
@@ -2164,9 +2208,13 @@ pub fn pawnio_stage_label(
 ) -> &'static str {
     use crate::telemetry::PawnIoInstallStage;
     match stage {
-        PawnIoInstallStage::DownloadingDriver => tr(lang, TextKey::PawnIoStageDownloadingDriver),
+        PawnIoInstallStage::DownloadingDriver(_) => {
+            tr(lang, TextKey::PawnIoStageDownloadingDriver)
+        }
         PawnIoInstallStage::InstallingDriver => tr(lang, TextKey::PawnIoStageInstallingDriver),
-        PawnIoInstallStage::DownloadingModules => tr(lang, TextKey::PawnIoStageDownloadingModules),
+        PawnIoInstallStage::DownloadingModules(_) => {
+            tr(lang, TextKey::PawnIoStageDownloadingModules)
+        }
         PawnIoInstallStage::Uninstalling => tr(lang, TextKey::PawnIoStageUninstalling),
         PawnIoInstallStage::Idle | PawnIoInstallStage::Failed(_) => "",
     }
@@ -3091,6 +3139,29 @@ mod tests {
             assert!(
                 TextKey::ALL.contains(&key),
                 "PawnIO TextKey missing from TextKey::ALL: {key:?}"
+            );
+            for &lang in ResolvedLang::ALL {
+                assert!(
+                    !tr(lang, key).trim().is_empty(),
+                    "Empty translation for ({lang:?}, {key:?})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bios_fan_curve_keys_are_registered_and_localized_across_all_languages() {
+        const BIOS_KEYS: &[TextKey] = &[
+            TextKey::SectionBiosFanCurves,
+            TextKey::BiosFanSourceLabel,
+            TextKey::BiosFanLowLimitLabel,
+            TextKey::BiosFanPresetManagedHint,
+            TextKey::BiosFanReadOnlyBadge,
+        ];
+        for &key in BIOS_KEYS {
+            assert!(
+                TextKey::ALL.contains(&key),
+                "BIOS Fan Curve TextKey missing from TextKey::ALL: {key:?}"
             );
             for &lang in ResolvedLang::ALL {
                 assert!(

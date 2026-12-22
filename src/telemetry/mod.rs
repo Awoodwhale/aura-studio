@@ -6,6 +6,8 @@
 //!   (Windows DXGI) GPU fallback when NVML is absent.
 //! - Motherboard & case fan RPM + CPU temperature via HWiNFO64 Shared Memory (`SM2`) and
 //!   LibreHardwareMonitor / OpenHardwareMonitor WMI.
+//! - Read-only ASUS BIOS Q-Fan header policy & curve reader via standard Windows
+//!   `root\wmi\ASUSManagement` (`wmiacpi.sys`, queried once at startup and on manual refresh).
 //! - Optional opt-in PawnIO hardware telemetry (`pawnio_enabled = false` by default) via
 //!   the user's installed signed `PawnIOLib.dll` and official signed `.bin` modules.
 //! - CPU brand string (`ProcessorNameString`), logical core count, live CPU usage %
@@ -15,6 +17,7 @@
 //!   no thermal-reactive effect is active.
 
 pub mod audio;
+pub mod bios_fan_curves;
 pub mod cpu_mem;
 pub mod gpu_fallback;
 pub mod motherboard_fans;
@@ -28,9 +31,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub use audio::AudioPeakMeter;
+pub use bios_fan_curves::{BiosFanProfile, FanCurvePoint};
 pub use motherboard_fans::{MotherboardFanTelemetry, MotherboardSensorsSnapshot};
 pub use pawnio::PawnIoState;
-pub use pawnio_installer::PawnIoInstallStage;
+pub use pawnio_installer::{DownloadProgress, PawnIoInstallStage};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -68,6 +72,7 @@ pub struct TelemetrySnapshot {
     pub gpu: Option<GpuTelemetry>,
     pub motherboard_fans: Vec<MotherboardFanTelemetry>,
     pub fan_sensor_source: Option<String>,
+    pub bios_fan_profiles: Vec<BiosFanProfile>,
     pub pawnio_state: PawnIoState,
     pub audio_peak: f32,
 }
@@ -101,6 +106,7 @@ impl GpuBackend {
 struct ControlState {
     active_polling: bool,
     refresh_requested: bool,
+    bios_refresh_requested: bool,
     pawnio_enabled: bool,
     pawnio_reprobe_requested: bool,
     shutdown: bool,
@@ -135,6 +141,7 @@ impl TelemetryService {
                     gpu: None,
                     motherboard_fans: Vec::new(),
                     fan_sensor_source: None,
+                    bios_fan_profiles: Vec::new(),
                     pawnio_state: PawnIoState::Disabled,
                     audio_peak: 0.0,
                 };
@@ -144,6 +151,7 @@ impl TelemetryService {
                     ctrl: Mutex::new(ControlState {
                         active_polling: !start_minimized,
                         refresh_requested: !start_minimized,
+                        bios_refresh_requested: false,
                         pawnio_enabled: false,
                         pawnio_reprobe_requested: false,
                         shutdown: false,
@@ -204,11 +212,13 @@ impl TelemetryService {
         }
     }
 
-    /// Trigger an immediate telemetry poll on the worker thread.
+    /// Trigger an immediate telemetry poll on the worker thread, including a one-shot
+    /// refresh of read-only BIOS fan curves.
     pub fn refresh_now(&self) {
         {
             let mut st = self.ctrl.lock().unwrap();
             st.refresh_requested = true;
+            st.bios_refresh_requested = true;
         }
         self.wake_cv.notify_all();
     }
@@ -263,12 +273,14 @@ impl TelemetryService {
                 let gpu_backend = GpuBackend::open();
                 let mut mb_fans = motherboard_fans::MotherboardFanReader::new();
                 let mut pawnio = pawnio::PawnIoReader::disabled();
+                let mut bios_loaded = false;
 
                 loop {
-                    let (should_poll, force_probe, pawnio_enabled, pawnio_reprobe) = {
+                    let (should_poll, force_probe, bios_refresh, pawnio_enabled, pawnio_reprobe) = {
                         let mut st = svc.ctrl.lock().unwrap();
                         while !st.active_polling
                             && !st.refresh_requested
+                            && !st.bios_refresh_requested
                             && !st.pawnio_reprobe_requested
                             && !st.shutdown
                         {
@@ -278,10 +290,12 @@ impl TelemetryService {
                             break;
                         }
                         let forced = st.refresh_requested;
+                        let bios_req = st.bios_refresh_requested;
                         let reprobe = st.pawnio_reprobe_requested;
                         st.refresh_requested = false;
+                        st.bios_refresh_requested = false;
                         st.pawnio_reprobe_requested = false;
-                        (true, forced, st.pawnio_enabled, reprobe)
+                        (true, forced, bios_req, st.pawnio_enabled, reprobe)
                     };
 
                     let pawnio_toggled = pawnio.is_enabled() != pawnio_enabled;
@@ -313,6 +327,12 @@ impl TelemetryService {
                         } else {
                             mb_fans.poll(force_probe)
                         };
+                        let updated_bios_profiles = if !bios_loaded || bios_refresh {
+                            bios_loaded = true;
+                            Some(bios_fan_curves::read_bios_fan_profiles())
+                        } else {
+                            None
+                        };
                         let pawnio_state = pawnio.state().clone();
 
                         {
@@ -325,6 +345,9 @@ impl TelemetryService {
                             snap.gpu = gpu;
                             snap.motherboard_fans = mb.fans;
                             snap.fan_sensor_source = mb.source;
+                            if let Some(profiles) = updated_bios_profiles {
+                                snap.bios_fan_profiles = profiles;
+                            }
                             snap.pawnio_state = pawnio_state;
                         }
                         svc.poll_seq.fetch_add(1, Ordering::Release);
@@ -334,7 +357,11 @@ impl TelemetryService {
                     if st.shutdown {
                         break;
                     }
-                    if st.active_polling && !st.refresh_requested && !st.pawnio_reprobe_requested {
+                    if st.active_polling
+                        && !st.refresh_requested
+                        && !st.bios_refresh_requested
+                        && !st.pawnio_reprobe_requested
+                    {
                         let _ = svc.wake_cv.wait_timeout(st, POLL_INTERVAL);
                     }
                 }

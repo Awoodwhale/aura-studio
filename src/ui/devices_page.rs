@@ -13,25 +13,30 @@
 //!    - Collapsed-by-default "Hardware Calibration" accordion for renaming, zone kind,
 //!      LED count, and visual unit count adjustments.
 
+use std::f32::consts::TAU;
+
 use nsh_base::{button, input, switch};
+use nsh_core::canvas::{CanvasGradient, CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin};
 use nsh_core::prelude::*;
 
 use crate::engine::config::{EffectMode, ZoneConfig, ZoneKind};
 use crate::engine::ControllerStatus;
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store;
+use crate::telemetry::bios_fan_curves::sample_curve_duty;
 use crate::telemetry::{
-    GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry, PawnIoInstallStage, PawnIoState,
+    BiosFanProfile, GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry, PawnIoInstallStage,
+    PawnIoState,
 };
 use crate::ui::controls::{
-    action_button, card, labeled_slider, refresh_devices_button, section_title,
+    action_button, card, labeled_slider, refresh_devices_button, section_title, track_width,
 };
 use crate::ui::icons::{
     self, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU, ICON_DEVICES, ICON_FAN,
     ICON_GAUGE, ICON_GPU, ICON_INFO, ICON_MEMORY, ICON_REFRESH, ICON_SETTINGS, ICON_THERMOMETER,
     ICON_ZAP, svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
-use crate::ui::theme;
+use crate::ui::theme::{self, ThemePalette, rgba_u8};
 
 pub fn devices_page() -> impl IntoElement {
     view()
@@ -629,6 +634,9 @@ fn no_gpu_card() -> impl IntoElement {
 fn motherboard_fans_card() -> impl IntoElement {
     let fans_sig = computed(|| store::state().with(|s| s.telemetry.get().motherboard_fans));
     let source_sig = computed(|| store::state().with(|s| s.telemetry.get().fan_sensor_source));
+    let bios_profiles_sig =
+        computed(|| store::state().with(|s| s.telemetry.get().bios_fan_profiles));
+    let cpu_temp_sig = computed(|| store::state().with(|s| s.telemetry.get().cpu_temp_c));
     let pawnio_state_sig = computed(|| store::state().with(|s| s.telemetry.get().pawnio_state));
     let stage_sig = computed(store::pawnio_install_stage);
 
@@ -756,32 +764,76 @@ fn motherboard_fans_card() -> impl IntoElement {
                                     .child(
                                         when(is_busy, move || {
                                             view()
-                                                .flex_row()
-                                                .items_center()
+                                                .flex_1()
+                                                .min_w(px(200.0))
                                                 .gap_1p5()
                                                 .child(
                                                     view()
-                                                        .size(px(13.0))
+                                                        .w_full()
+                                                        .flex_row()
+                                                        .flex_wrap()
                                                         .items_center()
-                                                        .justify_center()
-                                                        .child(svg_icon_adaptive(
-                                                            ICON_REFRESH,
-                                                            12.0,
-                                                            theme::accent_cyan(),
-                                                        ))
-                                                        .animate_spin(),
-                                                )
-                                                .child(
-                                                    text(move || {
-                                                        i18n::pawnio_stage_label(
-                                                            store::lang(),
-                                                            &stage_sig.get(),
+                                                        .justify_between()
+                                                        .gap_2()
+                                                        .child(
+                                                            view()
+                                                                .flex_row()
+                                                                .items_center()
+                                                                .gap_1p5()
+                                                                .child(
+                                                                    view()
+                                                                        .size(px(13.0))
+                                                                        .items_center()
+                                                                        .justify_center()
+                                                                        .child(svg_icon_adaptive(
+                                                                            ICON_REFRESH,
+                                                                            12.0,
+                                                                            theme::accent_cyan(),
+                                                                        ))
+                                                                        .animate_spin(),
+                                                                )
+                                                                .child(
+                                                                    text(move || {
+                                                                        i18n::pawnio_stage_label(
+                                                                            store::lang(),
+                                                                            &stage_sig.get(),
+                                                                        )
+                                                                    })
+                                                                    .text_xs()
+                                                                    .font_weight(FontWeight::MEDIUM)
+                                                                    .text_color(theme::accent_cyan()),
+                                                                ),
                                                         )
-                                                    })
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(theme::accent_cyan()),
+                                                        .child(when(
+                                                            move || {
+                                                                stage_sig
+                                                                    .get()
+                                                                    .format_progress_suffix()
+                                                                    .is_some()
+                                                            },
+                                                            move || {
+                                                                text(move || {
+                                                                    stage_sig
+                                                                        .get()
+                                                                        .format_progress_suffix()
+                                                                        .unwrap_or_default()
+                                                                })
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .tabular_nums()
+                                                                .text_color(theme::accent_cyan())
+                                                            },
+                                                        )),
                                                 )
+                                                .child(when(
+                                                    move || {
+                                                        stage_sig
+                                                            .get()
+                                                            .download_progress()
+                                                            .is_some()
+                                                    },
+                                                    move || pawnio_download_bar(stage_sig),
+                                                ))
                                         })
                                         .otherwise(move || {
                                             view().flex_1().min_w(px(0.0)).child(
@@ -1008,7 +1060,37 @@ fn motherboard_fans_card() -> impl IntoElement {
                                         })
                                         .text_xs()
                                         .text_color(theme::text_secondary()),
-                                    ),
+                                    )
+                                    .child(when(
+                                        move || stage_sig.get().download_progress().is_some(),
+                                        move || {
+                                            view()
+                                                .w_full()
+                                                .pt_1p5()
+                                                .gap_1p5()
+                                                .child(when(
+                                                    move || {
+                                                        stage_sig
+                                                            .get()
+                                                            .format_progress_suffix()
+                                                            .is_some()
+                                                    },
+                                                    move || {
+                                                        text(move || {
+                                                            stage_sig
+                                                                .get()
+                                                                .format_progress_suffix()
+                                                                .unwrap_or_default()
+                                                        })
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .tabular_nums()
+                                                        .text_color(theme::accent_cyan())
+                                                    },
+                                                ))
+                                                .child(pawnio_download_bar(stage_sig))
+                                        },
+                                    )),
                             ),
                     )
                     .child(when(can_auto_install, move || {
@@ -1027,6 +1109,558 @@ fn motherboard_fans_card() -> impl IntoElement {
                     }))
             }),
         )
+        .child(when(
+            move || !bios_profiles_sig.get().is_empty(),
+            move || bios_fan_curves_section(bios_profiles_sig, cpu_temp_sig),
+        ))
+}
+
+fn pawnio_download_bar(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement {
+    view()
+        .w_full()
+        .h(px(6.0))
+        .rounded_full()
+        .bg(theme::bg_track())
+        .overflow_hidden()
+        .child(
+            view()
+                .h_full()
+                .rounded_full()
+                .bg(theme::accent_cyan())
+                .w(move || {
+                    let pct = match stage_sig.get() {
+                        PawnIoInstallStage::DownloadingDriver(p)
+                        | PawnIoInstallStage::DownloadingModules(p) => {
+                            if let Some(pct) = p.effective_percent() {
+                                pct as f32
+                            } else if p.downloaded_bytes > 0 {
+                                let kb = p.downloaded_bytes as f32 / 1024.0;
+                                (10.0 + 75.0 * (kb / (kb + 1024.0))).clamp(8.0, 88.0)
+                            } else {
+                                0.0
+                            }
+                        }
+                        PawnIoInstallStage::InstallingDriver | PawnIoInstallStage::Uninstalling => {
+                            100.0
+                        }
+                        PawnIoInstallStage::Idle | PawnIoInstallStage::Failed(_) => 0.0,
+                    };
+                    percentage(pct.clamp(4.0, 100.0) / 100.0)
+                })
+                .transition_all()
+                .duration(140.0_f32)
+                .ease_out(),
+        )
+}
+
+fn bios_fan_curves_section(
+    bios_profiles_sig: Memo<Vec<BiosFanProfile>>,
+    cpu_temp_sig: Memo<Option<f32>>,
+) -> impl IntoElement {
+    view()
+        .w_full()
+        .pt_3()
+        .border_t_1()
+        .border_color(theme::border_subtle())
+        .gap_2p5()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(svg_icon_adaptive(ICON_GAUGE, 13.0, theme::accent_cyan()))
+                        .child(
+                            text(move || tr(store::lang(), TextKey::SectionBiosFanCurves))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::text_secondary()),
+                        ),
+                )
+                .child(adaptive_pill(
+                    move || tr(store::lang(), TextKey::BiosFanReadOnlyBadge).to_string(),
+                    theme::accent_cyan(),
+                    theme::accent_cyan_dim(),
+                    theme::border_subtle(),
+                )),
+        )
+        .child(
+            view()
+                .w_full()
+                .grid()
+                .grid_cols(move || {
+                    if store::content_w() < 740.0 {
+                        1u16
+                    } else {
+                        2u16
+                    }
+                })
+                .gap_2p5()
+                .child(each(
+                    move || bios_profiles_sig.get(),
+                    |p| p.header_id,
+                    move |profile_sig, _| bios_fan_profile_card(profile_sig, cpu_temp_sig),
+                )),
+        )
+}
+
+fn bios_fan_profile_card(
+    profile_sig: ReadSignal<BiosFanProfile>,
+    cpu_temp_sig: Memo<Option<f32>>,
+) -> impl IntoElement {
+    let has_curve = move || !profile_sig.get().curve_points.is_empty();
+
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .p_3()
+        .rounded(px(10.0))
+        .bg(theme::bg_surface())
+        .border_1()
+        .border_color(theme::border_subtle())
+        .gap_2()
+        .child(
+            // Header row: Fan header name + Mode & Profile badges
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .min_w(px(0.0))
+                        .child(svg_icon_adaptive(ICON_FAN, 13.5, theme::accent_cyan()))
+                        .child(
+                            text(move || profile_sig.get().name)
+                                .text_xs()
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme::text_primary()),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .child(when(
+                            move || !profile_sig.get().mode.is_empty(),
+                            move || {
+                                let is_auto = move || {
+                                    profile_sig.get().mode.eq_ignore_ascii_case("AUTO")
+                                };
+                                view()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(move || {
+                                        if is_auto() {
+                                            theme::border_default()
+                                        } else {
+                                            theme::accent_cyan()
+                                        }
+                                    })
+                                    .bg(move || {
+                                        if is_auto() {
+                                            theme::bg_elevated()
+                                        } else {
+                                            theme::accent_cyan_dim()
+                                        }
+                                    })
+                                    .child(
+                                        text(move || profile_sig.get().mode)
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(move || {
+                                                if is_auto() {
+                                                    theme::text_secondary()
+                                                } else {
+                                                    theme::accent_cyan()
+                                                }
+                                            }),
+                                    )
+                            },
+                        ))
+                        .child(when(
+                            move || !profile_sig.get().profile.is_empty(),
+                            move || {
+                                let colors = move || {
+                                    bios_profile_badge_colors(&profile_sig.get().profile)
+                                };
+                                view()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(move || colors().2)
+                                    .bg(move || colors().1)
+                                    .child(
+                                        text(move || profile_sig.get().profile)
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(move || colors().0),
+                                    )
+                            },
+                        )),
+                ),
+        )
+        .child(
+            // Metadata row: Temp Source & Min Limit RPM
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_3()
+                .child(when(
+                    move || !profile_sig.get().temp_source.is_empty(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(svg_icon_adaptive(
+                                ICON_THERMOMETER,
+                                11.5,
+                                theme::text_muted(),
+                            ))
+                            .child(
+                                text(move || {
+                                    format!(
+                                        "{}: {}",
+                                        tr(store::lang(), TextKey::BiosFanSourceLabel),
+                                        profile_sig.get().temp_source
+                                    )
+                                })
+                                .text_xs()
+                                .text_color(theme::text_secondary()),
+                            )
+                    },
+                ))
+                .child(when(
+                    move || profile_sig.get().low_limit_rpm > 0,
+                    move || {
+                        text(move || {
+                            format!(
+                                "{}: {} RPM",
+                                tr(store::lang(), TextKey::BiosFanLowLimitLabel),
+                                profile_sig.get().low_limit_rpm
+                            )
+                        })
+                        .text_xs()
+                        .tabular_nums()
+                        .text_color(theme::text_muted())
+                    },
+                )),
+        )
+        .child(
+            when(has_curve, move || {
+                view()
+                    .w_full()
+                    .gap_2()
+                    .child(bios_fan_curve_canvas(profile_sig, cpu_temp_sig))
+                    .child(
+                        view()
+                            .w_full()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(each(
+                                move || profile_sig.get().curve_points,
+                                |pt| ((pt.temp_c as u16) << 8) | (pt.duty_pct as u16),
+                                |pt_sig, _| {
+                                    view()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(5.0))
+                                        .bg(theme::bg_elevated())
+                                        .border_1()
+                                        .border_color(theme::border_subtle())
+                                        .child(
+                                            text(move || {
+                                                let pt = pt_sig.get();
+                                                format!("{}°C → {}%", pt.temp_c, pt.duty_pct)
+                                            })
+                                            .text_xs()
+                                            .tabular_nums()
+                                            .text_color(theme::text_secondary()),
+                                        )
+                                },
+                            )),
+                    )
+            })
+            .otherwise(|| {
+                view()
+                    .w_full()
+                    .px_2p5()
+                    .py_2()
+                    .rounded(px(7.0))
+                    .bg(theme::bg_elevated())
+                    .border_1()
+                    .border_color(theme::border_subtle())
+                    .child(
+                        text(move || tr(store::lang(), TextKey::BiosFanPresetManagedHint))
+                            .text_xs()
+                            .text_color(theme::text_muted()),
+                    )
+            }),
+        )
+}
+
+fn bios_fan_curve_canvas(
+    profile_sig: ReadSignal<BiosFanProfile>,
+    cpu_temp_sig: Memo<Option<f32>>,
+) -> impl IntoElement {
+    let plot_w = signal(280.0_f32);
+
+    canvas(move || {
+        let w = plot_w.get().max(120.0);
+        let h = 72.0_f32;
+        let is_dark = nsh_core::prelude::dark();
+        let pal = theme::palette_for(is_dark);
+        let profile = profile_sig.get();
+        let live_cpu_temp = cpu_temp_sig.get();
+        draw_bios_fan_curve(w, h, is_dark, pal, &profile, live_cpu_temp)
+    })
+    .w_full()
+    .h(px(72.0))
+    .rounded(px(8.0))
+    .overflow_hidden()
+    .on_layout(track_width(plot_w, 80.0))
+}
+
+#[inline]
+fn hex_rgb_parts(hex: u32) -> (u8, u8, u8) {
+    (
+        ((hex >> 16) & 0xFF) as u8,
+        ((hex >> 8) & 0xFF) as u8,
+        (hex & 0xFF) as u8,
+    )
+}
+
+/// Pure `SourceOver` Direct2D vector curve plot (`20°C..100°C` x `0%..100%`) with translucent
+/// cyan gradient area fill, crisp polyline + nodes, and optional live CPU temperature marker.
+fn draw_bios_fan_curve(
+    w: f32,
+    h: f32,
+    is_dark: bool,
+    pal: &ThemePalette,
+    profile: &BiosFanProfile,
+    live_cpu_temp: Option<f32>,
+) -> Painter {
+    let mut p = Painter::new();
+
+    // Chart backdrop
+    p = p
+        .begin_path()
+        .round_rect(bounds(point(px(0.5), px(0.5)), size(px(w - 1.0), px(h - 1.0))), px(7.0))
+        .fill_color(rgb(pal.bg_card))
+        .stroke_color(rgb(pal.border_subtle))
+        .line_width(1.0)
+        .fill()
+        .stroke();
+
+    let pad_l = 28.0_f32;
+    let pad_r = 10.0_f32;
+    let pad_t = 8.0_f32;
+    let pad_b = 15.0_f32;
+    let plot_x0 = pad_l;
+    let plot_x1 = (w - pad_r).max(pad_l + 24.0);
+    let plot_y0 = pad_t;
+    let plot_y1 = (h - pad_b).max(pad_t + 16.0);
+    let plot_w = plot_x1 - plot_x0;
+    let plot_h = plot_y1 - plot_y0;
+
+    let temp_to_x = |t: f32| plot_x0 + ((t - 20.0) / 80.0).clamp(0.0, 1.0) * plot_w;
+    let duty_to_y = |d: f32| plot_y1 - (d / 100.0).clamp(0.0, 1.0) * plot_h;
+
+    // Subtle grid lines (0%, 50%, 100% horizontal; 20..100°C every 20° vertical)
+    let grid_col = if is_dark {
+        rgba_u8(148, 163, 184, 28)
+    } else {
+        rgba_u8(100, 116, 139, 34)
+    };
+    p = p.stroke_color(grid_col).line_width(0.75);
+    for &duty in &[0.0_f32, 50.0, 100.0] {
+        let y = duty_to_y(duty);
+        p = p.begin_path().move_to(plot_x0, y).line_to(plot_x1, y).stroke();
+    }
+    for &temp in &[20.0_f32, 40.0, 60.0, 80.0, 100.0] {
+        let x = temp_to_x(temp);
+        p = p.begin_path().move_to(x, plot_y0).line_to(x, plot_y1).stroke();
+    }
+
+    // Axis ticks (compact tabular labels)
+    p = p
+        .font("500 8.5px Segoe UI")
+        .fill_color(rgb(pal.text_muted))
+        .text_align(CanvasTextAlign::Right)
+        .text_baseline(CanvasTextBaseline::Middle)
+        .fill_text("100%", plot_x0 - 4.0, plot_y0 + 1.0)
+        .fill_text("50%", plot_x0 - 4.0, duty_to_y(50.0))
+        .fill_text("0%", plot_x0 - 4.0, plot_y1)
+        .text_baseline(CanvasTextBaseline::Top)
+        .text_align(CanvasTextAlign::Left)
+        .fill_text("20°", plot_x0, plot_y1 + 3.0)
+        .text_align(CanvasTextAlign::Center)
+        .fill_text("60°", temp_to_x(60.0), plot_y1 + 3.0)
+        .text_align(CanvasTextAlign::Right)
+        .fill_text("100°", plot_x1, plot_y1 + 3.0);
+
+    let pts = &profile.curve_points;
+    if pts.is_empty() {
+        return p;
+    }
+
+    let coords: Vec<(f32, f32)> = pts
+        .iter()
+        .map(|pt| (temp_to_x(pt.temp_c as f32), duty_to_y(pt.duty_pct as f32)))
+        .collect();
+
+    let (cr, cg, cb) = hex_rgb_parts(pal.accent_cyan);
+
+    // Translucent cyan area fill under the fan curve (pure SourceOver linear gradient)
+    if coords.len() >= 2 {
+        let area_grad = CanvasGradient::linear(
+            point(px(0.0), px(plot_y0)),
+            point(px(0.0), px(plot_y1)),
+        )
+        .add_color_stop(
+            percentage(0.0),
+            rgba_u8(cr, cg, cb, if is_dark { 72 } else { 54 }),
+        )
+        .add_color_stop(
+            percentage(1.0),
+            rgba_u8(cr, cg, cb, if is_dark { 8 } else { 6 }),
+        );
+
+        let mut area = p
+            .begin_path()
+            .move_to(coords[0].0, plot_y1)
+            .line_to(coords[0].0, coords[0].1);
+        for &(x, y) in &coords[1..] {
+            area = area.line_to(x, y);
+        }
+        p = area
+            .line_to(coords[coords.len() - 1].0, plot_y1)
+            .close_path()
+            .fill_style(area_grad)
+            .fill();
+
+        // Crisp curve polyline
+        let mut line = p
+            .stroke_color(rgb(pal.accent_cyan))
+            .line_width(1.8)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .begin_path()
+            .move_to(coords[0].0, coords[0].1);
+        for &(x, y) in &coords[1..] {
+            line = line.line_to(x, y);
+        }
+        p = line.stroke();
+    }
+
+    // Circular control-point nodes
+    for &(x, y) in &coords {
+        p = p
+            .fill_color(rgb(pal.bg_card))
+            .stroke_color(rgb(pal.accent_cyan))
+            .line_width(1.3)
+            .begin_path()
+            .arc(x, y, 2.7, 0.0, TAU)
+            .fill()
+            .stroke()
+            .fill_color(rgb(pal.accent_cyan))
+            .begin_path()
+            .arc(x, y, 1.1, 0.0, TAU)
+            .fill();
+    }
+
+    // Live current CPU temperature vertical marker (pure SourceOver glow strip + concentric dot)
+    let is_cpu_sourced = profile.temp_source.is_empty()
+        || profile.temp_source.to_ascii_lowercase().contains("cpu");
+    if is_cpu_sourced {
+        if let Some(live_t) = live_cpu_temp {
+            let mx = temp_to_x(live_t);
+            let marker_hex = if live_t > 75.0 {
+                pal.accent_danger
+            } else if live_t >= 55.0 {
+                pal.accent_amber
+            } else {
+                pal.accent_emerald
+            };
+            let (mr, mg, mb) = hex_rgb_parts(marker_hex);
+
+            p = p
+                .fill_color(rgba_u8(mr, mg, mb, if is_dark { 44 } else { 34 }))
+                .fill_rect(mx - 2.0, plot_y0, 4.0, plot_h)
+                .stroke_color(rgba_u8(mr, mg, mb, 220))
+                .line_width(1.25)
+                .begin_path()
+                .move_to(mx, plot_y0)
+                .line_to(mx, plot_y1)
+                .stroke();
+
+            if let Some(est_duty) = sample_curve_duty(pts, live_t) {
+                let my = duty_to_y(est_duty);
+                p = p
+                    .fill_color(rgba_u8(mr, mg, mb, if is_dark { 72 } else { 58 }))
+                    .begin_path()
+                    .arc(mx, my, 5.6, 0.0, TAU)
+                    .fill()
+                    .fill_color(rgb(marker_hex))
+                    .begin_path()
+                    .arc(mx, my, 3.1, 0.0, TAU)
+                    .fill()
+                    .fill_color(rgba_u8(255, 255, 255, 235))
+                    .begin_path()
+                    .arc(mx, my, 1.25, 0.0, TAU)
+                    .fill();
+            }
+        }
+    }
+
+    p
+}
+
+fn bios_profile_badge_colors(profile: &str) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor) {
+    let upper = profile.trim().to_ascii_uppercase();
+    if upper.contains("MANUAL") {
+        (
+            theme::accent_violet(),
+            theme::accent_violet_dim(),
+            theme::accent_violet(),
+        )
+    } else if upper.contains("TURBO") || upper.contains("FULL") {
+        (
+            theme::accent_amber(),
+            theme::accent_warn_dim(),
+            theme::accent_amber(),
+        )
+    } else if upper.contains("SILENT") {
+        (
+            theme::accent_emerald(),
+            theme::accent_emerald_dim(),
+            theme::accent_emerald(),
+        )
+    } else {
+        (
+            theme::text_secondary(),
+            theme::bg_elevated(),
+            theme::border_default(),
+        )
+    }
 }
 
 fn mb_fan_tile(fan_sig: ReadSignal<MotherboardFanTelemetry>) -> impl IntoElement {
