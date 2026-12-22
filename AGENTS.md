@@ -102,9 +102,10 @@ src/
     ├── preview.rs             # Interactive 3D dual-chamber chassis canvas (click, drag layout, edge resize)
     ├── studio_page.rs         # Zone scope bar, sandbox strip, 14-effect grid, Color Studio, Motion & Tuning deck
     ├── presets_page.rs        # 86-preset 4-column grid gallery + custom save/delete + Lighting Guide tab
-    ├── devices_page.rs        # GPU / MB Fan (+ PawnIO live progress bar & auto-install banner + read-only BIOS
-    │                          # Q-Fan curve cards & 72px SourceOver Direct2D plot) / CPU & RAM cards + Zone Cards
-    ├── settings_page.rs       # General, Rendering/Gamma/Demo/PawnIO (toggle, live download progress bar, install/uninstall), Diagnostics, About
+    ├── devices_page.rs        # GPU / MB Fan & AIO Pump (+ PWM duty %, idle headers strip, PawnIO live progress bar,
+    │                          # read-only WMI + SuperIO SmartFan IV BIOS curve cards & 72px Direct2D plot) / CPU & RAM / Zone Cards
+    ├── settings_page.rs       # General, Typography (5 presets, scale, system picker, local import), Rendering/Gamma/Demo/PawnIO, Diagnostics, About showcase
+    ├── fonts.rs               # Default Segoe UI Variable + Noto Sans SC stack, 5 presets, DirectWrite system font enumeration, custom font import
     ├── theme.rs               # DARK_PALETTE, LIGHT_PALETTE, AdaptiveColor helpers, 12 COLOR_SWATCHES
     ├── controls.rs            # Shared card, section_title, action_button, styled_switch, labeled_slider, badges, refresh_devices_button
     └── icons.rs               # Inline 24x24 Lucide-style SVG markup (currentColor), effect_mode_icon(), adaptive helpers
@@ -285,8 +286,8 @@ Get-Process -Name "aura-studio" | Select-Object Id, MainWindowHandle, Path
 
 ### Versioning & Release
 
-- **Single Source of Truth**: `Cargo.toml` (`version = "1.0.0"`) is the canonical application version. Both the About card UI (`src/ui/settings_page.rs`) and the Windows PE `FileVersion` / `ProductVersion` metadata (`build.rs`) read `env!("CARGO_PKG_VERSION")` at compile time — never hardcode version numbers elsewhere.
-- **Release Cadence**: Future releases increment Semantic Versioning (SemVer) from `v1.0.0` (e.g., `1.0.1` for patches, `1.1.0` for features), tagging `v<major>.<minor>.<patch>` and verifying `(Get-Item target\release\aura-studio.exe).VersionInfo` before publishing GitHub Release artifacts.
+- **Single Source of Truth**: `Cargo.toml` (`version = "1.1.0"`) is the canonical application version. Both the About showcase UI (`src/ui/settings_page.rs`) and the Windows PE `FileVersion` / `ProductVersion` metadata (`build.rs`) read `env!("CARGO_PKG_VERSION")` at compile time — never hardcode version numbers elsewhere.
+- **Release Cadence**: Follow Semantic Versioning (SemVer) (e.g., `1.1.1` for patches, `1.2.0` for features), tagging `v<major>.<minor>.<patch>` and verifying `(Get-Item target\release\aura-studio.exe).VersionInfo` before publishing GitHub Release artifacts.
 
 ---
 

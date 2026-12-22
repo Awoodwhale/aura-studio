@@ -139,11 +139,12 @@
 
 - **默认纯用户态、BIOS Q-Fan 只读曲线与一键可选 PawnIO**
   - 默认关闭 PawnIO（`pawnio_enabled = false`），全程只走 Windows 自带 `HidUsb.sys`、NVIDIA 官方 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI、只读 HWiNFO64 共享内存 / LHM WMI 与只读华硕 BIOS WMI（系统自带 `wmiacpi.sys`），**不安装也不加载任何 Ring-0 内核驱动**，兼容腾讯 ACE、Riot Vanguard、FACEIT、EAC、BattlEye。
-  - 在支持的华硕主板上，**设备信息** 页会自动展示 **只读 BIOS Q-Fan 风扇曲线**（各接口 PWM/DC/AUTO 模式、调速档位、温控源、最低转速限及温度-占空比曲线图，全程零写入，仅在启动和手动刷新时读取）。
+  - 在支持的华硕主板上，**设备信息** 页免管理员即可自动展示 **只读 BIOS Q-Fan 风扇曲线**（各接口 PWM/DC/AUTO 模式、调速档位、温控源、最低转速限及温度-占空比曲线图，全程零写入，仅在启动和手动刷新时读取）；开启可选 PawnIO 后还会融合 Nuvoton SuperIO SmartFan IV 硬件曲线、准确识别华硕 `AIO_PUMP` 水泵接口与实时 PWM 占空比，并将已配置但停转的 `0 RPM` 接口收纳为紧凑空载栏。
   - 如果你不想常驻 HWiNFO64，又想直接查看 CPU 温度与主板/机箱风扇转速，在 **应用设置 → PawnIO** 打开开关（或点击 **自动安装 PawnIO**）即可：Aura Studio 会带 **实时下载进度条**（显示百分比、已下载大小与下载速度）自动下载官方签名版 `PawnIO_setup.exe` 及 `.bin` 模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`），自动校验 Authenticode 签名并经由标准 Windows UAC 确认完成安装。不用时，在设置里点 **卸载驱动** 即可一键清理干净。
 
-- **顺手的原生桌面细节**
-  - **深色 / 浅色 / 跟随系统** 主题 + **简体中文 / 繁體中文 / English / 日本語** 4 种界面语言（默认跟随 Windows 语言）。
+- **顺手的原生桌面细节与自定义字体**
+  - **深色 / 浅色 / 跟随系统** 主题、**简体中文 / 繁體中文 / English / 日本語** 4 种界面语言（默认跟随 Windows 语言），以及全新设计的 **应用设置 → 关于** 开源项目展示页（直达 GitHub、Releases 与 Issues）。
+  - 默认采用 **Segoe UI Variable + Noto Sans SC** 现代排版（优化 DirectWrite 中文 Medium 字重清晰度），提供 **5 套内置字体预设**、全局字号缩放（`92%`–`115%`）、可搜索的本机字体选择器，并支持导入本地 `.ttf` / `.otf` 字体文件。
   - 全局快捷键 **`Ctrl + Alt + L`**，全屏游戏或任意窗口下都能一键开关全机灯光。
   - 原生 Win32 系统托盘：支持关闭时隐藏到托盘、开机静默启动（`--minimized`）、托盘右键快捷切预设；休眠唤醒、USB 重连自动恢复灯光，Explorer 重启不丢托盘图标。
 
@@ -158,7 +159,7 @@
 | **显卡 RGB 控光** | **NVIDIA RTX 显卡**：耕升 / 影驰 / 同德 `0x51` 与同德 / 耕升 `0x49` I2C 协议（实测耕升 RTX 5070 Ti `10B0:205C`）。 | 纯用户态动态加载 `nvapi64.dll` 走 100 kHz I2C；写入前强制核对 PCI ID 与只读 MCU 寄存器指纹，只写实时 RAM，绝不擦写显卡 Flash。 |
 | **显卡实时遥测** | **NVIDIA**（温度、负载、功耗、显存、独立风扇转速与停转识别）<br>**AMD Radeon / Intel**（通过 DXGI 读取基础信息，AMD 通过 ADL2 读取温度、负载与转速） | 纯用户态 `nvml.dll`（免管理员权限），非 N 卡自动回退至 Windows DXGI + 动态 `atiadlxx.dll`。 |
 | **CPU 温度与机箱风扇** | 主板 CPU 散热风扇、水泵、机箱风扇转速与 CPU 封装温度 | **默认（纯用户态）**：**HWiNFO64 共享内存**（`< 0.05 ms`，无反作弊冲突）或 **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**可选直读（设置 → PawnIO）**：打开开关即可带实时进度条自动下载、校验签名并安装官方签名 **PawnIO** 驱动（`PawnIO_setup.exe`）与 `.bin` 模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`），无需常驻 HWiNFO64，设置内支持一键 **卸载驱动**。 |
-| **BIOS Q-Fan 曲线（只读）** | 支持的华硕主板（`CPU_FAN`、`CHA_FAN1–4`、`AIO_PUMP` 等） | 纯用户态只读 WMI（通过系统自带 `wmiacpi.sys` 查询 `root\wmi\ASUSManagement`，零写入，仅启动与手动刷新时读取），在 **设备信息** 页展示各风扇接口策略与调速曲线图。 |
+| **BIOS Q-Fan 曲线（只读）** | 支持的华硕主板（`CPU_FAN`、`CHA_FAN1–4`、`AIO_PUMP`、`W_PUMP+` 等） | 纯用户态只读 WMI（通过系统自带 `wmiacpi.sys` 免管理员查询 `root\wmi\ASUSManagement`，零写入）；开启 PawnIO 后自动融合只读 Nuvoton SuperIO SmartFan IV 硬件曲线、精确水泵映射与实时 PWM 占空比。 |
 | **无硬件体验** | 任意 64 位 Windows 10 / 11 电脑 | 内置 **虚拟演示模式**（3 路虚拟主板 ARGB + 1 张虚拟 RTX 5070 Ti），无兼容硬件时自动进入，也可在设置中手动开关。 |
 
 ---
@@ -170,14 +171,14 @@
 
 无需安装 Rust 环境，直接前往 [**GitHub Releases**](https://github.com/Awoodwhale/aura-studio/releases/latest) 下载：
 
-- **单文件便携版（`aura-studio-v1.0.0-windows-x64.exe`）**：下载后双击即可运行。
-- **完整压缩包（`aura-studio-v1.0.0-windows-x64.zip`）**：包含主程序、文档、安装脚本与华硕服务切换脚本。解压后可直接运行 `aura-studio.exe`，或运行安装脚本部署到 `%LOCALAPPDATA%\Programs\AuraStudio` 并创建「开始菜单」快捷方式：
+- **单文件便携版（`aura-studio-v1.1.0-windows-x64.exe`）**：下载后双击即可运行。
+- **完整压缩包（`aura-studio-v1.1.0-windows-x64.zip`）**：包含主程序、文档、安装脚本与华硕服务切换脚本。解压后可直接运行 `aura-studio.exe`，或运行安装脚本部署到 `%LOCALAPPDATA%\Programs\AuraStudio` 并创建「开始菜单」快捷方式：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
 ```
 
-> 发布页附带 `SHA256SUMS.txt`，可在 PowerShell 用 `Get-FileHash .\aura-studio-v1.0.0-windows-x64.exe -Algorithm SHA256` 校验文件哈希。
+> 发布页附带 `SHA256SUMS.txt`，可在 PowerShell 用 `Get-FileHash .\aura-studio-v1.1.0-windows-x64.exe -Algorithm SHA256` 校验文件哈希。
 
 ### 方式 B：从源码编译
 
@@ -284,7 +285,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode Re
 <summary><strong>4. 配置文件存在哪里？重装系统怎么备份？</strong></summary>
 <br />
 
-所有配置（灯效参数、自定义预设、3D 机箱比例与布局、灯珠数量、主题、语言和 `pawnio_enabled` 开关）都存在这一个 JSON 文件里：
+所有配置（灯效参数、自定义预设、3D 机箱比例与布局、灯珠数量、主题、字体排版、语言和 `pawnio_enabled` 开关）都存在这一个 JSON 文件里：
 
 ```text
 %APPDATA%\AuraStudio\config.json

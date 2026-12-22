@@ -139,11 +139,12 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
 
 - **Pure User-Mode by Default, BIOS Q-Fan Readout & 1-Click Optional PawnIO**
   - By default (`pawnio_enabled = false`), Aura Studio uses only Windows inbox `HidUsb.sys`, NVIDIA `nvapi64.dll` / `nvml.dll`, DXGI / AMD ADL2, WASAPI, read-only HWiNFO64 Shared Memory / LHM WMI, and read-only ASUS BIOS Q-Fan WMI (`root\wmi\ASUSManagement` via inbox `wmiacpi.sys`). **Zero Ring-0 kernel driver is installed or loaded**, keeping it safe with Tencent ACE, Riot Vanguard, FACEIT, EAC, and BattlEye.
-  - On supported ASUS motherboards, **Devices** automatically displays a **read-only BIOS Q-Fan curve readout** (per-header PWM/DC/AUTO mode, profile, temp source, min RPM limit, and a live temperature-to-duty curve chart — zero writes to BIOS, queried only at startup and on manual refresh).
+  - On supported ASUS motherboards, **Devices** displays **read-only BIOS Q-Fan curves** without admin rights (per-header PWM/DC/AUTO mode, profile, temp source, min RPM limit, and a live temperature-to-duty plot — zero writes to BIOS, queried only at startup and on refresh). When PawnIO is enabled, it also merges read-only Nuvoton SuperIO SmartFan IV curves, maps ASUS `AIO_PUMP` headers accurately with live PWM duty %, and groups configured `0 RPM` headers into a compact idle strip.
   - Want direct CPU temperature and motherboard/case fan RPM without running HWiNFO64? Flip the **PawnIO** switch ON in **Settings** (or click **Auto-Install PawnIO**): Aura Studio automatically downloads the official signed `PawnIO_setup.exe` and `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) with a **real-time download progress bar** (percentage, MB progress, and speed), verifies the Authenticode signature, and installs via a standard Windows UAC prompt. Settings also includes a 1-click **Uninstall Driver** button to remove PawnIO cleanly anytime.
 
-- **Native Desktop Convenience**
-  - **Dark / Light / System** themes and **4 UI languages** (English, Simplified Chinese, Traditional Chinese, Japanese; auto-detects Windows locale by default).
+- **Native Desktop Convenience & Custom Typography**
+  - **Dark / Light / System** themes, **4 UI languages** (English, Simplified Chinese, Traditional Chinese, Japanese; auto-detects Windows locale by default), and a redesigned **Settings → About** showcase with quick GitHub / Releases / Issues links.
+  - Default **Segoe UI Variable + Noto Sans SC** typography with crisp Medium-weight CJK rendering, **5 built-in font presets**, global text scale (`92%`–`115%`), a searchable Windows system font picker, and local `.ttf` / `.otf` font import.
   - Global **`Ctrl + Alt + L`** hotkey toggles all lighting on or off from any window or fullscreen game.
   - Native Win32 system tray with quick preset switching, optional `--minimized` autostart, automatic recovery after sleep/wake or USB reconnect, and taskbar restart resilience.
 
@@ -158,7 +159,7 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
 | **GPU RGB** | **NVIDIA RTX GPUs** using Gainward / GALAX / Palit `0x51` and Palit / Gainward `0x49` I2C protocols (verified on Gainward RTX 5070 Ti `10B0:205C`). | Pure user-mode dynamic `nvapi64.dll` at 100 kHz I2C. Requires both PCI ID and read-only MCU register fingerprint match before writing; writes live RAM only (never flashes EEPROM). |
 | **GPU Telemetry** | **NVIDIA** (temp, load, power, VRAM, per-fan RPM & zero-RPM detection)<br>**AMD Radeon / Intel** (basic info via DXGI; AMD edge temp, load, and fan RPM via ADL2) | Pure user-mode `nvml.dll` (no admin needed), falling back to Windows DXGI + dynamic `atiadlxx.dll`. |
 | **CPU Temp & Case / Cooler Fans** | Motherboard CPU, AIO pump, and chassis fan headers + CPU package temp | **Default (pure user-mode)**: **HWiNFO64 Shared Memory** (`< 0.05 ms`, anti-cheat safe) or **LibreHardwareMonitor / OpenHardwareMonitor WMI**.<br>**Optional opt-in (`Settings → PawnIO`)**: Toggle ON to automatically download (with a real-time progress bar), Authenticode-verify, and install the official signed **PawnIO** driver (`PawnIO_setup.exe`) and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) for direct reads without HWiNFO64, with 1-click **Uninstall Driver** in Settings. |
-| **BIOS Q-Fan Curves (Read-Only)** | Supported ASUS motherboards (`CPU_FAN`, `CHA_FAN1–4`, `AIO_PUMP`, etc.) | Pure user-mode read-only WMI (`root\wmi\ASUSManagement` via Windows inbox `wmiacpi.sys`, zero writes, queried once at startup and on Refresh). Displays header mode, profile, temp source, min limit, and curve plot in **Devices**. |
+| **BIOS Q-Fan Curves (Read-Only)** | Supported ASUS motherboards (`CPU_FAN`, `CHA_FAN1–4`, `AIO_PUMP`, `W_PUMP+`, etc.) | Pure user-mode read-only WMI (`root\wmi\ASUSManagement` via inbox `wmiacpi.sys`, no admin required, zero writes), merged with read-only Nuvoton SuperIO SmartFan IV hardware curves and live PWM duty % when PawnIO is enabled. |
 | **No Hardware / Offline Tryout** | Any 64-bit Windows 10 / 11 PC | Built-in **Virtual Demo Mode** (3 motherboard ARGB zones + 1 virtual RTX 5070 Ti), enabled automatically if no supported controller is found or manually in Settings. |
 
 ---
@@ -170,14 +171,14 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
 
 No Rust toolchain needed. Grab the latest build from [**GitHub Releases**](https://github.com/Awoodwhale/aura-studio/releases/latest):
 
-- **Portable single EXE (`aura-studio-v1.0.0-windows-x64.exe`)**: Double-click and run.
-- **Full ZIP package (`aura-studio-v1.0.0-windows-x64.zip`)**: Includes `aura-studio.exe`, documentation, installer script, and ASUS service switcher. Extract and run `aura-studio.exe` directly, or install to `%LOCALAPPDATA%\Programs\AuraStudio` with a Start Menu shortcut:
+- **Portable single EXE (`aura-studio-v1.1.0-windows-x64.exe`)**: Double-click and run.
+- **Full ZIP package (`aura-studio-v1.1.0-windows-x64.zip`)**: Includes `aura-studio.exe`, documentation, installer script, and ASUS service switcher. Extract and run `aura-studio.exe` directly, or install to `%LOCALAPPDATA%\Programs\AuraStudio` with a Start Menu shortcut:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
 ```
 
-> Release assets include `SHA256SUMS.txt`. Verify hashes in PowerShell with `Get-FileHash .\aura-studio-v1.0.0-windows-x64.exe -Algorithm SHA256`.
+> Release assets include `SHA256SUMS.txt`. Verify hashes in PowerShell with `Get-FileHash .\aura-studio-v1.1.0-windows-x64.exe -Algorithm SHA256`.
 
 ### Option B: Build from Source
 
@@ -284,7 +285,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode Re
 <summary><strong>4. Where are settings stored and how do I back them up?</strong></summary>
 <br />
 
-All settings—effects, custom presets, 3D chassis proportions and layout, LED counts, theme, language, and the `pawnio_enabled` toggle—live in one plain JSON file:
+All settings—effects, custom presets, 3D chassis proportions and layout, LED counts, theme, typography, language, and the `pawnio_enabled` toggle—live in one plain JSON file:
 
 ```text
 %APPDATA%\AuraStudio\config.json

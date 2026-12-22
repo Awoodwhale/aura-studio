@@ -139,11 +139,12 @@
 
 - **預設純使用者模式、BIOS Q-Fan 唯讀曲線與一鍵選用 PawnIO**
   - 預設關閉 PawnIO（`pawnio_enabled = false`），全程僅使用 Windows 內建 `HidUsb.sys`、NVIDIA 官方 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI、唯讀 HWiNFO64 共享記憶體 / LHM WMI 與唯讀華碩 BIOS WMI（系統內建 `wmiacpi.sys`），**不安裝也不載入任何 Ring-0 核心驅動程式**，相容 Tencent ACE、Riot Vanguard、FACEIT、EAC 與 BattlEye。
-  - 在支援的華碩主機板上，**裝置資訊** 頁面會自動呈現 **唯讀 BIOS Q-Fan 風扇曲線**（各接頭 PWM/DC/AUTO 模式、調速設定檔、溫控來源、最低轉速下限與溫度-占空比曲線圖，全程零寫入，僅於啟動與手動重新整理時讀取）。
+  - 在支援的華碩主機板上，**裝置資訊** 頁面免系統管理員即可呈現 **唯讀 BIOS Q-Fan 風扇曲線**（各接頭 PWM/DC/AUTO 模式、調速設定檔、溫控來源、最低轉速下限與溫度-占空比曲線圖，全程零寫入，僅於啟動與手動重新整理時讀取）；開啟可選 PawnIO 後會自動整合唯讀 Nuvoton SuperIO SmartFan IV 硬體曲線、準確對應華碩 `AIO_PUMP` 水冷幫浦與即時 PWM 占空比，並把已設定但目前為 `0 RPM` 的接頭整理至精簡閒置列。
   - 若不想背景常駐 HWiNFO64，又希望直接檢視 CPU 溫度與主機板/機殼風扇轉速，在 **應用程式設定 → PawnIO** 開啟開關（或點擊 **自動安裝 PawnIO**）即可：Aura Studio 會以 **即時下載進度條**（顯示百分比、MB 進度與下載速度）自動下載官方簽章 `PawnIO_setup.exe` 及 `.bin` 感測模組（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`），自動驗證 Authenticode 簽章並經由標準 Windows UAC 確認完成安裝。設定內也提供一鍵 **解除安裝驅動** 按鈕，隨時可乾淨移除。
 
-- **順手的原生桌面細節**
-  - **深色 / 淺色 / 跟隨系統** 主題 + **繁體中文 / 简体中文 / English / 日本語** 4 種介面語言（預設跟隨 Windows 語言）。
+- **順手的原生桌面細節與自訂字型**
+  - **深色 / 淺色 / 跟隨系統** 主題、**繁體中文 / 简体中文 / English / 日本語** 4 種介面語言（預設跟隨 Windows 語言），以及重新設計的 **應用程式設定 → 關於** 開源專案展示區（快速開啟 GitHub、Releases 與 Issues）。
+  - 預設採用 **Segoe UI Variable + Noto Sans SC** 現代排版（修正 DirectWrite 中文字重過粗問題），內建 **5 組精選字型預設**、全域字級縮放（`92%`–`115%`）、可搜尋系統字型選擇器，並支援匯入本機 `.ttf` / `.otf` 字型檔。
   - 全域快速鍵 **`Ctrl + Alt + L`**，在全螢幕遊戲或任何視窗下都能一鍵開關整機燈光。
   - 原生 Win32 系統匣：支援關閉視窗時縮小至系統匣、開機靜默啟動（`--minimized`）、右鍵快速切換預設；休眠喚醒與 USB 重新連線後自動恢復燈光，Explorer 重啟也不會遺失圖示。
 
@@ -158,7 +159,7 @@
 | **顯示卡 RGB 控光** | **NVIDIA RTX 顯示卡**：耕升 / 影馳 / 同德 `0x51` 與同德 / 耕升 `0x49` I2C 協定（實測耕升 RTX 5070 Ti `10B0:205C`）。 | 純使用者模式動態載入 `nvapi64.dll` 走 100 kHz I2C；寫入前嚴格比對 PCI ID 與唯讀 MCU 暫存器指紋，僅寫入即時 RAM，絕不抹寫顯示卡 Flash。 |
 | **顯示卡即時遙測** | **NVIDIA**（溫度、負載、功耗、VRAM、獨立風扇轉速與停轉辨識）<br>**AMD Radeon / Intel**（透過 DXGI 讀取基本資訊，AMD 透過 ADL2 讀取溫度、負載與轉速） | 純使用者模式 `nvml.dll`（免系統管理員權限），非 NVIDIA 卡自動回退至 Windows DXGI + 動態 `atiadlxx.dll`。 |
 | **CPU 溫度與機殼風扇** | 主機板 CPU 風扇、水冷幫浦、機殼風扇轉速與 CPU 封裝溫度 | **預設（純使用者模式）**：**HWiNFO64 共享記憶體**（`< 0.05 ms`，無防作弊衝突）或 **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**可選直讀（設定 → PawnIO）**：開啟開關即可附帶即時進度條自動下載、驗證簽章並安裝官方簽章 **PawnIO** 驅動（`PawnIO_setup.exe`）與 `.bin` 模組（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`），無需執行 HWiNFO64，設定頁支援一鍵 **解除安裝驅動**。 |
-| **BIOS Q-Fan 曲線（唯讀）** | 支援的華碩主機板（`CPU_FAN`、`CHA_FAN1–4`、`AIO_PUMP` 等） | 純使用者模式唯讀 WMI（透過系統內建 `wmiacpi.sys` 查詢 `root\wmi\ASUSManagement`，零寫入，僅於啟動與手動重新整理時讀取），於 **裝置資訊** 頁面呈現各風扇接頭策略與曲線圖。 |
+| **BIOS Q-Fan 曲線（唯讀）** | 支援的華碩主機板（`CPU_FAN`、`CHA_FAN1–4`、`AIO_PUMP`、`W_PUMP+` 等） | 純使用者模式唯讀 WMI（透過系統內建 `wmiacpi.sys` 免管理員查詢 `root\wmi\ASUSManagement`，零寫入）；啟用 PawnIO 時自動融合唯讀 Nuvoton SuperIO SmartFan IV 硬體曲線、準確幫浦對應與即時 PWM 占空比。 |
 | **無硬體體驗** | 任意 64 位元 Windows 10 / 11 電腦 | 內建 **虛擬展示模式**（3 組虛擬主機板 ARGB + 1 張虛擬 RTX 5070 Ti），未偵測到相容硬體時自動啟用，也可在設定中手動切換。 |
 
 ---
@@ -170,14 +171,14 @@
 
 不需安裝 Rust 工具鏈，直接前往 [**GitHub Releases**](https://github.com/Awoodwhale/aura-studio/releases/latest) 下載：
 
-- **單一可攜執行檔（`aura-studio-v1.0.0-windows-x64.exe`）**：下載後雙擊即可執行。
-- **完整壓縮包（`aura-studio-v1.0.0-windows-x64.zip`）**：內含主程式、說明文件、本機安裝腳本與華碩服務切換腳本。解壓後可直接執行 `aura-studio.exe`，或執行安裝腳本安裝到 `%LOCALAPPDATA%\Programs\AuraStudio` 並建立「開始功能表」捷徑：
+- **單一可攜執行檔（`aura-studio-v1.1.0-windows-x64.exe`）**：下載後雙擊即可執行。
+- **完整壓縮包（`aura-studio-v1.1.0-windows-x64.zip`）**：內含主程式、說明文件、本機安裝腳本與華碩服務切換腳本。解壓後可直接執行 `aura-studio.exe`，或執行安裝腳本安裝到 `%LOCALAPPDATA%\Programs\AuraStudio` 並建立「開始功能表」捷徑：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
 ```
 
-> 發布頁面附有 `SHA256SUMS.txt`，可在 PowerShell 使用 `Get-FileHash .\aura-studio-v1.0.0-windows-x64.exe -Algorithm SHA256` 驗證雜湊值。
+> 發布頁面附有 `SHA256SUMS.txt`，可在 PowerShell 使用 `Get-FileHash .\aura-studio-v1.1.0-windows-x64.exe -Algorithm SHA256` 驗證雜湊值。
 
 ### 方式 B：從原始碼編譯
 
@@ -284,7 +285,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode Re
 <summary><strong>4. 設定檔儲存在哪裡？重灌系統怎麼備份？</strong></summary>
 <br />
 
-所有設定（燈效參數、自訂預設、3D 機殼比例與配置、燈珠數量、主題、語言與 `pawnio_enabled` 開關）都儲存在這一個 JSON 檔案：
+所有設定（燈效參數、自訂預設、3D 機殼比例與配置、燈珠數量、主題、字型排版、語言與 `pawnio_enabled` 開關）都儲存在這一個 JSON 檔案：
 
 ```text
 %APPDATA%\AuraStudio\config.json

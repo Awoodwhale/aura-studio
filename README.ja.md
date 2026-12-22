@@ -139,11 +139,12 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
 
 - **既定は純粋ユーザーモード、BIOS Q-Fan カーブ表示 & ワンクリック任意 PawnIO**
   - 既定（`pawnio_enabled = false`）では Windows 標準 `HidUsb.sys`、NVIDIA 公式 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI、読み取り専用 HWiNFO64 共有メモリ / LHM WMI、および読み取り専用 ASUS BIOS WMI（Windows 標準 `wmiacpi.sys`）のみを使用します。**Ring-0 カーネルドライバは一切導入・ロードされず**、Tencent ACE / Riot Vanguard / FACEIT / EAC / BattlEye と競合しません。
-  - 対応する ASUS マザーボードでは、**デバイス情報** 画面に **読み取り専用の BIOS Q-Fan カーブ** を自動表示します（各ヘッダの PWM/DC/AUTO モード、プロファイル、温度ソース、下限回転数、温度-デューティ比グラフを表示。BIOS への書き込みは一切なく、起動時と手動更新時のみ読み取ります）。
+  - 対応する ASUS マザーボードでは、管理者権限なしで **デバイス情報** 画面に **読み取り専用の BIOS Q-Fan カーブ** を表示します（各ヘッダの PWM/DC/AUTO モード、プロファイル、温度ソース、下限回転数、温度-デューティ比グラフを表示。書き込みゼロ、起動時と手動更新時のみ取得）。任意 PawnIO 有効時は Nuvoton SuperIO SmartFan IV カーブの統合、ASUS `AIO_PUMP` ヘッダとリアルタイム PWM デューティ比の正確な表示、設定済み `0 RPM` ヘッダのコンパクト表示にも対応します。
   - HWiNFO64 を常駐させずに CPU 温度とマザーボード/ケースファン回転数を直接取得したい場合は、**設定 → PawnIO** のスイッチをオンにするだけ（または **PawnIO を自動インストール** をクリック）。**リアルタイムのダウンロード進捗バー**（進捗率・MB 数・転送速度）を表示しながら公式署名済み `PawnIO_setup.exe` と `.bin` センサーモジュール（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`）を自動取得・Authenticode 検証し、Windows 標準の UAC 確認を経て導入します。設定画面の **ドライバ削除** からいつでも 1 クリックでアンインストールできます。
 
-- **デスクトップ常駐機能**
-  - **ダーク / ライト / システム連動** テーマと **4 言語 UI**（English / 简体中文 / 繁體中文 / 日本語。既定は OS 言語に自動追従）。
+- **デスクトップ常駐機能 & カスタムタイポグラフィ**
+  - **ダーク / ライト / システム連動** テーマ、**4 言語 UI**（English / 简体中文 / 繁體中文 / 日本語。既定は OS 言語に自動追従）、さらに GitHub・Releases・Issues へすぐアクセスできる刷新版 **設定 → バージョン情報** 画面を搭載。
+  - デフォルトで **Segoe UI Variable + Noto Sans SC** を採用（DirectWrite の CJK 太字滲みを抑えた Medium ウェイト設計）。**5 種類のフォントプリセット**、全体文字サイズ調整（`92%`–`115%`）、検索可能なシステムフォント一覧、ローカル `.ttf` / `.otf` ファイルの読み込みに対応します。
   - グローバルショートカット **`Ctrl + Alt + L`** で、フルスクリーンゲーム中でも全 LED のオン/オフが可能。
   - ネイティブ Win32 タスクトレイ常駐：閉じるボタンでのトレイ格納、`--minimized` サイレント自動起動、右クリックメニューからのプリセット切替、スリープ復帰・USB 再接続後の自動復旧、Explorer 再起動時のトレイアイコン復元に対応。
 
@@ -158,7 +159,7 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
 | **GPU RGB** | **NVIDIA RTX GPU**: Gainward / GALAX / Palit `0x51` および Palit / Gainward `0x49` I2C プロトコル（実機確認: Gainward RTX 5070 Ti `10B0:205C`）。 | 純粋ユーザーモードで `nvapi64.dll` を動的ロード（100 kHz I2C）。書き込み前に PCI ID と読み取り専用 MCU レジスタ指紋を検証し、揮発 RAM のみ更新（Flash 書き換えなし）。 |
 | **GPU テレメトリ** | **NVIDIA**（温度、使用率、消費電力、VRAM、個別ファン RPM、セミファンレス停止判定）<br>**AMD Radeon / Intel**（DXGI で基本情報取得、AMD は ADL2 で温度・使用率・ファン回転数に対応） | 純粋ユーザーモード `nvml.dll`（管理者権限不要）。非 NVIDIA 環境では Windows DXGI + 動的 `atiadlxx.dll` へフォールバック。 |
 | **CPU 温度・ケースファン** | マザーボードの CPU ファン、水冷ポンプ、ケースファン RPM、CPU パッケージ温度 | **デフォルト（ユーザーモード）**: **HWiNFO64 共有メモリ**（`< 0.05 ms`、アンチチート競合なし）または **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**任意オプトイン（設定 → PawnIO）**: オンにするだけでリアルタイム進捗バー付きで公式署名 **PawnIO** ドライバ（`PawnIO_setup.exe`）と `.bin` モジュール（`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`）を自動取得・Authenticode 検証・インストール。設定から 1 クリックで **ドライバ削除** 可能。 |
-| **BIOS Q-Fan カーブ（読み取り専用）** | 対応 ASUS マザーボード（`CPU_FAN`, `CHA_FAN1–4`, `AIO_PUMP` など） | 純粋ユーザーモードの読み取り専用 WMI（Windows 標準 `wmiacpi.sys` 経由で `root\wmi\ASUSManagement` を参照、書き込みゼロ、起動時と手動更新時のみ取得）。**デバイス情報** 画面でモード・プロファイル・温度カーブグラフを表示。 |
+| **BIOS Q-Fan カーブ（読み取り専用）** | 対応 ASUS マザーボード（`CPU_FAN`, `CHA_FAN1–4`, `AIO_PUMP`, `W_PUMP+` など） | 純粋ユーザーモードの読み取り専用 WMI（Windows 標準 `wmiacpi.sys` 経由で管理者不要・書き込みゼロ）。PawnIO 有効時は Nuvoton SuperIO SmartFan IV カーブ、正確な `AIO_PUMP` 判定、リアルタイム PWM デューティ比と自動統合します。 |
 | **実機なしでの試用** | 64-bit Windows 10 / 11 PC 全般 | 内蔵の **仮想デモモード**（仮想マザーボード 3 ゾーン + 仮想 RTX 5070 Ti）。対応機器がない場合は自動起動し、設定画面から手動切替も可能。 |
 
 ---
@@ -170,14 +171,14 @@ Windows 11 のフレームレスタイトルバーに馴染む **ダーク / ラ
 
 Rust 環境は不要です。[**GitHub Releases**](https://github.com/Awoodwhale/aura-studio/releases/latest) から最新版をダウンロードしてください。
 
-- **単体ポータブル EXE（`aura-studio-v1.0.0-windows-x64.exe`）**: そのままダブルクリックで起動できます。
-- **フル ZIP パッケージ（`aura-studio-v1.0.0-windows-x64.zip`）**: 実行ファイル、ドキュメント、インストール用スクリプト、ASUS サービス切替スクリプトを含みます。展開後そのまま起動するか、以下で `%LOCALAPPDATA%\Programs\AuraStudio` へ導入してスタートメニューにショートカットを作成できます：
+- **単体ポータブル EXE（`aura-studio-v1.1.0-windows-x64.exe`）**: そのままダブルクリックで起動できます。
+- **フル ZIP パッケージ（`aura-studio-v1.1.0-windows-x64.zip`）**: 実行ファイル、ドキュメント、インストール用スクリプト、ASUS サービス切替スクリプトを含みます。展開後そのまま起動するか、以下で `%LOCALAPPDATA%\Programs\AuraStudio` へ導入してスタートメニューにショートカットを作成できます：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
 ```
 
-> リリースには `SHA256SUMS.txt` が添付されています。PowerShell の `Get-FileHash .\aura-studio-v1.0.0-windows-x64.exe -Algorithm SHA256` で検証できます。
+> リリースには `SHA256SUMS.txt` が添付されています。PowerShell の `Get-FileHash .\aura-studio-v1.1.0-windows-x64.exe -Algorithm SHA256` で検証できます。
 
 ### 方法 B: ソースからビルドする
 
@@ -284,7 +285,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode Re
 <summary><strong>4. 設定ファイルはどこに保存されますか？</strong></summary>
 <br />
 
-エフェクト、カスタムプリセット、3D ケース比率・レイアウト、LED 数、テーマ、言語、`pawnio_enabled` を含む全設定が 1 つの JSON ファイルに保存されます：
+エフェクト、カスタムプリセット、3D ケース比率・レイアウト、LED 数、テーマ、フォント設定、言語、`pawnio_enabled` を含む全設定が 1 つの JSON ファイルに保存されます：
 
 ```text
 %APPDATA%\AuraStudio\config.json
