@@ -15,6 +15,7 @@ use nsh_base::{button, input};
 use nsh_core::canvas::CanvasGradient;
 use nsh_core::prelude::*;
 
+use crate::engine::MAX_CUSTOM_PRESET_NAME_LEN;
 use crate::engine::config::{EffectConfig, EffectMode, Preset, ZoneKind};
 use crate::engine::effects::sample_palette3;
 use crate::engine::presets_catalog::{
@@ -23,11 +24,11 @@ use crate::engine::presets_catalog::{
 use crate::i18n::{self, TextKey, tr};
 use crate::store::{self, AppPage, PresetsSubView};
 use crate::ui::controls::{
-    TogglePalette, card, cyan_cta_button, pill_badge, toggle_button, track_width,
+    TogglePalette, card, cyan_cta_button, pill_badge, styled_tooltip, toggle_button, track_width,
 };
 use crate::ui::icons::{
-    self, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_GPU, ICON_LINK, ICON_PLUS, ICON_PRESETS,
-    ICON_STUDIO, ICON_TRASH,
+    self, ICON_ARROW_RIGHT, ICON_BOOK, ICON_CHECK, ICON_GPU, ICON_LINK, ICON_PENCIL, ICON_PLUS,
+    ICON_PRESETS, ICON_STUDIO, ICON_TRASH, ICON_X,
 };
 use crate::ui::theme::{self, rgb_u8, rgba_u8};
 
@@ -99,6 +100,7 @@ fn header_and_save_bar(
                         .value(move || draft_name.get())
                         .on_change(move |val: &str| draft_name.set(val.to_owned()))
                         .on_submit(move |_: &str| save_action())
+                        .max_length(MAX_CUSTOM_PRESET_NAME_LEN as u32)
                         .placeholder(move || {
                             tr(store::lang(), TextKey::PlaceholderNewPreset).to_string()
                         })
@@ -430,6 +432,8 @@ fn responsive_preset_cols(w: f32) -> u16 {
 
 fn preset_cards_grid() -> impl IntoElement {
     let grid_w = signal(880.0_f32);
+    let editing_id: Signal<Option<String>> = signal(None);
+    let editing_name: Signal<String> = signal(String::new());
 
     view()
         .w_full()
@@ -440,10 +444,7 @@ fn preset_cards_grid() -> impl IntoElement {
         .child(each(
             filtered_presets,
             |p| p.id.clone(),
-            move |preset_sig, _| {
-                let preset = preset_sig.get_untracked();
-                preset_card(preset, grid_w)
-            },
+            move |preset_sig, _| preset_card(preset_sig, grid_w, editing_id, editing_name),
         ))
 }
 
@@ -489,17 +490,29 @@ fn scenario_badge_colors(
     }
 }
 
-fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
+fn preset_card(
+    preset_sig: ReadSignal<Preset>,
+    grid_w: Signal<f32>,
+    editing_id: Signal<Option<String>>,
+    editing_name: Signal<String>,
+) -> impl IntoElement {
+    let preset = preset_sig.get_untracked();
     let pid: Arc<str> = Arc::from(preset.id.as_str());
-    let (id_apply, id_active, id_gpu_active, id_title) = (
+    let (id_apply_banner, id_apply_body, id_active, id_gpu_active, id_title) = (
+        Arc::clone(&pid),
         Arc::clone(&pid),
         Arc::clone(&pid),
         Arc::clone(&pid),
         Arc::clone(&pid),
     );
-    let (id_secondary_action, id_tune, id_delete) =
-        (Arc::clone(&pid), Arc::clone(&pid), Arc::clone(&pid));
-    let fallback_name = preset.name.clone();
+    let (id_secondary_action, id_tune, id_rename_btn, id_rename_commit, id_editing, id_delete) = (
+        Arc::clone(&pid),
+        Arc::clone(&pid),
+        Arc::clone(&pid),
+        Arc::clone(&pid),
+        Arc::clone(&pid),
+        Arc::clone(&pid),
+    );
     let is_custom = !preset.is_builtin();
     let is_gpu_only = preset.gpu_only;
     let has_dual_gpu_split = preset.gpu_effect.is_some();
@@ -508,6 +521,9 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
     let gpu_eff_for_canvas = preset.gpu_effect.clone();
     let mode = eff.mode;
     let brightness = eff.brightness;
+    let swatch_primary = eff.primary;
+    let swatch_secondary = eff.secondary;
+    let swatch_tertiary = eff.tertiary;
 
     let is_rig_active = computed(move || {
         store::state()
@@ -516,6 +532,9 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
     let is_gpu_active = computed(move || {
         store::state()
             .with(|s| s.config.get().active_gpu_preset_id.as_deref() == Some(id_gpu_active.as_ref()))
+    });
+    let is_renaming = computed(move || {
+        is_custom && editing_id.get().as_deref() == Some(id_editing.as_ref())
     });
     let has_gpu_zone = computed(|| {
         store::state()
@@ -526,13 +545,49 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
     let violet_badge_border = theme::adaptive(0xC4B5FD, 0x6D4CD9);
     let cyan_badge_border = theme::adaptive(0x7DD3FC, 0x2675A6);
 
+    let subtitle_row = move || {
+        view()
+            .w_full()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_1p5()
+            .child(
+                text(move || {
+                    format!(
+                        "{} · {}%",
+                        i18n::effect_mode_label(store::lang(), mode),
+                        brightness
+                    )
+                })
+                .flex_1()
+                .min_w(px(0.0))
+                .truncate()
+                .text_size(px(11.0))
+                .tabular_nums()
+                .text_color(theme::text_muted()),
+            )
+            .child(
+                view()
+                    .flex_shrink(0.0)
+                    .flex_row()
+                    .items_center()
+                    .gap_0p5()
+                    .child(swatch_pip(swatch_primary))
+                    .child(swatch_pip(swatch_secondary))
+                    .child(swatch_pip(swatch_tertiary)),
+            )
+    };
+
     view()
         .min_w(px(0.0))
         .rounded(px(10.0))
         .bg(theme::bg_card())
         .border_1()
         .border_color(move || {
-            if is_gpu_active.get() {
+            if is_renaming.get() {
+                theme::accent_cyan()
+            } else if is_gpu_active.get() {
                 theme::accent_violet()
             } else if is_rig_active.get() {
                 theme::accent_cyan()
@@ -544,19 +599,17 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
         .flex_col()
         .justify_between()
         .child(
-            // Clickable Slim Gradient Banner + Compact Title & Effect Subtitle
-            button()
-                .on_press(move || store::apply_preset(&id_apply))
+            view()
                 .w_full()
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::bg_surface()))
-                .active(|s| s.opacity(0.88))
                 .flex_col()
                 .child(
-                    // Slim 34px Full-Bleed Pure SourceOver Gradient Banner
-                    view()
+                    // Clickable Slim 34px Full-Bleed Pure SourceOver Gradient Banner
+                    button()
+                        .on_press(move || store::apply_preset(&id_apply_banner))
                         .w_full()
                         .h(px(BANNER_H))
+                        .cursor_pointer()
+                        .active(|s| s.opacity(0.88))
                         .border_b_1()
                         .border_color(theme::border_subtle())
                         .child(
@@ -576,176 +629,299 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                         ),
                 )
                 .child(
-                    // Compact Body (`p_2p5`, `gap_1p5`): Title + Status Badge + Mode Subtitle
-                    view()
-                        .w_full()
-                        .p_2p5()
-                        .gap_1p5()
-                        .child(
+                    when(
+                        move || is_renaming.get(),
+                        move || {
+                            let commit_id_submit = Arc::clone(&id_rename_commit);
+                            let commit_id_btn = Arc::clone(&id_rename_commit);
                             view()
                                 .w_full()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
+                                .p_2p5()
                                 .gap_1p5()
                                 .child(
-                                    text(move || {
-                                        i18n::preset_name(store::lang(), &id_title, &fallback_name)
-                                            .to_string()
-                                    })
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .truncate()
-                                    .text_xs()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::text_primary()),
-                                )
-                                .child(
                                     view()
-                                        .flex_shrink(0.0)
+                                        .w_full()
                                         .flex_row()
                                         .items_center()
                                         .gap_1()
                                         .child(
-                                            when(
-                                                move || is_rig_active.get() || is_gpu_active.get(),
-                                                move || {
-                                                    let gpu_only_act = move || {
-                                                        is_gpu_active.get() && !is_rig_active.get()
-                                                    };
-                                                    view()
-                                                        .px_1p5()
-                                                        .py_0p5()
-                                                        .rounded_full()
-                                                        .bg(move || {
-                                                            if gpu_only_act() {
-                                                                theme::accent_violet_dim()
-                                                            } else {
-                                                                theme::accent_cyan_dim()
-                                                            }
-                                                        })
-                                                        .border_1()
-                                                        .border_color(move || {
-                                                            if gpu_only_act() {
-                                                                violet_badge_border
-                                                            } else {
-                                                                cyan_badge_border
-                                                            }
-                                                        })
-                                                        .flex_row()
-                                                        .items_center()
-                                                        .gap_0p5()
-                                                        .child(icons::svg_icon_adaptive_reactive(
-                                                            ICON_CHECK,
-                                                            9.5,
-                                                            move || {
-                                                                if gpu_only_act() {
-                                                                    violet_badge_fg
-                                                                } else {
-                                                                    theme::accent_cyan()
-                                                                }
-                                                            },
-                                                        ))
-                                                        .child(
-                                                            text(move || {
-                                                                if gpu_only_act() {
-                                                                    tr(
-                                                                        store::lang(),
-                                                                        TextKey::BadgeGpuActive,
-                                                                    )
-                                                                } else {
-                                                                    tr(
-                                                                        store::lang(),
-                                                                        TextKey::BadgeActive,
-                                                                    )
-                                                                }
-                                                            })
-                                                            .text_size(px(10.0))
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(move || {
-                                                                if gpu_only_act() {
-                                                                    violet_badge_fg
-                                                                } else {
-                                                                    theme::accent_cyan()
-                                                                }
-                                                            }),
-                                                        )
-                                                },
-                                            )
-                                            .otherwise(move || {
-                                                when(
-                                                    move || has_dual_gpu_split,
+                                            input()
+                                                .value(move || editing_name.get())
+                                                .on_change(move |val: &str| {
+                                                    editing_name.set(val.to_owned());
+                                                })
+                                                .on_submit(move |val: &str| {
+                                                    if store::rename_preset(&commit_id_submit, val)
+                                                    {
+                                                        editing_id.set(None);
+                                                    }
+                                                })
+                                                .on_key_press(move |key: &str| {
+                                                    if key == "Escape" {
+                                                        editing_id.set(None);
+                                                    }
+                                                })
+                                                .auto_focus(true)
+                                                .select_text_on_focus(true)
+                                                .max_length(MAX_CUSTOM_PRESET_NAME_LEN as u32)
+                                                .placeholder(move || {
+                                                    tr(
+                                                        store::lang(),
+                                                        TextKey::PlaceholderRenamePreset,
+                                                    )
+                                                    .to_string()
+                                                })
+                                                .placeholder_color(|| {
+                                                    Hsla::from(rgb(
+                                                        theme::current_palette().text_muted,
+                                                    ))
+                                                })
+                                                .caret_color(|| {
+                                                    Hsla::from(rgb(
+                                                        theme::current_palette().accent_cyan,
+                                                    ))
+                                                })
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .h(px(24.0))
+                                                .px_2()
+                                                .rounded(px(6.0))
+                                                .bg(theme::bg_surface())
+                                                .border_1()
+                                                .border_color(theme::accent_cyan())
+                                                .text_xs()
+                                                .text_color(theme::text_primary()),
+                                        )
+                                        .child(
+                                            button()
+                                                .on_press(move || {
+                                                    let next = editing_name.get_untracked();
+                                                    if store::rename_preset(&commit_id_btn, &next) {
+                                                        editing_id.set(None);
+                                                    }
+                                                })
+                                                .cursor_pointer()
+                                                .size(px(24.0))
+                                                .flex_shrink(0.0)
+                                                .rounded(px(6.0))
+                                                .bg(theme::accent_cyan_dim())
+                                                .border_1()
+                                                .border_color(theme::accent_cyan())
+                                                .hover(|s| s.bg(theme::accent_cyan_hover()))
+                                                .active(|s| s.opacity(0.8))
+                                                .items_center()
+                                                .justify_center()
+                                                .child(icons::svg_icon_adaptive(
+                                                    ICON_CHECK,
+                                                    11.5,
+                                                    theme::accent_cyan(),
+                                                ))
+                                                .tooltip(styled_tooltip(
+                                                    Placement::Top,
+                                                    260.0,
                                                     move || {
+                                                        tr(
+                                                            store::lang(),
+                                                            TextKey::TooltipConfirmRename,
+                                                        )
+                                                        .to_string()
+                                                    },
+                                                )),
+                                        )
+                                        .child(
+                                            button()
+                                                .on_press(move || editing_id.set(None))
+                                                .cursor_pointer()
+                                                .size(px(24.0))
+                                                .flex_shrink(0.0)
+                                                .rounded(px(6.0))
+                                                .bg(theme::bg_surface())
+                                                .border_1()
+                                                .border_color(theme::border_subtle())
+                                                .hover(|s| {
+                                                    s.bg(theme::bg_hover())
+                                                        .border_color(theme::border_default())
+                                                })
+                                                .active(|s| s.opacity(0.8))
+                                                .items_center()
+                                                .justify_center()
+                                                .child(icons::svg_icon_adaptive(
+                                                    ICON_X,
+                                                    11.0,
+                                                    theme::text_muted(),
+                                                ))
+                                                .tooltip(styled_tooltip(
+                                                    Placement::Top,
+                                                    260.0,
+                                                    move || {
+                                                        tr(
+                                                            store::lang(),
+                                                            TextKey::TooltipCancelRename,
+                                                        )
+                                                        .to_string()
+                                                    },
+                                                )),
+                                        ),
+                                )
+                                .child(subtitle_row())
+                        },
+                    )
+                    .otherwise(move || {
+                        let apply_body_id = Arc::clone(&id_apply_body);
+                        let title_id = Arc::clone(&id_title);
+                        // Clickable Compact Body (`p_2p5`, `gap_1p5`): Title + Status Badge + Mode Subtitle
+                        button()
+                            .on_press(move || store::apply_preset(&apply_body_id))
+                            .w_full()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::bg_surface()))
+                            .active(|s| s.opacity(0.88))
+                            .p_2p5()
+                            .gap_1p5()
+                            .flex_col()
+                            .child(
+                                view()
+                                    .w_full()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_1p5()
+                                    .child(
+                                        text(move || {
+                                            let current_name = preset_sig.get().name;
+                                            i18n::preset_name(
+                                                store::lang(),
+                                                &title_id,
+                                                &current_name,
+                                            )
+                                            .to_string()
+                                        })
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .truncate()
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::text_primary()),
+                                    )
+                                    .child(
+                                        view()
+                                            .flex_shrink(0.0)
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                when(
+                                                    move || {
+                                                        is_rig_active.get() || is_gpu_active.get()
+                                                    },
+                                                    move || {
+                                                        let gpu_only_act = move || {
+                                                            is_gpu_active.get()
+                                                                && !is_rig_active.get()
+                                                        };
                                                         view()
                                                             .px_1p5()
                                                             .py_0p5()
                                                             .rounded_full()
-                                                            .bg(theme::accent_violet_dim())
+                                                            .bg(move || {
+                                                                if gpu_only_act() {
+                                                                    theme::accent_violet_dim()
+                                                                } else {
+                                                                    theme::accent_cyan_dim()
+                                                                }
+                                                            })
                                                             .border_1()
-                                                            .border_color(violet_badge_border)
+                                                            .border_color(move || {
+                                                                if gpu_only_act() {
+                                                                    violet_badge_border
+                                                                } else {
+                                                                    cyan_badge_border
+                                                                }
+                                                            })
+                                                            .flex_row()
+                                                            .items_center()
+                                                            .gap_0p5()
+                                                            .child(
+                                                                icons::svg_icon_adaptive_reactive(
+                                                                    ICON_CHECK,
+                                                                    9.5,
+                                                                    move || {
+                                                                        if gpu_only_act() {
+                                                                            violet_badge_fg
+                                                                        } else {
+                                                                            theme::accent_cyan()
+                                                                        }
+                                                                    },
+                                                                ),
+                                                            )
                                                             .child(
                                                                 text(move || {
-                                                                    tr(
-                                                                        store::lang(),
-                                                                        TextKey::BadgeDualZone,
-                                                                    )
+                                                                    if gpu_only_act() {
+                                                                        tr(
+                                                                            store::lang(),
+                                                                            TextKey::BadgeGpuActive,
+                                                                        )
+                                                                    } else {
+                                                                        tr(
+                                                                            store::lang(),
+                                                                            TextKey::BadgeActive,
+                                                                        )
+                                                                    }
                                                                 })
                                                                 .text_size(px(10.0))
                                                                 .font_weight(FontWeight::MEDIUM)
-                                                                .text_color(violet_badge_fg),
+                                                                .text_color(move || {
+                                                                    if gpu_only_act() {
+                                                                        violet_badge_fg
+                                                                    } else {
+                                                                        theme::accent_cyan()
+                                                                    }
+                                                                }),
                                                             )
                                                     },
                                                 )
                                                 .otherwise(move || {
                                                     when(
-                                                        move || is_gpu_only,
-                                                        || {
-                                                            icons::svg_icon_adaptive(
-                                                                ICON_GPU,
-                                                                11.5,
-                                                                theme::accent_violet(),
-                                                            )
+                                                        move || has_dual_gpu_split,
+                                                        move || {
+                                                            view()
+                                                                .px_1p5()
+                                                                .py_0p5()
+                                                                .rounded_full()
+                                                                .bg(theme::accent_violet_dim())
+                                                                .border_1()
+                                                                .border_color(violet_badge_border)
+                                                                .child(
+                                                                    text(move || {
+                                                                        tr(
+                                                                            store::lang(),
+                                                                            TextKey::BadgeDualZone,
+                                                                        )
+                                                                    })
+                                                                    .text_size(px(10.0))
+                                                                    .font_weight(FontWeight::MEDIUM)
+                                                                    .text_color(violet_badge_fg),
+                                                                )
                                                         },
                                                     )
-                                                })
-                                            }),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            // Slim 1-Line Effect Mode Subtitle + 3 Tiny Swatch Pips
-                            view()
-                                .w_full()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_1p5()
-                                .child(
-                                    text(move || {
-                                        format!(
-                                            "{} · {}%",
-                                            i18n::effect_mode_label(store::lang(), mode),
-                                            brightness
-                                        )
-                                    })
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .truncate()
-                                    .text_size(px(11.0))
-                                    .tabular_nums()
-                                    .text_color(theme::text_muted()),
-                                )
-                                .child(
-                                    view()
-                                        .flex_shrink(0.0)
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_0p5()
-                                        .child(swatch_pip(eff.primary))
-                                        .child(swatch_pip(eff.secondary))
-                                        .child(swatch_pip(eff.tertiary)),
-                                ),
-                        ),
+                                                    .otherwise(move || {
+                                                        when(
+                                                            move || is_gpu_only,
+                                                            || {
+                                                                icons::svg_icon_adaptive(
+                                                                    ICON_GPU,
+                                                                    11.5,
+                                                                    theme::accent_violet(),
+                                                                )
+                                                            },
+                                                        )
+                                                    })
+                                                }),
+                                            ),
+                                    ),
+                            )
+                            .child(subtitle_row())
+                    }),
                 ),
         )
         .child(
@@ -872,28 +1048,116 @@ fn preset_card(preset: Preset, grid_w: Signal<f32>) -> impl IntoElement {
                                 .child(when(
                                     move || is_custom,
                                     move || {
-                                        let del_id = id_delete.clone();
-                                        button()
-                                            .on_press(move || store::delete_preset(&del_id))
-                                            .cursor_pointer()
-                                            .size(px(24.0))
-                                            .flex_shrink(0.0)
-                                            .rounded(px(6.0))
-                                            .bg(theme::bg_surface())
-                                            .border_1()
-                                            .border_color(theme::border_subtle())
-                                            .hover(|s| {
-                                                s.bg(theme::accent_danger_dim())
-                                                    .border_color(theme::accent_danger())
-                                            })
-                                            .active(|s| s.opacity(0.8))
+                                        let rename_id = Arc::clone(&id_rename_btn);
+                                        let del_id = Arc::clone(&id_delete);
+                                        view()
+                                            .flex_row()
                                             .items_center()
-                                            .justify_center()
-                                            .child(icons::svg_icon_adaptive(
-                                                ICON_TRASH,
-                                                11.5,
-                                                theme::accent_danger(),
-                                            ))
+                                            .gap_1()
+                                            .child(
+                                                button()
+                                                    .on_press(move || {
+                                                        if is_renaming.get_untracked() {
+                                                            editing_id.set(None);
+                                                        } else {
+                                                            editing_name.set(
+                                                                preset_sig.get_untracked().name,
+                                                            );
+                                                            editing_id.set(Some(
+                                                                rename_id.to_string(),
+                                                            ));
+                                                        }
+                                                    })
+                                                    .cursor_pointer()
+                                                    .size(px(24.0))
+                                                    .flex_shrink(0.0)
+                                                    .rounded(px(6.0))
+                                                    .bg(move || {
+                                                        if is_renaming.get() {
+                                                            theme::accent_cyan_dim()
+                                                        } else {
+                                                            theme::bg_surface()
+                                                        }
+                                                    })
+                                                    .border_1()
+                                                    .border_color(move || {
+                                                        if is_renaming.get() {
+                                                            theme::accent_cyan()
+                                                        } else {
+                                                            theme::border_subtle()
+                                                        }
+                                                    })
+                                                    .hover(|s| {
+                                                        s.bg(theme::accent_cyan_dim())
+                                                            .border_color(theme::accent_cyan())
+                                                    })
+                                                    .active(|s| s.opacity(0.8))
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(icons::svg_icon_adaptive_reactive(
+                                                        ICON_PENCIL,
+                                                        11.5,
+                                                        move || {
+                                                            if is_renaming.get() {
+                                                                theme::accent_cyan()
+                                                            } else {
+                                                                theme::text_secondary()
+                                                            }
+                                                        },
+                                                    ))
+                                                    .tooltip(styled_tooltip(
+                                                        Placement::Top,
+                                                        260.0,
+                                                        move || {
+                                                            tr(
+                                                                store::lang(),
+                                                                TextKey::TooltipRenamePreset,
+                                                            )
+                                                            .to_string()
+                                                        },
+                                                    )),
+                                            )
+                                            .child(
+                                                button()
+                                                    .on_press(move || {
+                                                        if editing_id.get_untracked().as_deref()
+                                                            == Some(del_id.as_ref())
+                                                        {
+                                                            editing_id.set(None);
+                                                        }
+                                                        store::delete_preset(&del_id);
+                                                    })
+                                                    .cursor_pointer()
+                                                    .size(px(24.0))
+                                                    .flex_shrink(0.0)
+                                                    .rounded(px(6.0))
+                                                    .bg(theme::bg_surface())
+                                                    .border_1()
+                                                    .border_color(theme::border_subtle())
+                                                    .hover(|s| {
+                                                        s.bg(theme::accent_danger_dim())
+                                                            .border_color(theme::accent_danger())
+                                                    })
+                                                    .active(|s| s.opacity(0.8))
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(icons::svg_icon_adaptive(
+                                                        ICON_TRASH,
+                                                        11.5,
+                                                        theme::accent_danger(),
+                                                    ))
+                                                    .tooltip(styled_tooltip(
+                                                        Placement::Top,
+                                                        260.0,
+                                                        move || {
+                                                            tr(
+                                                                store::lang(),
+                                                                TextKey::TooltipDeletePreset,
+                                                            )
+                                                            .to_string()
+                                                        },
+                                                    )),
+                                            )
                                     },
                                 )),
                         ),

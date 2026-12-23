@@ -104,6 +104,7 @@ svg_icons! {
     ICON_CHEVRON_DOWN => r#"<path d="m6 9 6 6 6-6"/>"#,
     ICON_CHEVRON_UP => r#"<path d="m18 15-6-6-6 6"/>"#,
     ICON_PLUS => r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#,
+    ICON_PENCIL => r#"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#,
     ICON_TRASH => r#"<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>"#,
     ICON_REFRESH => r#"<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>"#,
     ICON_CHECK => r#"<path d="M20 6 9 17l-5-5"/>"#,

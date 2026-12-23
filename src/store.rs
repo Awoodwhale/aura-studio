@@ -18,7 +18,9 @@ use crate::engine::config::{
     format_global_hotkey_display, normalize_global_hotkey,
 };
 use crate::engine::effects::{RenderContext, render_effect};
-use crate::engine::{AuraEngine, ControllerStatus, DeviceStatusSnapshot, LiveFrameSnapshot};
+use crate::engine::{
+    AuraEngine, ControllerStatus, DeviceStatusSnapshot, LiveFrameSnapshot, RenamePresetOutcome,
+};
 use crate::i18n::{self, Language, ResolvedLang, TextKey, tr};
 use crate::telemetry::pawnio_installer::{
     self, DownloadProgress, PawnIoInstallStage, PawnIoSetupError,
@@ -1927,6 +1929,33 @@ pub fn delete_preset(id: &str) {
         s.toast_msg
             .set(Some(tr(cur_lang, TextKey::ToastPresetDeleted).to_string()));
     });
+}
+
+/// Rename a custom preset in-place. Returns `true` when editing should exit (renamed or unchanged),
+/// and `false` when the input was empty so the inline editor can remain open.
+pub fn rename_preset(id: &str, new_name: &str) -> bool {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    match AuraEngine::global().rename_preset(id, new_name) {
+        RenamePresetOutcome::Renamed { config, name } => {
+            let toast = format!("{}: {name}", tr(cur_lang, TextKey::ToastPresetRenamed));
+            state().with(|s| {
+                s.config.set(config);
+                s.toast_msg.set(Some(toast));
+            });
+            true
+        }
+        RenamePresetOutcome::Unchanged => true,
+        RenamePresetOutcome::EmptyName => {
+            state().with(|s| {
+                s.toast_msg
+                    .set(Some(tr(cur_lang, TextKey::ToastPresetNameEmpty).to_string()));
+            });
+            false
+        }
+        RenamePresetOutcome::NotEditable => true,
+    }
 }
 
 const MIN_REFRESH_SPIN_DURATION: Duration = Duration::from_millis(450);

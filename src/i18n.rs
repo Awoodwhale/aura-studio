@@ -382,6 +382,13 @@ pub enum TextKey {
     DefaultCustomPresetName,
     ToastPresetSaved,
     ToastPresetDeleted,
+    ToastPresetRenamed,
+    ToastPresetNameEmpty,
+    PlaceholderRenamePreset,
+    TooltipRenamePreset,
+    TooltipDeletePreset,
+    TooltipConfirmRename,
+    TooltipCancelRename,
     ToastGpuPresetApplied,
     ToastSyncAllPresetApplied,
     BadgeActive,
@@ -739,6 +746,13 @@ impl TextKey {
         TextKey::DefaultCustomPresetName,
         TextKey::ToastPresetSaved,
         TextKey::ToastPresetDeleted,
+        TextKey::ToastPresetRenamed,
+        TextKey::ToastPresetNameEmpty,
+        TextKey::PlaceholderRenamePreset,
+        TextKey::TooltipRenamePreset,
+        TextKey::TooltipDeletePreset,
+        TextKey::TooltipConfirmRename,
+        TextKey::TooltipCancelRename,
         TextKey::ToastGpuPresetApplied,
         TextKey::ToastSyncAllPresetApplied,
         TextKey::BadgeActive,
@@ -1488,6 +1502,41 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, ToastPresetDeleted) => "Deleted custom preset",
         (ZhTw, ToastPresetDeleted) => "已刪除自訂預設",
         (JaJp, ToastPresetDeleted) => "カスタムプリセットを削除しました",
+
+        (ZhCn, ToastPresetRenamed) => "已重命名方案",
+        (EnUs, ToastPresetRenamed) => "Renamed preset",
+        (ZhTw, ToastPresetRenamed) => "已重新命名方案",
+        (JaJp, ToastPresetRenamed) => "プリセット名を変更しました",
+
+        (ZhCn, ToastPresetNameEmpty) => "方案名称不能为空",
+        (EnUs, ToastPresetNameEmpty) => "Preset name cannot be empty",
+        (ZhTw, ToastPresetNameEmpty) => "方案名稱不能為空",
+        (JaJp, ToastPresetNameEmpty) => "プリセット名を入力してください",
+
+        (ZhCn, PlaceholderRenamePreset) => "输入新方案名称",
+        (EnUs, PlaceholderRenamePreset) => "Enter preset name",
+        (ZhTw, PlaceholderRenamePreset) => "輸入新方案名稱",
+        (JaJp, PlaceholderRenamePreset) => "プリセット名を入力",
+
+        (ZhCn, TooltipRenamePreset) => "重命名方案",
+        (EnUs, TooltipRenamePreset) => "Rename preset",
+        (ZhTw, TooltipRenamePreset) => "重新命名方案",
+        (JaJp, TooltipRenamePreset) => "プリセット名を変更",
+
+        (ZhCn, TooltipDeletePreset) => "删除自定义方案",
+        (EnUs, TooltipDeletePreset) => "Delete custom preset",
+        (ZhTw, TooltipDeletePreset) => "刪除自訂方案",
+        (JaJp, TooltipDeletePreset) => "カスタムプリセットを削除",
+
+        (ZhCn, TooltipConfirmRename) => "保存名称 (Enter)",
+        (EnUs, TooltipConfirmRename) => "Save name (Enter)",
+        (ZhTw, TooltipConfirmRename) => "儲存名稱 (Enter)",
+        (JaJp, TooltipConfirmRename) => "名前を保存 (Enter)",
+
+        (ZhCn, TooltipCancelRename) => "取消 (Esc)",
+        (EnUs, TooltipCancelRename) => "Cancel (Esc)",
+        (ZhTw, TooltipCancelRename) => "取消 (Esc)",
+        (JaJp, TooltipCancelRename) => "キャンセル (Esc)",
 
         (ZhCn, ToastGpuPresetApplied) => "已单独应用到显卡",
         (EnUs, ToastGpuPresetApplied) => "Applied to GPU",
@@ -4212,6 +4261,32 @@ mod tests {
             assert!(
                 TextKey::ALL.contains(&key),
                 "Hotkey TextKey missing from TextKey::ALL: {key:?}"
+            );
+            for &lang in ResolvedLang::ALL {
+                let value = tr(lang, key);
+                assert!(
+                    !value.trim().is_empty(),
+                    "Empty translation for ({lang:?}, {key:?})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn custom_preset_rename_keys_are_registered_and_localized_across_all_languages() {
+        const RENAME_KEYS: &[TextKey] = &[
+            TextKey::ToastPresetRenamed,
+            TextKey::ToastPresetNameEmpty,
+            TextKey::PlaceholderRenamePreset,
+            TextKey::TooltipRenamePreset,
+            TextKey::TooltipDeletePreset,
+            TextKey::TooltipConfirmRename,
+            TextKey::TooltipCancelRename,
+        ];
+        for &key in RENAME_KEYS {
+            assert!(
+                TextKey::ALL.contains(&key),
+                "Rename TextKey missing from TextKey::ALL: {key:?}"
             );
             for &lang in ResolvedLang::ALL {
                 let value = tr(lang, key);

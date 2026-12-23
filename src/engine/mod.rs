@@ -146,6 +146,22 @@ struct EngineState {
     save_dirty_since: Option<Instant>,
 }
 
+/// Maximum character length allowed for custom preset names.
+pub const MAX_CUSTOM_PRESET_NAME_LEN: usize = 48;
+
+/// Outcome of renaming a user-created custom preset via [`AuraEngine::rename_preset`].
+#[derive(Debug, Clone)]
+pub enum RenamePresetOutcome {
+    /// Preset was renamed and scheduled for debounced disk persistence.
+    Renamed { config: AppConfig, name: String },
+    /// Trimmed name matched the current name; no state change or disk write needed.
+    Unchanged,
+    /// Provided name was empty or contained only whitespace/control characters.
+    EmptyName,
+    /// Preset ID was not found or belongs to a read-only built-in preset.
+    NotEditable,
+}
+
 pub struct AuraEngine {
     state: Mutex<EngineState>,
     wake_cv: Condvar,
@@ -670,7 +686,13 @@ impl AuraEngine {
     }
 
     pub fn save_custom_preset(&self, name: String, vibe_tags: Vec<String>) -> AppConfig {
-        let trimmed = name.trim();
+        let clean: String = name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_CUSTOM_PRESET_NAME_LEN)
+            .collect();
+        let trimmed = clean.trim();
         let label = if trimmed.is_empty() {
             "Custom Preset".to_string()
         } else {
@@ -733,6 +755,43 @@ impl AuraEngine {
                 cfg.last_gpu_preset_id = None;
             }
         })
+    }
+
+    /// Rename a user-created custom preset in-place while preserving its ID and lighting state.
+    pub fn rename_preset(&self, preset_id: &str, new_name: &str) -> RenamePresetOutcome {
+        let clean: String = new_name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_CUSTOM_PRESET_NAME_LEN)
+            .collect();
+        let clean = clean.trim().to_string();
+        if clean.is_empty() {
+            return RenamePresetOutcome::EmptyName;
+        }
+
+        let outcome = {
+            let mut st = self.state.lock().unwrap();
+            let Some(preset) = st
+                .config
+                .presets
+                .iter_mut()
+                .find(|p| p.id == preset_id && !p.is_builtin())
+            else {
+                return RenamePresetOutcome::NotEditable;
+            };
+            if preset.name == clean {
+                return RenamePresetOutcome::Unchanged;
+            }
+            preset.name = clean.clone();
+            st.save_dirty_since = Some(Instant::now());
+            RenamePresetOutcome::Renamed {
+                config: st.config.clone(),
+                name: clean,
+            }
+        };
+        self.wake_cv.notify_all();
+        outcome
     }
 
     pub fn toggle_power(&self) -> AppConfig {
@@ -1336,10 +1395,38 @@ mod tests {
             .unwrap();
         assert_eq!(off_gpu.effect.mode, EffectMode::Off);
 
-        // 6. Save & delete custom preset updates and clears `last_preset_id` cleanly
+        // 6. Save, rename & delete custom preset updates and clears `last_preset_id` cleanly
         let saved = engine.save_custom_preset("My Test Rig".to_string(), vec![]);
         let custom_id = saved.active_preset_id.clone().expect("custom id saved");
         assert_eq!(saved.last_preset_id.as_deref(), Some(custom_id.as_str()));
+
+        // Reject empty / whitespace-only rename
+        assert!(matches!(
+            engine.rename_preset(&custom_id, "   \n\t "),
+            RenamePresetOutcome::EmptyName
+        ));
+        // Reject renaming read-only built-in presets
+        assert!(matches!(
+            engine.rename_preset("aurora-borealis", "Hacked"),
+            RenamePresetOutcome::NotEditable
+        ));
+        // Same-name rename is a silent no-op
+        assert!(matches!(
+            engine.rename_preset(&custom_id, "  My Test Rig  "),
+            RenamePresetOutcome::Unchanged
+        ));
+        // Valid rename preserves preset ID and active/last pointers
+        match engine.rename_preset(&custom_id, "  Night Desk RGB  ") {
+            RenamePresetOutcome::Renamed { config, name } => {
+                assert_eq!(name, "Night Desk RGB");
+                assert_eq!(config.active_preset_id.as_deref(), Some(custom_id.as_str()));
+                assert_eq!(config.last_preset_id.as_deref(), Some(custom_id.as_str()));
+                let renamed = config.presets.iter().find(|p| p.id == custom_id).unwrap();
+                assert_eq!(renamed.name, "Night Desk RGB");
+            }
+            other => panic!("expected Renamed, got {other:?}"),
+        }
+
         let after_del = engine.delete_preset(&custom_id);
         assert_eq!(after_del.active_preset_id, None);
         assert_eq!(after_del.last_preset_id, None);
