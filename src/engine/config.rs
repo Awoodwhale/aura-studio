@@ -493,6 +493,288 @@ impl FontPreset {
     ];
 }
 
+/// Default system-wide lighting toggle shortcut in canonical NSH format.
+pub const DEFAULT_GLOBAL_HOTKEY: &str = "ctrl+alt+l";
+
+fn default_global_hotkey() -> String {
+    DEFAULT_GLOBAL_HOTKEY.to_string()
+}
+
+/// Result of inspecting a keyboard press while recording a custom global hotkey.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HotkeyCaptureOutcome {
+    /// Modifier-only press (Ctrl / Alt / Shift / Win) — keep waiting for the primary key.
+    IgnoreModifierOnly,
+    /// Bare Escape — cancel recording without modifying the saved shortcut.
+    Cancel,
+    /// Bare Backspace / Delete — clear and disable the global shortcut.
+    Clear,
+    /// Key requires a modifier (Ctrl / Alt / Shift / Win) unless it is F1–F12.
+    NeedsModifier,
+    /// Valid canonical NSH keystroke ready to persist and register (e.g. `"ctrl+shift+k"`).
+    Captured(String),
+}
+
+fn canonical_key_token(key: nsh_core::desktop::Key) -> String {
+    use nsh_core::desktop::Key;
+    match key {
+        Key::Char('=') => "=".to_string(),
+        Key::Char(c) => c.to_ascii_lowercase().to_string(),
+        Key::Space => "space".to_string(),
+        Key::Enter => "enter".to_string(),
+        Key::Escape => "escape".to_string(),
+        Key::Tab => "tab".to_string(),
+        Key::Backspace => "backspace".to_string(),
+        Key::Delete => "delete".to_string(),
+        Key::Insert => "insert".to_string(),
+        Key::Up => "up".to_string(),
+        Key::Down => "down".to_string(),
+        Key::Left => "left".to_string(),
+        Key::Right => "right".to_string(),
+        Key::Home => "home".to_string(),
+        Key::End => "end".to_string(),
+        Key::PageUp => "pageup".to_string(),
+        Key::PageDown => "pagedown".to_string(),
+        Key::PrintScreen => "printscreen".to_string(),
+        Key::F(n) => format!("f{n}"),
+    }
+}
+
+/// Validate and normalize a user-configured global hotkey string into canonical NSH format.
+///
+/// - Empty / whitespace returns `Ok("")` (global hotkey disabled).
+/// - Non-empty strings must parse via [`nsh_core::desktop::Shortcut::parse`] and include at least
+///   one modifier (`ctrl`/`alt`/`shift`/`win`) or be an `F1`–`F12` function key.
+pub fn normalize_global_hotkey(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let sc = nsh_core::desktop::Shortcut::parse(trimmed, false)
+        .map_err(|_| "invalid shortcut syntax")?;
+    let has_mod = sc.ctrl || sc.alt || sc.shift || sc.meta;
+    let is_fn_key = matches!(sc.key, nsh_core::desktop::Key::F(1..=12));
+    if !has_mod && !is_fn_key {
+        return Err("modifier required");
+    }
+    let mut parts: Vec<String> = Vec::with_capacity(5);
+    if sc.ctrl {
+        parts.push("ctrl".to_string());
+    }
+    if sc.alt {
+        parts.push("alt".to_string());
+    }
+    if sc.shift {
+        parts.push("shift".to_string());
+    }
+    if sc.meta {
+        parts.push("win".to_string());
+    }
+    parts.push(canonical_key_token(sc.key));
+    Ok(parts.join("+"))
+}
+
+fn format_global_hotkey_joined(raw: &str, sep: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let sc = nsh_core::desktop::Shortcut::parse(trimmed, false).ok()?;
+    let mut parts: Vec<String> = Vec::with_capacity(5);
+    if sc.ctrl {
+        parts.push("Ctrl".to_string());
+    }
+    if sc.alt {
+        parts.push("Alt".to_string());
+    }
+    if sc.shift {
+        parts.push("Shift".to_string());
+    }
+    if sc.meta {
+        parts.push("Win".to_string());
+    }
+    parts.push(sc.key.label());
+    Some(parts.join(sep))
+}
+
+/// Format a configured global hotkey for spacious UI keycap chips (e.g. `"Ctrl + Alt + L"`).
+/// Returns `None` when disabled or invalid.
+pub fn format_global_hotkey_display(raw: &str) -> Option<String> {
+    format_global_hotkey_joined(raw, " + ")
+}
+
+/// Format a configured global hotkey compactly for native Win32 menus (e.g. `"Ctrl+Alt+L"`).
+pub fn format_global_hotkey_compact(raw: &str) -> Option<String> {
+    format_global_hotkey_joined(raw, "+")
+}
+
+fn dom_code_to_key_token(code: &str) -> Option<String> {
+    if let Some(rest) = code.strip_prefix("Key") {
+        if rest.len() == 1 && rest.as_bytes()[0].is_ascii_alphabetic() {
+            return Some(rest.to_ascii_lowercase());
+        }
+    }
+    if let Some(rest) = code.strip_prefix("Digit") {
+        if rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit() {
+            return Some(rest.to_string());
+        }
+    }
+    if let Some(rest) = code.strip_prefix('F') {
+        if let Ok(n) = rest.parse::<u8>() {
+            if (1..=12).contains(&n) {
+                return Some(format!("f{n}"));
+            }
+        }
+    }
+    match code {
+        "Space" => Some("space".to_string()),
+        "Enter" | "NumpadEnter" => Some("enter".to_string()),
+        "Tab" => Some("tab".to_string()),
+        "Escape" => Some("escape".to_string()),
+        "Backspace" => Some("backspace".to_string()),
+        "Delete" => Some("delete".to_string()),
+        "Insert" => Some("insert".to_string()),
+        "ArrowUp" => Some("up".to_string()),
+        "ArrowDown" => Some("down".to_string()),
+        "ArrowLeft" => Some("left".to_string()),
+        "ArrowRight" => Some("right".to_string()),
+        "Home" => Some("home".to_string()),
+        "End" => Some("end".to_string()),
+        "PageUp" => Some("pageup".to_string()),
+        "PageDown" => Some("pagedown".to_string()),
+        "PrintScreen" => Some("printscreen".to_string()),
+        "Minus" => Some("minus".to_string()),
+        "Equal" => Some("plus".to_string()),
+        "BracketLeft" => Some("[".to_string()),
+        "BracketRight" => Some("]".to_string()),
+        "Backslash" => Some("\\".to_string()),
+        "Semicolon" => Some(";".to_string()),
+        "Quote" => Some("'".to_string()),
+        "Comma" => Some(",".to_string()),
+        "Period" => Some(".".to_string()),
+        "Slash" => Some("/".to_string()),
+        "Backquote" => Some("`".to_string()),
+        _ => None,
+    }
+}
+
+fn dom_key_to_key_token(key: &str) -> Option<String> {
+    let trimmed = key.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("unidentified") {
+        return None;
+    }
+    if trimmed == " " {
+        return Some("space".to_string());
+    }
+    if trimmed == "+" {
+        return Some("plus".to_string());
+    }
+    if trimmed.len() == 1 {
+        let b = trimmed.as_bytes()[0];
+        if b.is_ascii_graphic() {
+            return Some(trimmed.to_ascii_lowercase());
+        }
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix('f') {
+        if let Ok(n) = rest.parse::<u8>() {
+            if (1..=12).contains(&n) {
+                return Some(format!("f{n}"));
+            }
+        }
+    }
+    match lower.as_str() {
+        "space" | "spacebar" => Some("space".to_string()),
+        "enter" | "return" => Some("enter".to_string()),
+        "tab" => Some("tab".to_string()),
+        "escape" | "esc" => Some("escape".to_string()),
+        "backspace" => Some("backspace".to_string()),
+        "delete" | "del" => Some("delete".to_string()),
+        "insert" => Some("insert".to_string()),
+        "arrowup" | "up" => Some("up".to_string()),
+        "arrowdown" | "down" => Some("down".to_string()),
+        "arrowleft" | "left" => Some("left".to_string()),
+        "arrowright" | "right" => Some("right".to_string()),
+        "home" => Some("home".to_string()),
+        "end" => Some("end".to_string()),
+        "pageup" => Some("pageup".to_string()),
+        "pagedown" => Some("pagedown".to_string()),
+        "printscreen" => Some("printscreen".to_string()),
+        _ => None,
+    }
+}
+
+fn is_modifier_only_key(key: &str, code: &str) -> bool {
+    matches!(
+        code,
+        "ControlLeft"
+            | "ControlRight"
+            | "AltLeft"
+            | "AltRight"
+            | "ShiftLeft"
+            | "ShiftRight"
+            | "MetaLeft"
+            | "MetaRight"
+            | "OSLeft"
+            | "OSRight"
+    ) || matches!(
+        key.to_ascii_lowercase().as_str(),
+        "control" | "ctrl" | "alt" | "altgraph" | "shift" | "meta" | "os" | "super"
+    )
+}
+
+/// Convert a hardware `KeyEvent` into a [`HotkeyCaptureOutcome`] while recording in Settings.
+///
+/// Prefers physical DOM `code` (`"KeyL"`, `"Digit1"`, `"F9"`) over logical `key` so holding
+/// `Ctrl+Alt` or `Shift` still resolves the exact unshifted base key on Windows.
+pub fn capture_hotkey_from_key_event(
+    key: &str,
+    code: &str,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    meta: bool,
+) -> HotkeyCaptureOutcome {
+    if is_modifier_only_key(key, code) {
+        return HotkeyCaptureOutcome::IgnoreModifierOnly;
+    }
+
+    let token = dom_code_to_key_token(code).or_else(|| dom_key_to_key_token(key));
+    let Some(token) = token else {
+        return HotkeyCaptureOutcome::IgnoreModifierOnly;
+    };
+
+    let has_mod = ctrl || alt || shift || meta;
+    if !has_mod && token == "escape" {
+        return HotkeyCaptureOutcome::Cancel;
+    }
+    if !has_mod && (token == "backspace" || token == "delete") {
+        return HotkeyCaptureOutcome::Clear;
+    }
+
+    let mut parts: Vec<String> = Vec::with_capacity(5);
+    if ctrl {
+        parts.push("ctrl".to_string());
+    }
+    if alt {
+        parts.push("alt".to_string());
+    }
+    if shift {
+        parts.push("shift".to_string());
+    }
+    if meta {
+        parts.push("win".to_string());
+    }
+    parts.push(token);
+    let candidate = parts.join("+");
+
+    match normalize_global_hotkey(&candidate) {
+        Ok(canonical) if !canonical.is_empty() => HotkeyCaptureOutcome::Captured(canonical),
+        _ => HotkeyCaptureOutcome::NeedsModifier,
+    }
+}
+
 /// Minimum global UI font scale percentage supported by the continuous slider.
 pub const FONT_SCALE_MIN_PCT: u16 = 80;
 /// Default global UI font scale percentage.
@@ -590,6 +872,10 @@ pub struct AppConfig {
     pub launch_minimized: bool,
     #[serde(default)]
     pub close_behavior: CloseBehavior,
+    /// User-configurable system-wide toggle shortcut in canonical NSH format (e.g. `"ctrl+alt+l"`),
+    /// or `""` when disabled.
+    #[serde(default = "default_global_hotkey")]
+    pub global_hotkey: String,
     #[serde(default)]
     pub language: Language,
     #[serde(default)]
@@ -643,6 +929,7 @@ impl Default for AppConfig {
             presets,
             launch_minimized: true,
             close_behavior: CloseBehavior::MinimizeToTray,
+            global_hotkey: default_global_hotkey(),
             language: Language::Auto,
             theme: AppTheme::Dark,
             font_preset: FontPreset::ModernSans,
@@ -1297,5 +1584,89 @@ mod tests {
         assert_eq!(slider_cfg.effective_font_scale_pct(), FONT_SCALE_MIN_PCT);
         assert_eq!(FontScalePreset::from_percent(108), Some(FontScalePreset::Comfortable));
         assert_eq!(FontScalePreset::from_percent(124), None);
+    }
+
+    #[test]
+    fn global_hotkey_normalizes_formats_captures_and_roundtrips() {
+        assert_eq!(AppConfig::default().global_hotkey, DEFAULT_GLOBAL_HOTKEY);
+        assert_eq!(
+            normalize_global_hotkey("Ctrl+Alt+L").unwrap(),
+            "ctrl+alt+l"
+        );
+        assert_eq!(
+            normalize_global_hotkey("  shift+ctrl+F9 ").unwrap(),
+            "ctrl+shift+f9"
+        );
+        assert_eq!(normalize_global_hotkey("F10").unwrap(), "f10");
+        assert_eq!(normalize_global_hotkey("   ").unwrap(), "");
+        assert!(normalize_global_hotkey("l").is_err());
+        assert!(normalize_global_hotkey("space").is_err());
+        assert!(normalize_global_hotkey("ctrl+notakey").is_err());
+
+        assert_eq!(
+            format_global_hotkey_display("ctrl+alt+l").as_deref(),
+            Some("Ctrl + Alt + L")
+        );
+        assert_eq!(
+            format_global_hotkey_display("ctrl+shift+f9").as_deref(),
+            Some("Ctrl + Shift + F9")
+        );
+        assert_eq!(format_global_hotkey_display(""), None);
+        assert_eq!(
+            format_global_hotkey_compact("ctrl+alt+l").as_deref(),
+            Some("Ctrl+Alt+L")
+        );
+        assert_eq!(
+            format_global_hotkey_compact("win+shift+l").as_deref(),
+            Some("Shift+Win+L")
+        );
+        assert_eq!(normalize_global_hotkey("ctrl+=").unwrap(), "ctrl+=");
+
+        assert_eq!(
+            capture_hotkey_from_key_event("Control", "ControlLeft", true, false, false, false),
+            HotkeyCaptureOutcome::IgnoreModifierOnly
+        );
+        assert_eq!(
+            capture_hotkey_from_key_event("Escape", "Escape", false, false, false, false),
+            HotkeyCaptureOutcome::Cancel
+        );
+        assert_eq!(
+            capture_hotkey_from_key_event("Backspace", "Backspace", false, false, false, false),
+            HotkeyCaptureOutcome::Clear
+        );
+        assert_eq!(
+            capture_hotkey_from_key_event("l", "KeyL", false, false, false, false),
+            HotkeyCaptureOutcome::NeedsModifier
+        );
+        assert_eq!(
+            capture_hotkey_from_key_event("\u{000c}", "KeyL", true, true, false, false),
+            HotkeyCaptureOutcome::Captured("ctrl+alt+l".to_string())
+        );
+        assert_eq!(
+            capture_hotkey_from_key_event("F8", "F8", false, true, false, false),
+            HotkeyCaptureOutcome::Captured("alt+f8".to_string())
+        );
+        assert_eq!(
+            capture_hotkey_from_key_event("F11", "F11", false, false, false, false),
+            HotkeyCaptureOutcome::Captured("f11".to_string())
+        );
+
+        // Legacy JSON missing `global_hotkey` defaults cleanly to `ctrl+alt+l`.
+        let legacy_json = serde_json::json!({
+            "master_power": true,
+            "sync_all": true,
+            "global_effect": EffectConfig::default(),
+            "active_preset_id": "aurora-borealis"
+        })
+        .to_string();
+        let from_legacy = AppConfig::from_json_str(&legacy_json).unwrap();
+        assert_eq!(from_legacy.global_hotkey, "ctrl+alt+l");
+
+        // Disabled empty hotkey round-trips cleanly.
+        let mut custom_cfg = AppConfig::default();
+        custom_cfg.global_hotkey = String::new();
+        let loaded =
+            AppConfig::from_json_str(&serde_json::to_string(&custom_cfg).unwrap()).unwrap();
+        assert_eq!(loaded.global_hotkey, "");
     }
 }

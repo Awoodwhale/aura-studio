@@ -188,7 +188,7 @@ sequenceDiagram
 
 ## 2. Complete `AppStore` Reactive Signal Inventory (`src/store.rs`)
 
-`AppStore` is registered as an NSH global reactive container accessed via `store::state()` (`global::<AppStore>()`). All 24 fields are NSH `Signal<T>` instances owned exclusively by the UI main thread:
+`AppStore` is registered as an NSH global reactive container accessed via `store::state()` (`global::<AppStore>()`). All 26 fields are NSH `Signal<T>` instances owned exclusively by the UI main thread:
 
 | # | Field | Type | Default (`AppStore::default()`) | Primary Writers | Primary Readers | Cadence |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -216,6 +216,8 @@ sequenceDiagram
 | 22 | `is_refreshing` | `Signal<bool>` | `false` | `refresh_devices`, `apply_refresh_completion` | `controls.rs::refresh_devices_button` | On refresh |
 | 23 | `pawnio_install_stage` | `Signal<PawnIoInstallStage>` | `PawnIoInstallStage::Idle` | `set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async` | `settings_page.rs` (progress pill, live 6px cyan progress bar + `format_progress_suffix()`, retry/uninstall buttons), `devices_page.rs` (banner + live progress bar) | Streamed ~10 Hz / 50 ms drain during setup/uninstall |
 | 24 | `pawnio_driver_detected` | `Signal<bool>` | `pawnio_installer::is_driver_installed()` | `set_pawnio_enabled`, `install_pawnio_async`, `uninstall_pawnio_async`, `apply_refresh_completion` | `settings_page.rs` (1-click Uninstall Driver button) | On setup/uninstall/refresh |
+| 25 | `hotkey_recording` | `Signal<bool>` | `false` | `set_hotkey_recording`, `set_global_hotkey`, `clear_global_hotkey`, `reset_global_hotkey`, `set_page` | `settings_page.rs` (shortcut recorder), `lib.rs` (pauses OS hotkey during capture) | User click / keydown |
+| 26 | `hotkey_status` | `Signal<HotkeyBindStatus>` | `Active` (if non-empty) else `Disabled` | `set_hotkey_bind_status`, `set_global_hotkey`, `clear_global_hotkey` (`lib.rs` `register_global_shortcut` result) | `settings_page.rs` (conflict warning tint & hint) | On shortcut re-bind |
 
 ---
 
@@ -276,6 +278,12 @@ Toggling **Settings -> PawnIO** calls `store::set_pawnio_enabled(enabled: bool)`
   - `import_custom_font_file()` runs inside `Owner::detached().run(|| spawn(async move { ... }))`, opens the native Windows file dialog via `pick_paths(OpenDialog::files()...)` filtered to `ttf`/`otf`/`ttc`/`woff`/`woff2`, enforces `1..=MAX_CUSTOM_FONT_BYTES` (`64 MiB`), registers the raw bytes with NSH DirectWrite via `register_font(bytes).await`, sanitizes the returned family name, and persists `font_preset = FontPreset::Custom`, `custom_font_family`, and `custom_font_path`. Cancellation exits silently; I/O or font parse errors display `ToastFontImportFailed`.
 - **Startup Custom Font Bootstrap**: `App` calls `store::bootstrap_custom_font_on_startup()` on boot. If `custom_font_path` is configured and exists within the `64 MiB` guard, a detached async task reads the bytes and calls `register_font(bytes).await` so previously imported font files render seamlessly after restart; missing or moved files log a warning and fall back cleanly without blocking boot.
 
+### Reactive Global Lighting Hotkey (`lib.rs`, `settings_page.rs`, `tray_win32.rs`, `config.rs`)
+
+- **Canonical Shortcut Format & Capture (`src/engine/config.rs`)**: `AppConfig.global_hotkey` stores an NSH-compatible lowercase canonical string (default `"ctrl+alt+l"`, `""` = disabled). `capture_hotkey_from_key_event()` maps DOM physical key `code` (preferred on Windows so `Ctrl+Alt+<letter>` control chars and shifted digits map cleanly) with `key` fallback into canonical tokens, requiring at least one modifier (`Ctrl`/`Alt`/`Shift`/`Win`) or a standalone `F1`–`F12` key; `Esc` cancels capture and `Backspace`/`Delete` disables the shortcut.
+- **Live OS Re-Binding (`src/lib.rs`)**: An `effect` in `App` tracks `(store::is_hotkey_recording(), store::global_hotkey())`. Whenever the shortcut changes, is disabled, or the user enters recording mode, NSH automatically runs the previous effect cleanup (`unregister_global_shortcut`) so the currently bound combo can be re-recorded cleanly without triggering a lighting toggle. When not recording and non-empty, `register_global_shortcut(&hotkey, store::toggle_power)` runs and awaits its `Answer<bool>` to set `HotkeyBindStatus::Active` or `HotkeyBindStatus::Conflict` (surfacing a warning toast and amber indicator if another application already owns the OS hotkey).
+- **Dynamic Display Sync**: Both the Win32 tray menu (`tray_win32.rs`, via `format_global_hotkey_compact()`) and the dedicated About page (`about_page.rs`, via `store::global_hotkey_display()`) read the live configured shortcut dynamically.
+
 ---
 
 ## 4. Persistent Configuration Schema (`%APPDATA%\AuraStudio\config.json`)
@@ -286,7 +294,7 @@ Defined in `src/engine/config.rs`, saved via `serde_json::to_string_pretty` with
 
 | Field | Rust Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `master_power` | `bool` | `true` | Global lighting power switch (`Ctrl+Alt+L` / titlebar / tray). |
+| `master_power` | `bool` | `true` | Global lighting power switch (configurable global hotkey / titlebar / tray). |
 | `sync_all` | `bool` | `true` | When `true`, all zones run `global_effect`; when `false`, each zone runs its own `ZoneConfig::effect`. |
 | `global_effect` | `EffectConfig` | First built-in preset (`aurora-borealis`) | Synced rig effect parameters. |
 | `zones` | `Vec<ZoneConfig>` | `[]` (reconciled on boot) | Active lighting zones across all discovered controllers. |
@@ -294,13 +302,15 @@ Defined in `src/engine/config.rs`, saved via `serde_json::to_string_pretty` with
 | `active_gpu_preset_id` | `Option<String>` | `None` | Currently unmodified GPU-exclusive preset ID (`None` after manual GPU edits or Sync All). |
 | `last_preset_id` | `Option<String>` | `Some("aurora-borealis")` | **Reset baseline**: remembers the most recent whole-rig/dual-zone preset even after manual tweaks clear `active_preset_id`. |
 | `last_gpu_preset_id` | `Option<String>` | `None` | **GPU reset baseline**: remembers the most recent GPU-exclusive preset for 1-click `Reset Default`. |
-| `presets` | `Vec<Preset>` | 86 built-in presets + user custom presets | Rebuilt idempotently on every `from_json_str()`. |
+| `presets` | `Vec<Preset>` | 128 built-in presets + user custom presets | Rebuilt idempotently on every `from_json_str()`. |
 | `launch_minimized` | `bool` | `true` | Legacy/preference flag paired with `--minimized` autostart. |
 | `close_behavior` | `CloseBehavior` | `MinimizeToTray` | `MinimizeToTray` or `QuitApp`. |
 | `language` | `Language` | `Auto` | `Auto`, `ZhCn`, `EnUs`, `ZhTw`, `JaJp`. |
 | `theme` | `AppTheme` | `Dark` | `System`, `Dark`, `Light`. |
 | `font_preset` | `FontPreset` | `ModernSans` | Curated UI typeface preset (`ModernSans`, `NotoSans`, `TechGeometric`, `DevMono`, `EditorialSerif`, `Custom`). |
-| `font_scale` | `FontScalePreset` | `Standard` | Global UI text size scale (`Compact` 92%, `Standard` 100%, `Comfortable` 108%, `Large` 115%). |
+| `font_scale` | `FontScalePreset` | `Standard` | Legacy discrete UI text size preset (`Compact` 92%, `Standard` 100%, `Comfortable` 108%, `Large` 115%). |
+| `font_scale_pct` | `Option<u16>` | `None` (`skip_serializing_if = "Option::is_none"`) | Continuous global UI text scale percentage (`80..=135`, step `1%`); overrides `font_scale` when set. |
+| `global_hotkey` | `String` | `"ctrl+alt+l"` | Canonical global lighting power toggle shortcut (`""` disables OS hotkey registration). |
 | `custom_font_family` | `Option<String>` | `None` (`skip_serializing_if = "Option::is_none"`) | Active sanitized custom system or imported font family name when `font_preset == Custom`. |
 | `custom_font_path` | `Option<String>` | `None` (`skip_serializing_if = "Option::is_none"`) | Local disk path to a user-imported `.ttf`/`.otf`/`.ttc`/`.woff`/`.woff2` font re-registered via `register_font` on startup. |
 | `gamma_correction` | `bool` | `true` | Enables hardware-only `GAMMA_22_LUT` perceptual curve. |
@@ -324,9 +334,9 @@ Defined in `src/engine/config.rs`, saved via `serde_json::to_string_pretty` with
    - Extracts legacy top-level `channels: Vec<LegacyChannelConfig>` (removing key before struct deserialization) and converts it into `zones` (`id = "argb-{direct_channel}"`, `kind = ZoneKind::CaseFan`, `device_count = fan_count.min(8)`, `parallel_units = parallel_fans`).
    - Migrates legacy `Preset::channel_effects` into `zone_effects` keyed by `"argb-{i}"`, then clears `channel_effects`.
    - **Rule**: Every new field added to `AppConfig`, `EffectConfig`, `ZoneConfig`, or `Preset` MUST have `#[serde(default)]`.
-2. **Idempotent Built-in Preset Refresh (`86` Built-ins)**:
+2. **Idempotent Built-in Preset Refresh (`128` Built-ins)**:
    - Filters loaded `presets` to retain only user custom presets (`!p.is_builtin()`, ensuring `"Custom"` vibe tag).
-   - Prepends the canonical 86 built-in presets (`PRESET_CATALOG`: 7 `PresetScenario`s including 32 in `PresetScenario::Gpu`) in exact catalog order, then appends custom presets.
+   - Prepends the canonical 128 built-in presets (`PRESET_CATALOG`: 7 `PresetScenario`s including 50 in `PresetScenario::Gpu`) in exact catalog order, then appends custom presets.
    - Clears obsolete or dangling `active_preset_id`, `active_gpu_preset_id`, `last_preset_id`, and `last_gpu_preset_id` (including deprecated v1 IDs in `BUILTIN_V1_PRESET_IDS`).
    - Backfills `last_preset_id` from `active_preset_id` (and `last_gpu_preset_id` from `active_gpu_preset_id`) when upgrading older configs that lacked `last_*` fields.
 3. **`ZoneKind::Gpu` Enforcement & Mojibake Healing**:

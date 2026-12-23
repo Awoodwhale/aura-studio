@@ -98,9 +98,33 @@ pub fn App() -> impl IntoElement {
         }
     });
 
-    // 5. Register global hotkey Ctrl+Alt+L to toggle all case lights from any app or game.
-    let _ = register_global_shortcut("ctrl+alt+l", || {
-        store::toggle_power();
+    // 5. Dynamically register the user-configured global lighting toggle shortcut.
+    //    Automatically unregisters the old binding whenever the shortcut changes, is disabled,
+    //    or while the Settings key recorder is actively capturing a new combination.
+    effect(|| {
+        let recording = store::is_hotkey_recording();
+        let hotkey = store::global_hotkey();
+        if recording {
+            return;
+        }
+        if hotkey.trim().is_empty() {
+            store::set_hotkey_bind_status(store::HotkeyBindStatus::Disabled);
+            return;
+        }
+        let answer = register_global_shortcut(&hotkey, || {
+            store::toggle_power();
+        });
+        let expected = hotkey.clone();
+        spawn(async move {
+            let ok = answer.await;
+            if store::global_hotkey_untracked() == expected && !store::is_hotkey_recording() {
+                store::set_hotkey_bind_status(if ok {
+                    store::HotkeyBindStatus::Active
+                } else {
+                    store::HotkeyBindStatus::Conflict
+                });
+            }
+        });
     });
 
     // 6. Wake and show the existing window if the user launches the EXE a second time.

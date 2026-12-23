@@ -342,14 +342,17 @@ unsafe fn show_context_menu(hwnd: HWND) {
         return;
     };
 
+    let toggle_label = {
+        let base = tr(lang, TextKey::TrayToggleLights);
+        match crate::engine::config::format_global_hotkey_compact(&cfg.global_hotkey) {
+            Some(hk) => format!("{base} ({hk})"),
+            None => base.to_string(),
+        }
+    };
+
     unsafe {
         append_menu_item(hmenu, CMD_OPEN_CONSOLE, tr(lang, TextKey::TrayOpenConsole), false);
-        append_menu_item(
-            hmenu,
-            CMD_TOGGLE_POWER,
-            tr(lang, TextKey::TrayToggleLights),
-            cfg.master_power,
-        );
+        append_menu_item(hmenu, CMD_TOGGLE_POWER, &toggle_label, cfg.master_power);
         append_menu_separator(hmenu);
     }
 

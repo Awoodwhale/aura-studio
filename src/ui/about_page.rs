@@ -21,7 +21,6 @@ const APP_STACK_BADGE: &str = "Rust + Direct2D";
 const APP_PLATFORM_BADGE: &str = "Windows 10 / 11 x64";
 const APP_REPO_SHORT: &str = "Awoodwhale/aura-studio";
 const APP_CONFIG_DISPLAY_PATH: &str = r"%APPDATA%\AuraStudio\config.json";
-const APP_HOTKEY_DISPLAY: &str = "Ctrl + Alt + L";
 
 fn capabilities_grid_cols(content_w: f32) -> u16 {
     if content_w < 580.0 {
@@ -679,7 +678,7 @@ fn shortcuts_and_community_card() -> impl IntoElement {
                     theme::accent_cyan(),
                     theme::accent_cyan_dim(),
                     TextKey::AboutTipHotkeyTitle,
-                    Some(APP_HOTKEY_DISPLAY),
+                    true,
                     TextKey::AboutTipHotkeyBody,
                 ))
                 .child(tip_row(
@@ -687,7 +686,7 @@ fn shortcuts_and_community_card() -> impl IntoElement {
                     theme::accent_amber(),
                     theme::accent_warn_dim(),
                     TextKey::AboutTipOrbitTitle,
-                    None,
+                    false,
                     TextKey::AboutTipOrbitBody,
                 ))
                 .child(tip_row(
@@ -695,7 +694,7 @@ fn shortcuts_and_community_card() -> impl IntoElement {
                     theme::accent_violet(),
                     theme::accent_violet_dim(),
                     TextKey::AboutTipSandboxTitle,
-                    None,
+                    false,
                     TextKey::AboutTipSandboxBody,
                 )),
         )
@@ -707,7 +706,7 @@ fn tip_row(
     accent_fg: AdaptiveColor,
     accent_bg: AdaptiveColor,
     title_key: TextKey,
-    shortcut_chip: Option<&'static str>,
+    show_live_hotkey_chip: bool,
     body_key: TextKey,
 ) -> impl IntoElement {
     let mut header = view()
@@ -722,7 +721,7 @@ fn tip_row(
                 .text_color(theme::text_primary()),
         );
 
-    if let Some(chip) = shortcut_chip {
+    if show_live_hotkey_chip {
         header = header.child(
             view()
                 .px_1p5()
@@ -732,11 +731,21 @@ fn tip_row(
                 .border_1()
                 .border_color(theme::border_default())
                 .child(
-                    text(chip)
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .tabular_nums()
-                        .text_color(theme::accent_cyan()),
+                    text(move || {
+                        store::global_hotkey_display().unwrap_or_else(|| {
+                            tr(store::lang(), TextKey::HotkeyDisabledLabel).to_string()
+                        })
+                    })
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .tabular_nums()
+                    .text_color(move || {
+                        if store::global_hotkey_display().is_some() {
+                            theme::accent_cyan()
+                        } else {
+                            theme::text_muted()
+                        }
+                    }),
                 ),
         );
     }
@@ -922,6 +931,5 @@ mod tests {
         assert!(!APP_PLATFORM_BADGE.is_empty());
         assert!(APP_CONFIG_DISPLAY_PATH.ends_with("config.json"));
         assert!(store::GITHUB_REPO_URL.ends_with(APP_REPO_SHORT));
-        assert_eq!(APP_HOTKEY_DISPLAY, "Ctrl + Alt + L");
     }
 }

@@ -436,6 +436,17 @@ pub enum TextKey {
     SwitchAutostart,
     LabelGlobalHotkey,
     HintGlobalHotkey,
+    HotkeyRecordingPrompt,
+    HotkeyRecordingHint,
+    HotkeyDisabledLabel,
+    HotkeyConflictHint,
+    HotkeyNeedsModifierToast,
+    ToastHotkeyUpdated,
+    ToastHotkeyDisabled,
+    ToastHotkeyConflict,
+    BtnClearHotkey,
+    BtnResetHotkey,
+    TooltipClickToEditHotkey,
     SwitchGammaCorrection,
     DescGammaCorrection,
     SwitchDemoMode,
@@ -778,6 +789,17 @@ impl TextKey {
         TextKey::SwitchAutostart,
         TextKey::LabelGlobalHotkey,
         TextKey::HintGlobalHotkey,
+        TextKey::HotkeyRecordingPrompt,
+        TextKey::HotkeyRecordingHint,
+        TextKey::HotkeyDisabledLabel,
+        TextKey::HotkeyConflictHint,
+        TextKey::HotkeyNeedsModifierToast,
+        TextKey::ToastHotkeyUpdated,
+        TextKey::ToastHotkeyDisabled,
+        TextKey::ToastHotkeyConflict,
+        TextKey::BtnClearHotkey,
+        TextKey::BtnResetHotkey,
+        TextKey::TooltipClickToEditHotkey,
         TextKey::SwitchGammaCorrection,
         TextKey::DescGammaCorrection,
         TextKey::SwitchDemoMode,
@@ -997,10 +1019,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, TrayOpenConsole) => "開啟 Aura Studio",
         (JaJp, TrayOpenConsole) => "Aura Studio を開く",
 
-        (ZhCn, TrayToggleLights) => "开关全部灯光 (Ctrl+Alt+L)",
-        (EnUs, TrayToggleLights) => "Toggle All Lights (Ctrl+Alt+L)",
-        (ZhTw, TrayToggleLights) => "開關全部燈光 (Ctrl+Alt+L)",
-        (JaJp, TrayToggleLights) => "全ライト切替 (Ctrl+Alt+L)",
+        (ZhCn, TrayToggleLights) => "开关全部灯光",
+        (EnUs, TrayToggleLights) => "Toggle All Lights",
+        (ZhTw, TrayToggleLights) => "開關全部燈光",
+        (JaJp, TrayToggleLights) => "全ライト切替",
 
         (ZhCn, TrayReconnect) => "刷新设备",
         (EnUs, TrayReconnect) => "Refresh Devices",
@@ -1716,10 +1738,65 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, LabelGlobalHotkey) => "全域燈光快捷鍵",
         (JaJp, LabelGlobalHotkey) => "グローバル点灯切替キー",
 
-        (ZhCn, HintGlobalHotkey) => "Ctrl + Alt + L · 在游戏或任意窗口内一键开关灯光",
-        (EnUs, HintGlobalHotkey) => "Ctrl + Alt + L · Toggle all lights from any app or game",
-        (ZhTw, HintGlobalHotkey) => "Ctrl + Alt + L · 在遊戲或任意視窗內一鍵開關燈光",
-        (JaJp, HintGlobalHotkey) => "Ctrl + Alt + L · ゲーム中や他アプリ上からも点灯切替",
+        (ZhCn, HintGlobalHotkey) => "点击右侧按键自定义组合键，在游戏或任意窗口内一键开关灯光",
+        (EnUs, HintGlobalHotkey) => "Click the key badge to customize; toggles all lights from any app or game",
+        (ZhTw, HintGlobalHotkey) => "點擊右側按鍵自訂組合鍵，在遊戲或任意視窗內一鍵開關燈光",
+        (JaJp, HintGlobalHotkey) => "右のキー表示をクリックして変更可能。ゲームや他アプリ上からも点灯切替",
+
+        (ZhCn, HotkeyRecordingPrompt) => "请按下组合键...",
+        (EnUs, HotkeyRecordingPrompt) => "Press shortcut...",
+        (ZhTw, HotkeyRecordingPrompt) => "請按下組合鍵...",
+        (JaJp, HotkeyRecordingPrompt) => "キーを押してください...",
+
+        (ZhCn, HotkeyRecordingHint) => "按下目标组合键保存 · Esc 取消 · Backspace 禁用",
+        (EnUs, HotkeyRecordingHint) => "Press a key combo to save · Esc to cancel · Backspace to disable",
+        (ZhTw, HotkeyRecordingHint) => "按下目標組合鍵儲存 · Esc 取消 · Backspace 停用",
+        (JaJp, HotkeyRecordingHint) => "組み合わせキーで保存 · Esc で取消 · Backspace で無効化",
+
+        (ZhCn, HotkeyDisabledLabel) => "未启用",
+        (EnUs, HotkeyDisabledLabel) => "Disabled",
+        (ZhTw, HotkeyDisabledLabel) => "未啟用",
+        (JaJp, HotkeyDisabledLabel) => "無効",
+
+        (ZhCn, HotkeyConflictHint) => "该快捷键已被其他程序占用，请点击重新录制",
+        (EnUs, HotkeyConflictHint) => "Already taken by another app — click to record a different shortcut",
+        (ZhTw, HotkeyConflictHint) => "該快捷鍵已被其他程式佔用，請點擊重新錄製",
+        (JaJp, HotkeyConflictHint) => "他アプリで使用中です。クリックして別のキーを登録してください",
+
+        (ZhCn, HotkeyNeedsModifierToast) => "请配合 Ctrl / Alt / Shift / Win 修饰键，或使用 F1–F12 功能键",
+        (EnUs, HotkeyNeedsModifierToast) => "Combine with Ctrl, Alt, Shift, or Win — or use an F1–F12 function key",
+        (ZhTw, HotkeyNeedsModifierToast) => "請搭配 Ctrl / Alt / Shift / Win 修飾鍵，或使用 F1–F12 功能鍵",
+        (JaJp, HotkeyNeedsModifierToast) => "Ctrl / Alt / Shift / Win と組み合わせるか、F1–F12 を指定してください",
+
+        (ZhCn, ToastHotkeyUpdated) => "全局灯光快捷键已更新并即时生效",
+        (EnUs, ToastHotkeyUpdated) => "Global lighting shortcut updated",
+        (ZhTw, ToastHotkeyUpdated) => "全域燈光快捷鍵已更新並即時生效",
+        (JaJp, ToastHotkeyUpdated) => "グローバル点灯ショートカットを更新しました",
+
+        (ZhCn, ToastHotkeyDisabled) => "已禁用全局灯光快捷键",
+        (EnUs, ToastHotkeyDisabled) => "Global lighting shortcut disabled",
+        (ZhTw, ToastHotkeyDisabled) => "已停用全域燈光快捷鍵",
+        (JaJp, ToastHotkeyDisabled) => "グローバル点灯ショートカットを無効にしました",
+
+        (ZhCn, ToastHotkeyConflict) => "该快捷键已被其他程序占用，未能注册",
+        (EnUs, ToastHotkeyConflict) => "Shortcut is already held by another application",
+        (ZhTw, ToastHotkeyConflict) => "該快捷鍵已被其他程式佔用，無法註冊",
+        (JaJp, ToastHotkeyConflict) => "このショートカットは他アプリで使用中のため登録できません",
+
+        (ZhCn, BtnClearHotkey) => "禁用",
+        (EnUs, BtnClearHotkey) => "Disable",
+        (ZhTw, BtnClearHotkey) => "停用",
+        (JaJp, BtnClearHotkey) => "無効化",
+
+        (ZhCn, BtnResetHotkey) => "默认",
+        (EnUs, BtnResetHotkey) => "Default",
+        (ZhTw, BtnResetHotkey) => "預設",
+        (JaJp, BtnResetHotkey) => "既定",
+
+        (ZhCn, TooltipClickToEditHotkey) => "点击录制新的全局快捷键",
+        (EnUs, TooltipClickToEditHotkey) => "Click to record a new global shortcut",
+        (ZhTw, TooltipClickToEditHotkey) => "點擊錄製新的全域快捷鍵",
+        (JaJp, TooltipClickToEditHotkey) => "クリックして新しいショートカットを登録",
 
         (ZhCn, SwitchGammaCorrection) => "Gamma 2.2 感知色彩校正",
         (EnUs, SwitchGammaCorrection) => "Perceptual Gamma 2.2 Correction",
@@ -2198,16 +2275,16 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, AboutTipHotkeyTitle) => "グローバル点灯ショートカット",
 
         (ZhCn, AboutTipHotkeyBody) => {
-            "在全屏游戏或任意窗口内按下 Ctrl + Alt + L，即可一键开关整机 ARGB 与显卡灯光。"
+            "在全屏游戏或任意窗口内按下全局快捷键，即可一键开关整机 ARGB 与显卡灯光（可在「应用设置」中自定义或禁用）。"
         }
         (EnUs, AboutTipHotkeyBody) => {
-            "Press Ctrl + Alt + L from any full-screen game or app to toggle all chassis and GPU lighting instantly."
+            "Press your global shortcut from any full-screen game or app to toggle all chassis and GPU lighting instantly (customizable in Settings)."
         }
         (ZhTw, AboutTipHotkeyBody) => {
-            "在全螢幕遊戲或任意視窗內按下 Ctrl + Alt + L，即可一鍵開關整機 ARGB 與顯示卡燈光。"
+            "在全螢幕遊戲或任意視窗內按下全域快捷鍵，即可一鍵開關整機 ARGB 與顯示卡燈光（可在「應用程式設定」中自訂或停用）。"
         }
         (JaJp, AboutTipHotkeyBody) => {
-            "フルスクリーンゲームや他アプリ上でも Ctrl + Alt + L で筐体と GPU のライトを一括切替できます。"
+            "フルスクリーンゲームや他アプリ上でもグローバルショートカットで筐体と GPU のライトを一括切替できます（設定で自由に変更可能）。"
         }
 
         (ZhCn, AboutTipOrbitTitle) => "3D 机箱 360° 拖拽与点击选区",
@@ -4112,5 +4189,37 @@ mod tests {
         assert_eq!(tr(ResolvedLang::EnUs, TextKey::BtnStopOrbit), "Pause Orbit");
         assert_eq!(tr(ResolvedLang::ZhTw, TextKey::BtnStopOrbit), "停止旋轉");
         assert_eq!(tr(ResolvedLang::JaJp, TextKey::BtnStopOrbit), "回転停止");
+    }
+
+    #[test]
+    fn global_hotkey_keys_are_registered_and_localized_across_all_languages() {
+        const HOTKEY_KEYS: &[TextKey] = &[
+            TextKey::LabelGlobalHotkey,
+            TextKey::HintGlobalHotkey,
+            TextKey::HotkeyRecordingPrompt,
+            TextKey::HotkeyRecordingHint,
+            TextKey::HotkeyDisabledLabel,
+            TextKey::HotkeyConflictHint,
+            TextKey::HotkeyNeedsModifierToast,
+            TextKey::ToastHotkeyUpdated,
+            TextKey::ToastHotkeyDisabled,
+            TextKey::ToastHotkeyConflict,
+            TextKey::BtnClearHotkey,
+            TextKey::BtnResetHotkey,
+            TextKey::TooltipClickToEditHotkey,
+        ];
+        for &key in HOTKEY_KEYS {
+            assert!(
+                TextKey::ALL.contains(&key),
+                "Hotkey TextKey missing from TextKey::ALL: {key:?}"
+            );
+            for &lang in ResolvedLang::ALL {
+                let value = tr(lang, key);
+                assert!(
+                    !value.trim().is_empty(),
+                    "Empty translation for ({lang:?}, {key:?})"
+                );
+            }
+        }
     }
 }

@@ -25,7 +25,7 @@ Detailed subsystem specifications live under `docs/` (indexed at [`docs/README.m
 | [`docs/README.md`](docs/README.md) | Documentation hub, audience reading map, `docs/assets/` & `docs/screenshots/` layout, and doc update checklist. | Adding/moving docs or visual assets |
 | [`docs/architecture.md`](docs/architecture.md) | Layered system architecture, OS thread topology (`aura-hid-engine`, `aura-nvapi-i2c-*`, `aura-telemetry`, `aura-win32-tray`, `aura-refresh`), sync primitives, lock-ordering rules, and startup/shutdown lifecycle. | `src/main.rs`, `src/lib.rs`, `src/engine/mod.rs`, `src/tray_win32.rs`, `src/telemetry/mod.rs`, threading or locks |
 | [`docs/ui-design.md`](docs/ui-design.md) | Adaptive Light/Dark palette tokens (`theme.rs`), 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar curves, `content_w` breakpoints, Direct2D `SourceOver` law, 3D aquarium chassis math & hit-testing, Sandbox/Color Studio/Reset UX flows, and 4-language i18n rules. | Any `src/ui/*.rs` or `src/i18n.rs` file |
-| [`docs/frontend-backend-protocol.md`](docs/frontend-backend-protocol.md) | Live Sync vs Preview-Only Sandbox, async device refresh & streaming PawnIO auto-install/uninstall (`mpsc` + `Owner::detached()`), and Win32 tray bridge sequences; 24-signal `AppStore` inventory; NSH main-thread Signal law; `%APPDATA%\AuraStudio\config.json` schema & v1->v2 migration. | `src/store.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs`, `src/tray_win32.rs` |
+| [`docs/frontend-backend-protocol.md`](docs/frontend-backend-protocol.md) | Live Sync vs Preview-Only Sandbox, async device refresh & streaming PawnIO auto-install/uninstall (`mpsc` + `Owner::detached()`), reactive global hotkey binding, and Win32 tray bridge sequences; 26-signal `AppStore` inventory; NSH main-thread Signal law; `%APPDATA%\AuraStudio\config.json` schema & v1->v2 migration. | `src/store.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs`, `src/tray_win32.rs` |
 | [`docs/hardware-protocols.md`](docs/hardware-protocols.md) | ASUS Aura USB `0xEC` 65B HID protocol & `LightingService` guard, NVIDIA NVAPI I2C (`NvI2cInfoV3` 64B ABI, `0x51`/`0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, user-mode telemetry (`NVML`/`DXGI`/`ADL2`/`WASAPI`/`HWiNFO64 SM2`/`LHM WMI` + read-only ASUS BIOS Q-Fan WMI via `wmiacpi.sys`), optional opt-in PawnIO (`PawnIOLib.dll` C ABI, signed `.bin` modules, streaming Authenticode-verified auto-installer & 1-click uninstaller), anti-cheat safety, and new `RgbController` guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
 
 ### Documentation Maintenance Rules (Mandatory)
@@ -45,8 +45,8 @@ Detailed subsystem specifications live under `docs/` (indexed at [`docs/README.m
 ```text
 src/
 ├── main.rs                    # Windows entry point, registers nsh_base + aura_studio, launches App
-├── lib.rs                     # #[component] App: boots AuraEngine + tray_win32, syncs theme/locale,
-│                              # 80ms tray command drain, Ctrl+Alt+L global hotkey, second-instance wakeup
+├── lib.rs                     # #[component] App: boots AuraEngine + tray_win32, syncs theme/locale/fonts,
+│                              # 80ms tray command drain, reactive global hotkey binding, second-instance wakeup
 ├── store.rs                   # Global NSH reactive AppStore (global::<AppStore>()), gated frame polling,
 │                              # preview-only sandbox draft, preset baseline reset, async refresh_devices(),
 │                              # async install_pawnio_async() & uninstall_pawnio_async()
@@ -66,8 +66,8 @@ src/
 │   │                          # Condvar sleep, multi-controller routing & error isolation, dirty-frame dedup,
 │   │                          # 300ms debounced disk save, split status_snapshot & frame_snapshot
 │   ├── config.rs              # AppConfig, EffectMode (14), EffectConfig, ZoneConfig, Preset, ChassisProportions,
-│   │                          # ChassisSlotLayout, ChassisMount, AppTheme, CloseBehavior, v1->v2 migration,
-│   │                          # reconcile_with_topologies(), %APPDATA%\AuraStudio\config.json persistence
+│   │                          # ChassisSlotLayout, ChassisMount, AppTheme, CloseBehavior, global_hotkey parser/formatter,
+│   │                          # v1->v2 migration, reconcile_with_topologies(), %APPDATA%\AuraStudio\config.json persistence
 │   ├── effects.rs             # Pure-math 14-effect renderer (render_effect), 3-stop palettes, Gamma 2.2 LUT,
 │   │                          # lockstep n==1 (GPU) & multi-LED (fan) math
 │   ├── presets_catalog.rs     # 128 built-in presets across 7 PresetScenarios (50 GPU-exclusive, 78 whole-rig/fan/dual-zone),

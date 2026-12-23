@@ -12,9 +12,10 @@ use nsh_core::prelude::*;
 use crate::engine::asus_guard::{self, AsusConflictStatus};
 use crate::engine::autostart;
 use crate::engine::config::{
-    AppConfig, AppTheme, ChassisProportions, ChassisSlotLayout, CloseBehavior, EffectCategory,
-    EffectConfig, EffectMode, FONT_SCALE_MAX_PCT, FONT_SCALE_MIN_PCT, FontPreset, FontScalePreset,
-    Preset, ZoneConfig,
+    AppConfig, AppTheme, ChassisProportions, ChassisSlotLayout, CloseBehavior,
+    DEFAULT_GLOBAL_HOTKEY, EffectCategory, EffectConfig, EffectMode, FONT_SCALE_MAX_PCT,
+    FONT_SCALE_MIN_PCT, FontPreset, FontScalePreset, Preset, ZoneConfig,
+    format_global_hotkey_display, normalize_global_hotkey,
 };
 use crate::engine::effects::{RenderContext, render_effect};
 use crate::engine::{AuraEngine, ControllerStatus, DeviceStatusSnapshot, LiveFrameSnapshot};
@@ -40,6 +41,14 @@ pub enum AppPage {
 pub enum PresetsSubView {
     Gallery,
     Guide,
+}
+
+/// Live Windows `RegisterHotKey` registration status for the configured global toggle shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyBindStatus {
+    Active,
+    Disabled,
+    Conflict,
 }
 
 /// Active lighting edit scope in Lighting Studio: either all zones synced or one specific zone ID.
@@ -86,6 +95,10 @@ pub struct AppStore {
     pub pawnio_install_stage: Signal<PawnIoInstallStage>,
     /// Reactive disk-presence indicator for PawnIO driver (powers Settings 1-click Uninstall).
     pub pawnio_driver_detected: Signal<bool>,
+    /// True while the Settings shortcut recorder is actively capturing a new key combination.
+    pub hotkey_recording: Signal<bool>,
+    /// Live OS global shortcut registration state (`Active` / `Disabled` / `Conflict`).
+    pub hotkey_status: Signal<HotkeyBindStatus>,
 }
 
 fn default_target_for_config(cfg: &AppConfig) -> EditTarget {
@@ -169,6 +182,8 @@ impl Default for AppStore {
             is_refreshing: signal(false),
             pawnio_install_stage: signal(PawnIoInstallStage::Idle),
             pawnio_driver_detected: signal(pawnio_installer::is_driver_installed()),
+            hotkey_recording: signal(false),
+            hotkey_status: signal(HotkeyBindStatus::Active),
         }
     }
 }
@@ -191,6 +206,11 @@ pub fn set_page(next: AppPage) {
         }
     });
     if changed {
+        state().with(|s| {
+            if s.hotkey_recording.get_untracked() {
+                s.hotkey_recording.set(false);
+            }
+        });
         match next {
             AppPage::Studio => {
                 if !state().with(|s| s.config.get_untracked().preview_collapsed) {
@@ -250,6 +270,106 @@ pub fn set_app_theme(theme: AppTheme) {
     state().with(|s| {
         s.config.set(cfg);
         s.toast_msg.set(Some(tr(cur_lang, key).to_string()));
+    });
+}
+
+/// Reactive read of the persisted canonical global toggle hotkey (`""` when disabled).
+pub fn global_hotkey() -> String {
+    state().with(|s| s.config.get().global_hotkey)
+}
+
+/// Non-subscribing read of the persisted canonical global toggle hotkey.
+pub fn global_hotkey_untracked() -> String {
+    state().with(|s| s.config.get_untracked().global_hotkey)
+}
+
+/// Reactive human-readable global toggle hotkey (`Some("Ctrl + Alt + L")`, or `None` if disabled).
+pub fn global_hotkey_display() -> Option<String> {
+    format_global_hotkey_display(&global_hotkey())
+}
+
+/// True when the Settings hotkey recorder is actively listening for a new key combination.
+pub fn is_hotkey_recording() -> bool {
+    state().with(|s| s.hotkey_recording.get())
+}
+
+/// Start or stop recording a custom global toggle hotkey (pauses the active OS hotkey while true).
+pub fn set_hotkey_recording(recording: bool) {
+    state().with(|s| {
+        if s.hotkey_recording.get_untracked() != recording {
+            s.hotkey_recording.set(recording);
+        }
+    });
+}
+
+/// Reactive OS registration status for the configured global toggle hotkey.
+pub fn hotkey_bind_status() -> HotkeyBindStatus {
+    state().with(|s| s.hotkey_status.get())
+}
+
+/// Update live OS global shortcut registration status and notify on conflict.
+pub fn set_hotkey_bind_status(status: HotkeyBindStatus) {
+    let prev = state().with(|s| {
+        let old = s.hotkey_status.get_untracked();
+        if old != status {
+            s.hotkey_status.set(status);
+        }
+        old
+    });
+    if status == HotkeyBindStatus::Conflict && prev != HotkeyBindStatus::Conflict {
+        let lang = state()
+            .with(|s| s.config.get_untracked().language)
+            .resolve();
+        state().with(|s| {
+            s.toast_msg
+                .set(Some(tr(lang, TextKey::ToastHotkeyConflict).to_string()));
+        });
+    }
+}
+
+/// Validate, persist, and immediately activate a new global toggle shortcut (`""` disables it).
+pub fn set_global_hotkey(raw: &str) -> bool {
+    let Ok(canonical) = normalize_global_hotkey(raw) else {
+        return false;
+    };
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.global_hotkey = canonical.clone();
+    });
+    let toast_key = if canonical.is_empty() {
+        TextKey::ToastHotkeyDisabled
+    } else {
+        TextKey::ToastHotkeyUpdated
+    };
+    state().with(|s| {
+        s.hotkey_recording.set(false);
+        s.config.set(cfg);
+        s.toast_msg.set(Some(tr(cur_lang, toast_key).to_string()));
+    });
+    true
+}
+
+/// Disable the global toggle shortcut cleanly.
+pub fn clear_global_hotkey() {
+    let _ = set_global_hotkey("");
+}
+
+/// Restore the default `Ctrl + Alt + L` global toggle shortcut.
+pub fn reset_global_hotkey() {
+    let _ = set_global_hotkey(DEFAULT_GLOBAL_HOTKEY);
+}
+
+/// Show a gentle validation toast when the user presses a key without a modifier while recording.
+pub fn notify_hotkey_needs_modifier() {
+    let cur_lang = state()
+        .with(|s| s.config.get_untracked().language)
+        .resolve();
+    state().with(|s| {
+        s.toast_msg.set(Some(
+            tr(cur_lang, TextKey::HotkeyNeedsModifierToast).to_string(),
+        ));
     });
 }
 

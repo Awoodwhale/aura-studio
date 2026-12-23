@@ -3,19 +3,21 @@
 use std::path::Path;
 
 use nsh_base::{SliderValue, button, input, slider, switch};
+use nsh_core::keyboard::{KeyCapture, KeyEvent};
 use nsh_core::prelude::*;
 
 use crate::engine::config::{
-    AppTheme, CloseBehavior, FONT_SCALE_DEFAULT_PCT, FONT_SCALE_MAX_PCT, FONT_SCALE_MIN_PCT,
-    FontPreset, FontScalePreset,
+    AppTheme, CloseBehavior, DEFAULT_GLOBAL_HOTKEY, FONT_SCALE_DEFAULT_PCT, FONT_SCALE_MAX_PCT,
+    FONT_SCALE_MIN_PCT, FontPreset, FontScalePreset, HotkeyCaptureOutcome,
+    capture_hotkey_from_key_event,
 };
 use crate::engine::ControllerStatus;
 use crate::i18n::{self, Language, TextKey, tr};
-use crate::store;
+use crate::store::{self, HotkeyBindStatus};
 use crate::telemetry::{PawnIoInstallStage, PawnIoState};
 use crate::ui::controls::{
     action_button, card, cyan_cta_button, pill_badge, refresh_devices_button, section_title,
-    styled_switch, surface_button,
+    styled_switch, styled_tooltip, surface_button,
 };
 use crate::ui::fonts;
 use crate::ui::icons::{
@@ -182,71 +184,252 @@ fn general_card() -> impl IntoElement {
             ),
         )
         .child(divider())
+        .child(global_hotkey_row())
+}
+
+fn global_hotkey_row() -> impl IntoElement {
+    let recorder_ref = element_ref();
+    let is_recording = store::is_hotkey_recording;
+    let bind_status = store::hotkey_bind_status;
+
+    view()
+        .w_full()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
         .child(
-            // Global hotkey display row
             view()
                 .flex_row()
                 .items_center()
-                .justify_between()
-                .gap_4()
+                .gap_2p5()
+                .flex_1()
+                .min_w(px(220.0))
                 .child(
                     view()
-                        .flex_row()
+                        .size(px(30.0))
+                        .flex_shrink_0()
+                        .rounded(px(7.0))
+                        .bg(move || {
+                            if is_recording() {
+                                theme::accent_cyan_dim()
+                            } else if bind_status() == HotkeyBindStatus::Conflict {
+                                theme::accent_warn_dim()
+                            } else {
+                                theme::bg_surface()
+                            }
+                        })
+                        .border_1()
+                        .border_color(move || {
+                            if is_recording() {
+                                theme::accent_cyan()
+                            } else if bind_status() == HotkeyBindStatus::Conflict {
+                                theme::accent_amber()
+                            } else {
+                                theme::border_subtle()
+                            }
+                        })
                         .items_center()
-                        .gap_2p5()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .child(
-                            view()
-                                .size(px(30.0))
-                                .flex_shrink_0()
-                                .rounded(px(7.0))
-                                .bg(theme::bg_surface())
-                                .border_1()
-                                .border_color(theme::border_subtle())
-                                .items_center()
-                                .justify_center()
-                                .child(svg_icon_adaptive(
-                                    ICON_KEYBOARD,
-                                    15.0,
-                                    theme::text_secondary(),
-                                )),
-                        )
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .gap_0p5()
-                                .child(
-                                    text(move || tr(store::lang(), TextKey::LabelGlobalHotkey))
-                                        .text_sm()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(theme::text_primary()),
-                                )
-                                .child(
-                                    text(move || tr(store::lang(), TextKey::HintGlobalHotkey))
-                                        .text_xs()
-                                        .text_color(theme::text_muted()),
-                                ),
-                        ),
+                        .justify_center()
+                        .child(svg_icon_adaptive_reactive(ICON_KEYBOARD, 15.0, move || {
+                            if is_recording() {
+                                theme::accent_cyan()
+                            } else if bind_status() == HotkeyBindStatus::Conflict {
+                                theme::accent_amber()
+                            } else {
+                                theme::text_secondary()
+                            }
+                        })),
                 )
                 .child(
                     view()
-                        .flex_shrink_0()
-                        .px_2p5()
-                        .py_1()
-                        .rounded(px(6.0))
-                        .bg(theme::bg_elevated())
-                        .border_1()
-                        .border_color(theme::border_default())
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_0p5()
                         .child(
-                            text("Ctrl + Alt + L")
-                                .text_xs()
+                            text(move || tr(store::lang(), TextKey::LabelGlobalHotkey))
+                                .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
-                                .tabular_nums()
-                                .text_color(theme::accent_cyan()),
+                                .text_color(theme::text_primary()),
+                        )
+                        .child(
+                            text(move || {
+                                let lang = store::lang();
+                                if is_recording() {
+                                    tr(lang, TextKey::HotkeyRecordingHint)
+                                } else if bind_status() == HotkeyBindStatus::Conflict {
+                                    tr(lang, TextKey::HotkeyConflictHint)
+                                } else {
+                                    tr(lang, TextKey::HintGlobalHotkey)
+                                }
+                            })
+                            .text_xs()
+                            .text_color(move || {
+                                if is_recording() {
+                                    theme::accent_cyan()
+                                } else if bind_status() == HotkeyBindStatus::Conflict {
+                                    theme::accent_amber()
+                                } else {
+                                    theme::text_muted()
+                                }
+                            }),
                         ),
                 ),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .flex_shrink_0()
+                .child(
+                    view()
+                        .element_ref(&recorder_ref)
+                        .focusable(true)
+                        .capture_keys(move || {
+                            if is_recording() {
+                                KeyCapture::All
+                            } else {
+                                KeyCapture::None
+                            }
+                        })
+                        .cursor_pointer()
+                        .h(px(30.0))
+                        .min_w(px(124.0))
+                        .px_3()
+                        .rounded(px(7.0))
+                        .bg(move || {
+                            if is_recording() {
+                                theme::accent_cyan_dim()
+                            } else if bind_status() == HotkeyBindStatus::Conflict {
+                                theme::accent_warn_dim()
+                            } else {
+                                theme::bg_elevated()
+                            }
+                        })
+                        .border_1()
+                        .border_color(move || {
+                            if is_recording() {
+                                theme::accent_cyan()
+                            } else if bind_status() == HotkeyBindStatus::Conflict {
+                                theme::accent_amber()
+                            } else {
+                                theme::border_default()
+                            }
+                        })
+                        .hover(move |s| {
+                            if is_recording() {
+                                s.bg(theme::accent_cyan_hover())
+                                    .border_color(theme::accent_cyan())
+                            } else {
+                                s.bg(theme::bg_hover())
+                                    .border_color(theme::accent_cyan())
+                            }
+                        })
+                        .items_center()
+                        .justify_center()
+                        .on_press_down(move || {
+                            let next = !store::is_hotkey_recording();
+                            store::set_hotkey_recording(next);
+                            if next {
+                                recorder_ref.focus();
+                            }
+                        })
+                        .on_blur(|| {
+                            if store::is_hotkey_recording() {
+                                store::set_hotkey_recording(false);
+                            }
+                        })
+                        .on_key_down(|ev: &KeyEvent| {
+                            if !store::is_hotkey_recording() || ev.repeat {
+                                return;
+                            }
+                            let outcome = capture_hotkey_from_key_event(
+                                &ev.key,
+                                &ev.code,
+                                ev.modifiers.ctrl,
+                                ev.modifiers.alt,
+                                ev.modifiers.shift,
+                                ev.modifiers.cmd,
+                            );
+                            match outcome {
+                                HotkeyCaptureOutcome::IgnoreModifierOnly => {}
+                                HotkeyCaptureOutcome::Cancel => {
+                                    store::set_hotkey_recording(false);
+                                }
+                                HotkeyCaptureOutcome::Clear => {
+                                    store::clear_global_hotkey();
+                                }
+                                HotkeyCaptureOutcome::NeedsModifier => {
+                                    store::notify_hotkey_needs_modifier();
+                                }
+                                HotkeyCaptureOutcome::Captured(canonical) => {
+                                    let _ = store::set_global_hotkey(&canonical);
+                                }
+                            }
+                        })
+                        .child(
+                            text(move || {
+                                let lang = store::lang();
+                                if is_recording() {
+                                    tr(lang, TextKey::HotkeyRecordingPrompt).to_string()
+                                } else {
+                                    store::global_hotkey_display().unwrap_or_else(|| {
+                                        tr(lang, TextKey::HotkeyDisabledLabel).to_string()
+                                    })
+                                }
+                            })
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .tabular_nums()
+                            .text_color(move || {
+                                if is_recording() {
+                                    theme::accent_cyan()
+                                } else if bind_status() == HotkeyBindStatus::Conflict {
+                                    theme::accent_amber()
+                                } else if store::global_hotkey_display().is_some() {
+                                    theme::accent_cyan()
+                                } else {
+                                    theme::text_muted()
+                                }
+                            }),
+                        )
+                        .tooltip(styled_tooltip(Placement::Top, 280.0, move || {
+                            tr(store::lang(), TextKey::TooltipClickToEditHotkey).to_string()
+                        })),
+                )
+                .child(when(
+                    move || !is_recording() && !store::global_hotkey().is_empty(),
+                    || {
+                        surface_button(30.0, 7.0, store::clear_global_hotkey)
+                            .px_2p5()
+                            .gap_1()
+                            .child(svg_icon_adaptive(ICON_X, 12.0, theme::text_muted()))
+                            .child(
+                                text(move || tr(store::lang(), TextKey::BtnClearHotkey))
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::text_secondary()),
+                            )
+                    },
+                ))
+                .child(when(
+                    move || !is_recording() && store::global_hotkey() != DEFAULT_GLOBAL_HOTKEY,
+                    || {
+                        surface_button(30.0, 7.0, store::reset_global_hotkey)
+                            .px_2p5()
+                            .gap_1()
+                            .child(svg_icon_adaptive(ICON_REFRESH, 12.0, theme::text_secondary()))
+                            .child(
+                                text(move || tr(store::lang(), TextKey::BtnResetHotkey))
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::text_secondary()),
+                            )
+                    },
+                )),
         )
 }
 
