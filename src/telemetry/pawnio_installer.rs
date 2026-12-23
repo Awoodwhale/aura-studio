@@ -962,10 +962,13 @@ fn find_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
         return;
     };
     for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
         let path = entry.path();
-        if path.is_dir() {
+        if ft.is_dir() {
             find_files_recursive(&path, out);
-        } else if path.is_file() {
+        } else if ft.is_file() {
             out.push(path);
         }
     }
@@ -1148,7 +1151,13 @@ pub fn uninstall_pawnio() -> Result<(), PawnIoSetupError> {
     }
 
     if let Some((exe, args)) = candidates.into_iter().find(|(p, _)| p.is_file()) {
-        run_elevated_and_wait(&exe, args)
+        run_elevated_and_wait(&exe, args)?;
+        // Self-deleting uninstallers may finish removing DLL/EXE slightly after the child exits.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while is_driver_installed() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(150));
+        }
+        Ok(())
     } else if !is_driver_installed() {
         Ok(())
     } else {

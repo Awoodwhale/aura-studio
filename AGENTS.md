@@ -11,7 +11,7 @@
 - **Window Subsystem**: `#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]` in `src/main.rs` (zero console window). Unified 40pt frameless Windows 11 titlebar (`TitleBarStyle::Hidden`, `TitleBarControls::System`, `QuitMode::Explicit`, `WindowPosition::Center`, default `1240×820`, min `760×540`, `app_id = "com.local.aurastudio"`).
 - **Windows Bindings**: `windows = "0.62"` strictly using user-mode APIs (HID, SetupAPI, DXGI, WASAPI, FileMapping/Memory, COM/WMI, Registry, Shell NotifyIcon, Power/Device messages).
 - **Serialization & Logging**: `serde` 1 (`derive`), `serde_json` 1, `log` 0.4, `env_logger` 0.11.
-- **Assets & Resources**: `build.rs` uses `winresource 0.1` to embed `assets/icon.ico` as Resource ID `1` (used by Explorer, taskbar, and `tray_win32.rs`). `src/ui/titlebar.rs` embeds `assets/logo.png` via `include_bytes!` for the titlebar brand mark and About card.
+- **Assets & Resources**: `build.rs` uses `winresource 0.1` to embed `assets/icon.ico` as Resource ID `1` (used by Explorer, taskbar, and `tray_win32.rs`). `src/ui/titlebar.rs` embeds `assets/logo.png` via `include_bytes!` for the titlebar brand mark and dedicated `About` page (`src/ui/about_page.rs`).
 - **Release Profile**: `opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `strip = true`.
 
 ---
@@ -24,9 +24,9 @@ Detailed subsystem specifications live under `docs/` (indexed at [`docs/README.m
 | :--- | :--- | :--- |
 | [`docs/README.md`](docs/README.md) | Documentation hub, audience reading map, `docs/assets/` & `docs/screenshots/` layout, and doc update checklist. | Adding/moving docs or visual assets |
 | [`docs/architecture.md`](docs/architecture.md) | Layered system architecture, OS thread topology (`aura-hid-engine`, `aura-nvapi-i2c-*`, `aura-telemetry`, `aura-win32-tray`, `aura-refresh`), sync primitives, lock-ordering rules, and startup/shutdown lifecycle. | `src/main.rs`, `src/lib.rs`, `src/engine/mod.rs`, `src/tray_win32.rs`, `src/telemetry/mod.rs`, threading or locks |
-| [`docs/ui-design.md`](docs/ui-design.md) | Adaptive Light/Dark palette tokens (`theme.rs`), 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar curves, `content_w` breakpoints, Direct2D `SourceOver` law, 3D aquarium chassis math & hit-testing, Sandbox/Color Studio/Reset UX flows, and 4-language i18n rules. | Any `src/ui/*.rs` or `src/i18n.rs` file |
-| [`docs/frontend-backend-protocol.md`](docs/frontend-backend-protocol.md) | Live Sync vs Preview-Only Sandbox, async device refresh & streaming PawnIO auto-install/uninstall (`mpsc` + `Owner::detached()`), reactive global hotkey binding, and Win32 tray bridge sequences; 26-signal `AppStore` inventory; NSH main-thread Signal law; `%APPDATA%\AuraStudio\config.json` schema & v1->v2 migration. | `src/store.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs`, `src/tray_win32.rs` |
-| [`docs/hardware-protocols.md`](docs/hardware-protocols.md) | ASUS Aura USB `0xEC` 65B HID protocol & `LightingService` guard, NVIDIA NVAPI I2C (`NvI2cInfoV3` 64B ABI, `0x51`/`0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, user-mode telemetry (`NVML`/`DXGI`/`ADL2`/`WASAPI`/`HWiNFO64 SM2`/`LHM WMI` + read-only ASUS BIOS Q-Fan WMI via `wmiacpi.sys`), optional opt-in PawnIO (`PawnIOLib.dll` C ABI, signed `.bin` modules, streaming Authenticode-verified auto-installer & 1-click uninstaller), anti-cheat safety, and new `RgbController` guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
+| [`docs/ui-design.md`](docs/ui-design.md) | Adaptive Light/Dark palette tokens (`theme.rs`), 40pt frameless titlebar, collapsible `220px <-> 64px` 5-page sidebar curves, `content_w` breakpoints, typography & `80%-135%` scale slider, Direct2D `SourceOver` law, 3D perspective orbit chassis (`preview_3d.rs` + `preview.rs`, Snow-White Light / Obsidian Dark), `20°C..100°C` fan-curve plots, hotkey recorder, inline preset rename, dedicated `About` page, and 4-language i18n rules. | Any `src/ui/*.rs` or `src/i18n.rs` file |
+| [`docs/frontend-backend-protocol.md`](docs/frontend-backend-protocol.md) | Live Sync vs Preview-Only Sandbox, async device refresh & streaming PawnIO auto-install/uninstall (`mpsc` + `Owner::detached()`), reactive global hotkey binding, custom preset rename, and Win32 tray bridge sequences; 26-signal `AppStore` inventory; NSH main-thread Signal law; `%APPDATA%\AuraStudio\config.json` schema & v1->v2 migration. | `src/store.rs`, `src/engine/config.rs`, `src/engine/presets_catalog.rs`, `src/tray_win32.rs` |
+| [`docs/hardware-protocols.md`](docs/hardware-protocols.md) | ASUS Aura USB `0xEC` 65B HID protocol & `LightingService` guard, NVIDIA NVAPI I2C (`NvI2cInfoV3` 64B ABI, `0x51`/`0x49` fingerprints & live-RAM streaming), single-LED GPU lockstep math, user-mode telemetry (`NVML`/`DXGI`/`ADL2`/`WASAPI`/`HWiNFO64 SM2`/`LHM WMI` + read-only ASUS BIOS Q-Fan WMI via `wmiacpi.sys`), optional opt-in PawnIO (`PawnIOLib.dll` C ABI, signed `.bin` modules, 10-point Nuvoton `NCT6701D` SmartFan IV curves, streaming Authenticode-verified auto-installer & 1-click uninstaller), anti-cheat safety, and new `RgbController` guide. | `src/hal/*`, `src/telemetry/*`, `src/engine/effects.rs`, `src/engine/asus_guard.rs`, `scripts/switch_from_asus.ps1` |
 
 ### Documentation Maintenance Rules (Mandatory)
 
@@ -47,13 +47,14 @@ src/
 ├── main.rs                    # Windows entry point, registers nsh_base + aura_studio, launches App
 ├── lib.rs                     # #[component] App: boots AuraEngine + tray_win32, syncs theme/locale/fonts,
 │                              # 80ms tray command drain, reactive global hotkey binding, second-instance wakeup
-├── store.rs                   # Global NSH reactive AppStore (global::<AppStore>()), gated frame polling,
-│                              # preview-only sandbox draft, preset baseline reset, async refresh_devices(),
-│                              # async install_pawnio_async() & uninstall_pawnio_async()
+├── store.rs                   # Global NSH reactive AppStore (26 Signals via global::<AppStore>()), gated frame
+│                              # polling, preview-only sandbox draft, preset baseline reset & inline rename_preset(),
+│                              # continuous font_scale_pct, global hotkey recording/status, async refresh & PawnIO setup
 ├── i18n.rs                    # Language (Auto/ZhCn/EnUs/ZhTw/JaJp), ResolvedLang, TextKey + TextKey::ALL,
 │                              # tr(), NSH ambient locale sync, Windows MUI locale detection
 ├── tray_win32.rs              # Dedicated Win32 thread ("aura-win32-tray"): Shell_NotifyIconW, TaskbarCreated
-│                              # recovery, WM_POWERBROADCAST & WM_DEVICECHANGE auto-reconnect, context menus
+│                              # recovery, WM_POWERBROADCAST & WM_DEVICECHANGE auto-reconnect, localized context menus
+│                              # with dynamic global hotkey label
 ├── hal/
 │   ├── mod.rs                 # RgbController trait, DeviceTopology, ZoneDescriptor, ZoneKind, ZoneCapability,
 │   │                          # discover_all_controllers(), SMBIOS BaseBoardProduct registry reader
@@ -64,14 +65,14 @@ src/
 ├── engine/
 │   ├── mod.rs                 # AuraEngine ("aura-hid-engine" thread): 30 FPS direct streaming / 0% CPU idle
 │   │                          # Condvar sleep, multi-controller routing & error isolation, dirty-frame dedup,
-│   │                          # 300ms debounced disk save, split status_snapshot & frame_snapshot
+│   │                          # 300ms debounced disk save, rename_preset() (RenamePresetOutcome), split snapshots
 │   ├── config.rs              # AppConfig, EffectMode (14), EffectConfig, ZoneConfig, Preset, ChassisProportions,
-│   │                          # ChassisSlotLayout, ChassisMount, AppTheme, CloseBehavior, global_hotkey parser/formatter,
-│   │                          # v1->v2 migration, reconcile_with_topologies(), %APPDATA%\AuraStudio\config.json persistence
+│   │                          # ChassisSlotLayout, ChassisMount, AppTheme, CloseBehavior, font_scale_pct (80..=135),
+│   │                          # global_hotkey capture/normalize/format, v1->v2 migration, reconcile_with_topologies()
 │   ├── effects.rs             # Pure-math 14-effect renderer (render_effect), 3-stop palettes, Gamma 2.2 LUT,
 │   │                          # lockstep n==1 (GPU) & multi-LED (fan) math
-│   ├── presets_catalog.rs     # 128 built-in presets across 7 PresetScenarios (50 GPU-exclusive, 78 whole-rig/fan/dual-zone),
-│   │                          # 8 SETUP_RECIPES, 5 PARAMETER_TIPS, 4-language LocalizedText
+│   ├── presets_catalog.rs     # 128 built-in presets across 7 PresetScenarios (78 whole-rig/fan/dual-zone +
+│   │                          # 50 GPU-exclusive RTX), 8 SETUP_RECIPES, 5 PARAMETER_TIPS, 4-language LocalizedText
 │   ├── asus_guard.rs          # Hidden sc.exe (CREATE_NO_WINDOW) ASUS LightingService conflict guard
 │   └── autostart.rs           # HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AuraStudio ("<exe>" --minimized)
 ├── telemetry/
@@ -88,8 +89,8 @@ src/
 │   │                          # (inbox wmiacpi.sys, GetFanPolicy/GetManualFanCurvePro/GetManualFanCurve ONLY;
 │   │                          # zero Set* writes, queried once at startup and on manual refresh_now())
 │   ├── pawnio.rs              # Optional opt-in PawnIO reader (OFF by default): dynamic PawnIOLib.dll C ABI,
-│   │                          # AMDFamily17.bin / IntelMSR.bin / LpcIO.bin (Nuvoton SuperIO), PawnIoState,
-│   │                          # find_dll_path(), find_module_path(), PawnIoReader::force_reprobe()
+│   │                          # AMDFamily17.bin / IntelMSR.bin / LpcIO.bin (Nuvoton SuperIO + 10-point NCT6701D
+│   │                          # SmartFan IV curves at 0x38 bit 1 & 0x70..=0x7B), PawnIoState, force_reprobe()
 │   ├── pawnio_installer.rs    # On-demand PawnIO auto-installer & 1-click uninstaller (OFF until user opts in):
 │   │                          # streaming hidden curl.exe --progress-meter (DownloadProgress in PawnIoInstallStage)
 │   │                          # with registry ProxyServer fallback, PE MZ + Authenticode Valid check, UAC
@@ -102,11 +103,11 @@ src/
     ├── preview.rs             # Interactive 3D orbit dual-chamber chassis canvas (360° orbit, auto-orbit HUD, click, drag layout, edge resize)
     ├── preview_3d.rs          # Pure-Rust 3D math, OrbitCamera, 3-point Lambertian lighting, Snow-White Light / Obsidian Dark materials
     ├── studio_page.rs         # Zone scope bar, sandbox strip, 14-effect grid, Color Studio, Motion & Tuning deck
-    ├── presets_page.rs        # 128-preset 4-column grid gallery + custom save/delete + Lighting Guide tab
+    ├── presets_page.rs        # 128-preset responsive 2–5 col gallery + custom save / inline rename / delete + Lighting Guide tab
     ├── devices_page.rs        # GPU / MB Fan & AIO Pump (+ PWM duty %, idle headers strip, PawnIO live progress bar,
-    │                          # read-only WMI + SuperIO SmartFan IV BIOS curve cards & 72px Direct2D plot) / CPU & RAM / Zone Cards
-    ├── settings_page.rs       # General, Typography (5 presets, 80%-135% slider + 4 quick scale pills, system picker, local import), Rendering/Gamma/Demo/PawnIO, Diagnostics
-    ├── about_page.rs          # Dedicated full-page About showcase (hero, 6 capability cards, hardware compatibility matrix, maintainer/GitHub links, shortcuts & MIT license)
+    │                          # read-only WMI + 10-pt SuperIO SmartFan IV curve cards & 72px 20°C..100°C Direct2D plot) / CPU & RAM / Zone Cards
+    ├── settings_page.rs       # General (+ KeyCapture::All global hotkey recorder), Typography (5 presets, 80%-135% slider + 4 quick scale pills, system picker, local import), Rendering/Gamma/Demo/PawnIO, Diagnostics
+    ├── about_page.rs          # Dedicated 5th sidebar About showcase (hero, 6 capability cards, hardware compatibility matrix, maintainer/GitHub links, dynamic hotkey tip & MIT license)
     ├── fonts.rs               # Default Segoe UI Variable + Noto Sans SC stack, 5 presets, DirectWrite system font enumeration, custom font import
     ├── theme.rs               # DARK_PALETTE, LIGHT_PALETTE, AdaptiveColor helpers, 12 COLOR_SWATCHES
     ├── controls.rs            # Shared card, section_title, action_button, styled_switch, labeled_slider, badges, refresh_devices_button
@@ -179,7 +180,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
 - **NEVER** use `Composite::Lighter` (additive blending) or `.shadow()` inside any `canvas()` painter. On Windows 11 Direct2D, both cause severe per-frame stalls and DWM hitching.
 - Keep all `canvas()` rendering strictly on the **`SourceOver`** fast path (vector polygons, rounded rects, arcs, ellipses, linear/radial `CanvasGradient`s).
 - **On-demand canvas redraw discipline**:
-  - `presets_page.rs`, `devices_page.rs`, `settings_page.rs`, and the collapsed header ambient ribbon in `preview.rs` MUST NEVER read `s.frame` (`LiveFrameSnapshot`).
+  - `presets_page.rs`, `devices_page.rs`, `settings_page.rs`, `about_page.rs`, and the collapsed header ambient ribbon in `preview.rs` MUST NEVER read `s.frame` (`LiveFrameSnapshot`).
   - `store::refresh_frame_if_needed()` MUST early-return unless `main_open && page == AppPage::Studio && !preview_collapsed && needs_animation()`.
   - All `set_interval` timers in `ui::app_shell()` live inside the main window's reactive scope so hiding to tray cancels every UI timer automatically.
 
@@ -226,7 +227,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
 
 - File path: `%APPDATA%\AuraStudio\config.json` (debounced 300 ms async writes on `aura-hid-engine`, flushed synchronously in `AuraEngine::shutdown()`).
 - **Lossless v1 -> v2 migration**: Every new field added to `AppConfig`, `EffectConfig`, `ZoneConfig`, or `Preset` MUST carry `#[serde(default)]` (including `pawnio_enabled: bool`, which MUST default to `false`). Preserve legacy `channels` -> `zones` and `channel_effects` -> `zone_effects` migration and UTF-8 BOM stripping.
-- **Idempotent built-in preset refresh**: `from_json_str()` MUST always rebuild the canonical 86 built-in presets in order while keeping all user custom presets intact and clearing obsolete/dangling `active_*` / `last_*` preset IDs.
+- **Idempotent built-in preset refresh**: `from_json_str()` MUST always rebuild the canonical 128 built-in presets in order while keeping all user custom presets intact and clearing obsolete/dangling `active_*` / `last_*` preset IDs.
 - **Baseline reset tracking**: Always maintain `last_preset_id` and `last_gpu_preset_id` alongside `active_preset_id` / `active_gpu_preset_id` so one-click `Reset Default` in Studio continues to know which preset to restore even after manual tweaks clear `active_*`.
 - **Zone healing & preference cache**: Always enforce `ZoneKind::Gpu` on `gpu-*` and `demo-gpu-rgb` zones, sanitize corrupted/mojibake names, and preserve `saved_zone_profiles` across controller swaps and Demo Mode toggles.
 
@@ -288,7 +289,7 @@ Get-Process -Name "aura-studio" | Select-Object Id, MainWindowHandle, Path
 
 ### Versioning & Release
 
-- **Single Source of Truth**: `Cargo.toml` (`version = "1.1.0"`) is the canonical application version. Both the About showcase UI (`src/ui/settings_page.rs`) and the Windows PE `FileVersion` / `ProductVersion` metadata (`build.rs`) read `env!("CARGO_PKG_VERSION")` at compile time — never hardcode version numbers elsewhere.
+- **Single Source of Truth**: `Cargo.toml` (`version = "1.1.0"`) is the canonical application version. Both the dedicated About page (`src/ui/about_page.rs`) and the Windows PE `FileVersion` / `ProductVersion` metadata (`build.rs`) read `env!("CARGO_PKG_VERSION")` at compile time — never hardcode version numbers elsewhere.
 - **Release Cadence**: Follow Semantic Versioning (SemVer) (e.g., `1.1.1` for patches, `1.2.0` for features), tagging `v<major>.<minor>.<patch>` and verifying `(Get-Item target\release\aura-studio.exe).VersionInfo` before publishing GitHub Release artifacts.
 
 ---

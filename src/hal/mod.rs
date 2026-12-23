@@ -184,7 +184,7 @@ fn to_wide(s: &str) -> Vec<u16> {
         .collect()
 }
 
-fn read_hklm_reg_sz(subkey: &str, value_name: &str) -> Option<String> {
+pub(crate) fn read_hklm_reg_sz(subkey: &str, value_name: &str) -> Option<String> {
     unsafe {
         let wide_subkey = to_wide(subkey);
         let wide_val = to_wide(value_name);

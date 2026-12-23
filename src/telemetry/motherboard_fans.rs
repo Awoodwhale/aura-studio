@@ -33,6 +33,8 @@ use windows::Win32::System::Wmi::{
 };
 use windows::core::{BSTR, Interface, PCWSTR, w};
 
+use crate::telemetry::bios_fan_curves::read_wmi_string;
+
 const HWINFO_HEADER_SIZE: usize = 44;
 const HWINFO_MAGIC_LE: u32 = 0x5369_5748; // "HWiS" little-endian
 const HWINFO_MAGIC_BE: u32 = 0x4857_6953; // fallback byte-order
@@ -89,7 +91,7 @@ struct RawSensorReading {
     value: f64,
 }
 
-fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+pub(crate) fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
     }
@@ -515,53 +517,6 @@ fn connect_wmi_namespace(namespace: &str, source_name: &'static str) -> Option<W
     }
 }
 
-fn read_wmi_string(access: &IWbemObjectAccess, prop_name: PCWSTR) -> Option<String> {
-    unsafe {
-        let mut cim_type = 0i32;
-        let mut handle = 0i32;
-        access
-            .GetPropertyHandle(prop_name, &mut cim_type, &mut handle)
-            .ok()?;
-
-        let mut stack_buf = [0u8; 512];
-        let mut num_bytes = 0i32;
-        let first = access.ReadPropertyValue(handle, &mut num_bytes, &mut stack_buf);
-
-        let raw_bytes: &[u8];
-        let mut heap_buf: Vec<u8>;
-        if first.is_ok() {
-            if num_bytes < 2 || (num_bytes as usize) > stack_buf.len() {
-                return None;
-            }
-            raw_bytes = &stack_buf[..num_bytes as usize];
-        } else if num_bytes >= 2 && num_bytes <= 8192 {
-            heap_buf = vec![0u8; num_bytes as usize];
-            let mut actual = 0i32;
-            access
-                .ReadPropertyValue(handle, &mut actual, &mut heap_buf)
-                .ok()?;
-            if actual < 2 || (actual as usize) > heap_buf.len() {
-                return None;
-            }
-            raw_bytes = &heap_buf[..actual as usize];
-        } else {
-            return None;
-        }
-
-        let u16_count = raw_bytes.len() / 2;
-        let mut wide = Vec::with_capacity(u16_count);
-        for chunk in raw_bytes[..u16_count * 2].chunks_exact(2) {
-            let unit = u16::from_le_bytes([chunk[0], chunk[1]]);
-            if unit == 0 {
-                break;
-            }
-            wide.push(unit);
-        }
-        let s = String::from_utf16_lossy(&wide).trim().to_string();
-        (!s.is_empty()).then_some(s)
-    }
-}
-
 fn read_wmi_number(access: &IWbemObjectAccess, prop_name: PCWSTR) -> Option<f64> {
     unsafe {
         let mut cim_type = 0i32;
@@ -836,11 +791,17 @@ pub fn merge_pawnio_and_usermode(
             source: usermode.source.or(p.source),
         };
     }
+    if p.fans.is_empty() && p.idle_headers.is_empty() && p.cpu_temp_c.is_none() {
+        return usermode;
+    }
     if p.cpu_temp_c.is_none() {
         p.cpu_temp_c = usermode.cpu_temp_c;
     }
     if p.idle_headers.is_empty() {
         p.idle_headers = usermode.idle_headers;
+    }
+    if p.source.is_none() {
+        p.source = usermode.source;
     }
     p
 }

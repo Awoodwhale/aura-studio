@@ -252,7 +252,10 @@ pub fn merge_bios_and_superio_profiles(
             }
         } else {
             if used_ids.contains(&sio.header_id) {
-                while used_ids.contains(&next_synthetic_id) {
+                for _ in 0..=u8::MAX {
+                    if !used_ids.contains(&next_synthetic_id) {
+                        break;
+                    }
                     next_synthetic_id = next_synthetic_id.wrapping_add(1);
                 }
                 sio.header_id = next_synthetic_id;
@@ -325,7 +328,7 @@ fn connect_root_wmi() -> Option<IWbemServices> {
     }
 }
 
-fn read_wmi_string(access: &IWbemObjectAccess, prop_name: PCWSTR) -> Option<String> {
+pub(crate) fn read_wmi_string(access: &IWbemObjectAccess, prop_name: PCWSTR) -> Option<String> {
     unsafe {
         let mut cim_type = 0i32;
         let mut handle = 0i32;

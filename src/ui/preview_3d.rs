@@ -199,7 +199,7 @@ impl OrbitCamera {
         yaw: f32,
         pitch: f32,
     ) -> Self {
-        let w = stage_w.max(420.0);
+        let w = stage_w.max(260.0);
         let h = stage_h.max(240.0);
         let pitch = pitch.clamp(MIN_PITCH, MAX_PITCH);
         let (sp, cp) = pitch.sin_cos();
@@ -344,6 +344,30 @@ impl OrbitCamera {
         ([a, b, c, d, 0.0, 0.0], p0.x, p0.y, p0.depth)
     }
 
+    /// Variant of [`Self::project_plane_affine`] that rejects near-singular grazing planes
+    /// (`|det| < 0.03`) and normalizes negative-determinant flips so local 2D graphics stay upright.
+    #[inline]
+    pub fn project_plane_upright(
+        &self,
+        center: Vec3,
+        u_axis: Vec3,
+        v_axis: Vec3,
+        local_r: f32,
+        world_r: f32,
+    ) -> Option<([f32; 6], f32, f32)> {
+        let (mut mat, sx, sy, _) =
+            self.project_plane_affine(center, u_axis, v_axis, local_r, world_r);
+        let det = mat[0] * mat[3] - mat[1] * mat[2];
+        if !det.is_finite() || det.abs() < 0.03 {
+            return None;
+        }
+        if det < 0.0 {
+            mat[0] = -mat[0];
+            mat[1] = -mat[1];
+        }
+        Some((mat, sx, sy))
+    }
+
     /// Map normalized interior coordinates `(nx ∈ [0.08..0.92], ny ∈ [0.10..0.90])` to 3D world space.
     #[inline]
     pub fn norm_to_world(&self, nx: f32, ny: f32, z: f32) -> Vec3 {
@@ -456,16 +480,12 @@ pub fn shade_rgb_u8(base_hex: u32, normal: Vec3, is_dark: bool) -> [u8; 3] {
     };
 
     let [br, bg, bb] = unpack_rgb(base_hex);
-    let r = (br as f32 * (amb[0] + kg[0] * key + fg[0] * fill + rg[0] * rim))
-        .round()
-        .clamp(0.0, 255.0) as u8;
-    let g = (bg as f32 * (amb[1] + kg[1] * key + fg[1] * fill + rg[1] * rim))
-        .round()
-        .clamp(0.0, 255.0) as u8;
-    let b = (bb as f32 * (amb[2] + kg[2] * key + fg[2] * fill + rg[2] * rim))
-        .round()
-        .clamp(0.0, 255.0) as u8;
-    [r, g, b]
+    let ch = |base: u8, i: usize| -> u8 {
+        (base as f32 * (amb[i] + kg[i] * key + fg[i] * fill + rg[i] * rim))
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    [ch(br, 0), ch(bg, 1), ch(bb, 2)]
 }
 
 /// Real-time 3D studio Lambertian shaded opaque `Rgba`.
@@ -786,8 +806,72 @@ pub const fn materials_for(is_dark: bool) -> ChassisMaterials {
 }
 
 // ===========================================================================
-// 5. 2D Polygon Hit-Testing & Bounds Helpers
+// 5. 3D Axis-Aligned Quads, Box Topology & 2D Hit-Testing Helpers
 // ===========================================================================
+
+/// Axis-aligned quad on a constant-`z` plane ordered `(x0,y1) -> (x1,y1) -> (x1,y0) -> (x0,y0)`.
+#[inline]
+pub const fn quad_xy(x0: f32, y0: f32, x1: f32, y1: f32, z: f32) -> [Vec3; 4] {
+    [
+        Vec3::new(x0, y1, z),
+        Vec3::new(x1, y1, z),
+        Vec3::new(x1, y0, z),
+        Vec3::new(x0, y0, z),
+    ]
+}
+
+/// Axis-aligned quad on a constant-`x` plane ordered `(y1,z0) -> (y1,z1) -> (y0,z1) -> (y0,z0)`.
+#[inline]
+pub const fn quad_yz(x: f32, y0: f32, y1: f32, z0: f32, z1: f32) -> [Vec3; 4] {
+    [
+        Vec3::new(x, y1, z0),
+        Vec3::new(x, y1, z1),
+        Vec3::new(x, y0, z1),
+        Vec3::new(x, y0, z0),
+    ]
+}
+
+/// Axis-aligned quad on a constant-`y` plane ordered `(x0,z0) -> (x1,z0) -> (x1,z1) -> (x0,z1)`.
+#[inline]
+pub const fn quad_xz(x0: f32, x1: f32, y: f32, z0: f32, z1: f32) -> [Vec3; 4] {
+    [
+        Vec3::new(x0, y, z0),
+        Vec3::new(x1, y, z0),
+        Vec3::new(x1, y, z1),
+        Vec3::new(x0, y, z1),
+    ]
+}
+
+/// Return all 6 faces of an axis-aligned 3D box as `(face_center, outward_normal, quad)`.
+#[inline]
+pub fn box_faces(c: Vec3, h: Vec3) -> [(Vec3, Vec3, [Vec3; 4]); 6] {
+    let (x0, x1) = (c.x - h.x, c.x + h.x);
+    let (y0, y1) = (c.y - h.y, c.y + h.y);
+    let (z0, z1) = (c.z - h.z, c.z + h.z);
+    [
+        (Vec3::new(c.x, y1, c.z), Vec3::Y, quad_xz(x0, x1, y1, z0, z1)),
+        (Vec3::new(c.x, y0, c.z), Vec3::NEG_Y, quad_xz(x0, x1, y0, z1, z0)),
+        (Vec3::new(c.x, c.y, z1), Vec3::Z, quad_xy(x0, y0, x1, y1, z1)),
+        (Vec3::new(c.x, c.y, z0), Vec3::NEG_Z, quad_xy(x1, y0, x0, y1, z0)),
+        (Vec3::new(x1, c.y, c.z), Vec3::X, quad_yz(x1, y0, y1, z1, z0)),
+        (Vec3::new(x0, c.y, c.z), Vec3::NEG_X, quad_yz(x0, y0, y1, z0, z1)),
+    ]
+}
+
+/// Shortest 2D Euclidean distance from point `(px, py)` to line segment `a..b`.
+#[inline]
+pub fn dist_to_segment(px: f32, py: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len_sq = dx * dx + dy * dy;
+    let t = if len_sq > 1e-6 {
+        (((px - a.0) * dx + (py - a.1) * dy) / len_sq).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let cx = a.0 + dx * t;
+    let cy = a.1 + dy * t;
+    ((px - cx) * (px - cx) + (py - cy) * (py - cy)).sqrt()
+}
 
 /// Standard ray-casting point-in-polygon hit-test for arbitrary projected 3D faces.
 pub fn point_in_polygon(px: f32, py: f32, pts: &[(f32, f32)]) -> bool {
@@ -815,22 +899,12 @@ pub fn quad_bounds(pts: &[(f32, f32)]) -> (f32, f32, f32, f32) {
     let Some(&(first_x, first_y)) = pts.first() else {
         return (0.0, 0.0, 0.0, 0.0);
     };
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (first_x, first_y, first_x, first_y);
-    for &(x, y) in &pts[1..] {
-        if x < min_x {
-            min_x = x;
-        }
-        if y < min_y {
-            min_y = y;
-        }
-        if x > max_x {
-            max_x = x;
-        }
-        if y > max_y {
-            max_y = y;
-        }
-    }
-    (min_x, min_y, max_x, max_y)
+    pts[1..].iter().fold(
+        (first_x, first_y, first_x, first_y),
+        |(min_x, min_y, max_x, max_y), &(x, y)| {
+            (min_x.min(x), min_y.min(y), max_x.max(x), max_y.max(y))
+        },
+    )
 }
 
 // ===========================================================================
@@ -869,7 +943,7 @@ mod tests {
         for &props in &test_props {
             let half = chassis_half_extents(props);
             let h = (324.0 * props.height.clamp(0.78, 1.32)).clamp(256.0, 428.0);
-            for &w in &[420.0_f32, 720.0, 920.0, 1280.0] {
+            for &w in &[300.0_f32, 420.0, 720.0, 920.0, 1280.0] {
                 for yaw_deg in (0..360).step_by(30) {
                     let yaw = (yaw_deg as f32).to_radians();
                     for &pitch in &[MIN_PITCH, -0.25, 0.0, DEFAULT_PITCH, 0.65, MAX_PITCH] {
@@ -999,6 +1073,39 @@ mod tests {
         assert!(!point_in_polygon(135.0, 65.0, &diamond));
         assert!(!point_in_polygon(10.0, 10.0, &diamond));
         assert_eq!(quad_bounds(&diamond), (60.0, 60.0, 140.0, 140.0));
-        assert!((angle_diff_rad(PI * 1.9, 0.1).abs() - 0.1 * (2.0 * PI - 0.0) / PI).abs() < 1.0);
+
+        // Exact shortest signed wrap-around angular distance across 0 / 2*PI seam
+        assert!((angle_diff_rad(TAU - 0.1, 0.1) - (-0.2)).abs() < 1e-5);
+        assert!((angle_diff_rad(0.1, TAU - 0.1) - 0.2).abs() < 1e-5);
+        assert!((angle_diff_rad(PI * 1.9, 0.1) - (-0.1 * PI - 0.1)).abs() < 1e-5);
+
+        // Segment distance and grazing-angle upright projection guard
+        assert!((dist_to_segment(5.0, 3.0, (0.0, 0.0), (10.0, 0.0)) - 3.0).abs() < 1e-5);
+        assert!((dist_to_segment(-3.0, 4.0, (0.0, 0.0), (10.0, 0.0)) - 5.0).abs() < 1e-5);
+
+        let half = chassis_half_extents(ChassisProportions::MID_TOWER);
+        let cam_side = OrbitCamera::fit(860.0, 340.0, half, PI * 0.5, 0.0);
+        // Viewing a Z-aligned plane dead-on edge-on at yaw=90 deg, pitch=0 must be rejected cleanly
+        assert!(
+            cam_side
+                .project_plane_upright(Vec3::ZERO, Vec3::X, Vec3::NEG_Y, 24.0, 0.15)
+                .is_none()
+        );
+        // Viewing the same plane from the front 3/4 hero angle succeeds with positive determinant
+        let cam_hero = OrbitCamera::fit(860.0, 340.0, half, DEFAULT_YAW, DEFAULT_PITCH);
+        let (m, _, _) = cam_hero
+            .project_plane_upright(Vec3::ZERO, Vec3::X, Vec3::NEG_Y, 24.0, 0.15)
+            .expect("hero view plane should be invertible");
+        assert!(m[0] * m[3] - m[1] * m[2] > 0.03);
+
+        // Verify all 6 box_faces have unit outward normals matching face center offsets
+        let faces = box_faces(Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.5, 0.4, 0.3));
+        for (fc, normal, quad) in faces {
+            assert!((normal.length() - 1.0).abs() < 1e-5);
+            assert!(fc.sub(Vec3::new(1.0, 2.0, 3.0)).dot(normal) > 0.25);
+            for pt in quad {
+                assert!((pt.sub(fc).dot(normal)).abs() < 1e-5);
+            }
+        }
     }
 }

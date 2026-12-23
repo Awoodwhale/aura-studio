@@ -435,6 +435,15 @@ fn preset_cards_grid() -> impl IntoElement {
     let editing_id: Signal<Option<String>> = signal(None);
     let editing_name: Signal<String> = signal(String::new());
 
+    // Exit inline rename cleanly whenever the user switches scenario/custom filters.
+    effect(move || {
+        let _filter = store::vibe_filter();
+        if editing_id.get_untracked().is_some() {
+            editing_id.set(None);
+            editing_name.set(String::new());
+        }
+    });
+
     view()
         .w_full()
         .grid()
@@ -654,11 +663,13 @@ fn preset_card(
                                                     if store::rename_preset(&commit_id_submit, val)
                                                     {
                                                         editing_id.set(None);
+                                                        editing_name.set(String::new());
                                                     }
                                                 })
                                                 .on_key_press(move |key: &str| {
                                                     if key == "Escape" {
                                                         editing_id.set(None);
+                                                        editing_name.set(String::new());
                                                     }
                                                 })
                                                 .auto_focus(true)
@@ -698,6 +709,7 @@ fn preset_card(
                                                     let next = editing_name.get_untracked();
                                                     if store::rename_preset(&commit_id_btn, &next) {
                                                         editing_id.set(None);
+                                                        editing_name.set(String::new());
                                                     }
                                                 })
                                                 .cursor_pointer()
@@ -730,7 +742,10 @@ fn preset_card(
                                         )
                                         .child(
                                             button()
-                                                .on_press(move || editing_id.set(None))
+                                                .on_press(move || {
+                                                    editing_id.set(None);
+                                                    editing_name.set(String::new());
+                                                })
                                                 .cursor_pointer()
                                                 .size(px(24.0))
                                                 .flex_shrink(0.0)
@@ -1059,6 +1074,7 @@ fn preset_card(
                                                     .on_press(move || {
                                                         if is_renaming.get_untracked() {
                                                             editing_id.set(None);
+                                                            editing_name.set(String::new());
                                                         } else {
                                                             editing_name.set(
                                                                 preset_sig.get_untracked().name,
@@ -1124,6 +1140,7 @@ fn preset_card(
                                                             == Some(del_id.as_ref())
                                                         {
                                                             editing_id.set(None);
+                                                            editing_name.set(String::new());
                                                         }
                                                         store::delete_preset(&del_id);
                                                     })

@@ -36,7 +36,9 @@ use windows::core::{PCSTR, PCWSTR, w};
 use crate::telemetry::bios_fan_curves::{
     BiosFanProfile, FanCurvePoint, fan_header_sort_key, normalize_curve_points,
 };
-use crate::telemetry::motherboard_fans::{MotherboardFanTelemetry, MotherboardSensorsSnapshot};
+use crate::telemetry::motherboard_fans::{
+    MotherboardFanTelemetry, MotherboardSensorsSnapshot, contains_ascii_ci,
+};
 
 /// Minimum time between missing-driver or missing-module re-probes during background polling.
 const PAWNIO_REPROBE_INTERVAL: Duration = Duration::from_secs(15);
@@ -236,7 +238,7 @@ pub(crate) fn find_module_path(filename: &str) -> Option<PathBuf> {
 
 fn read_module_blob(path: &Path) -> Result<Vec<u8>, String> {
     let meta = fs::metadata(path).map_err(|e| format!("Failed to stat module: {e}"))?;
-    if meta.len() == 0 || meta.len() as usize > MAX_MODULE_BYTES {
+    if meta.len() == 0 || meta.len() > MAX_MODULE_BYTES as u64 {
         return Err("Invalid PawnIO module size".to_string());
     }
     fs::read(path).map_err(|e| format!("Failed to read module: {e}"))
@@ -339,19 +341,6 @@ pub fn decode_nuvoton_temp_source(temp_src: u8) -> &'static str {
         0x02 => "CPU",
         _ => "Sensor",
     }
-}
-
-fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return true;
-    }
-    let h = haystack.as_bytes();
-    let n = needle.as_bytes();
-    if n.len() > h.len() {
-        return false;
-    }
-    h.windows(n.len())
-        .any(|w| w.iter().zip(n).all(|(a, b)| a.eq_ignore_ascii_case(b)))
 }
 
 /// Return true when SMBIOS baseboard manufacturer identifies an ASUS motherboard.
@@ -1627,7 +1616,10 @@ impl PawnIoRuntime {
                 }
             }
 
-            let rpm = if (lpc.seen_active_mask & (1u16 << idx)) != 0 {
+            // Only Manual mode (0x00) gates on active RPM; skip unnecessary LPC fan reads on SmartFan IV.
+            let rpm = if (mode_reg & 0x70) != 0x00 {
+                None
+            } else if (lpc.seen_active_mask & (1u16 << idx)) != 0 {
                 Some(1)
             } else {
                 let reg = NCT679X_FAN_COUNT_REGS[idx];

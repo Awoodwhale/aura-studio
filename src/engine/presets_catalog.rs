@@ -838,7 +838,7 @@ define_presets! {
         rec: ("日间清爽办公与北欧白机箱，晴空天蓝、卷云柔白与湛蓝苍穹缓流", "Bright daytime work and white builds—crisp sky blue, cloud white, and azure silk", "日間清爽辦公與北歐白機殼，晴空天藍、卷雲柔白與湛藍蒼穹緩流", "日中の作業や白基調 PC に。澄んだ空色と雲の白、深い青空が穏やかに流れます");
         tip: ("将速度保持在 20–26% 如云卷云舒，工作时毫无视觉干扰", "Keep Speed at 20–26% for tranquil cloud drift that never distracts during focus work", "將速度保持在 20–26% 如雲捲雲舒，工作時毫無視覺干擾", "速度 20–26% で雲がゆっくり流れるような静けさになり、集中作業を妨げません");
     "wled-sakura-breeze" => Ambient, Starlight, ["#FF8FAB", "#FFE5EC", "#4A153B"], &["Nature", "Cozy Desk"], (68, 30, 96, 0, 68);
-        name: ("樱花微风", "Sakura Breeze", "櫻花微風", "桜ブリーズ");
+        name: ("夜樱星芒", "Sakura Starlight", "夜櫻星芒", "夜桜スターライト");
         rec: ("夜樱星芒落瓣氛围，柔粉花瓣与淡绯星光在暮紫夜色中轻盈闪烁", "Evening sakura starlight—blossom pink and pale petal glints twinkling over dusk plum", "夜櫻星芒落瓣氛圍，柔粉花瓣與淡緋星光在暮紫夜色中輕盈閃爍", "夜桜の花びらのような星屑演出。淡い桜色の煌めきが暮れ紫の背景に舞います");
         tip: ("微调柔和度在 60–75% 之间可自由切换落瓣闪烁锐度，夜间 55% 亮度最显温柔", "Adjust Smoothness between 60–75% to tune petal sparkle crispness; 55% feels dreamy at night", "微調柔和度在 60–75% 之間可自由切換落瓣閃爍銳度，夜間 55% 亮度最顯溫柔", "なめらかさ 60–75% で瞬きの繊細さを自在に調整。夜間は輝度 55% が優美です");
     "wled-ocean-coral" => Ambient, GradientFlow, ["#FF6B6B", "#06D6A0", "#073B4C"], &["Nature", "Vaporwave"], (82, 32, 96, 20, 80);
@@ -1767,6 +1767,19 @@ mod tests {
                 assert_eq!(
                     localized_preset_name(lang, "custom-user-1", "My Rig"),
                     "My Rig"
+                );
+            }
+        }
+
+        // Verify all 128 built-in presets have distinct display names in every locale
+        for &lang in ResolvedLang::ALL {
+            let mut seen_names = HashSet::new();
+            for meta in PRESET_CATALOG {
+                let display_name = meta.name(lang);
+                assert!(
+                    seen_names.insert(display_name),
+                    "Duplicate localized preset name {display_name:?} for {lang:?} on preset {}",
+                    meta.id
                 );
             }
         }

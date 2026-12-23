@@ -1,98 +1,19 @@
 //! Native Win32 CPU identity, CPU usage (`GetSystemTimes`), and RAM (`GlobalMemoryStatusEx`)
 //! telemetry. Zero COM, zero WMI, zero kernel drivers.
 
-use std::ffi::{OsStr, OsString};
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
-
 use windows::Win32::Foundation::FILETIME;
-use windows::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
-    RegQueryValueExW,
-};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
-use windows::core::PCWSTR;
-
-fn to_wide(s: &str) -> Vec<u16> {
-    OsStr::new(s)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
-}
 
 /// Read the processor brand string from
 /// `HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0\ProcessorNameString`
 /// (e.g. `"AMD Ryzen 7 9700X 8-Core Processor"` or `"Intel(R) Core(TM) i7-14700K"`).
 pub fn read_cpu_name() -> String {
-    const SUBKEY: &str = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0";
-    const VALUE: &str = "ProcessorNameString";
-
-    unsafe {
-        let wide_subkey = to_wide(SUBKEY);
-        let wide_val = to_wide(VALUE);
-        let mut hkey = HKEY::default();
-        if RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            PCWSTR(wide_subkey.as_ptr()),
-            Some(0),
-            KEY_READ,
-            &mut hkey,
-        )
-        .is_err()
-        {
-            return "Unknown Processor".to_string();
-        }
-
-        let mut val_type = REG_VALUE_TYPE::default();
-        let mut byte_len: u32 = 0;
-        let query_ok = RegQueryValueExW(
-            hkey,
-            PCWSTR(wide_val.as_ptr()),
-            None,
-            Some(&mut val_type),
-            None,
-            Some(&mut byte_len),
-        )
-        .is_ok();
-
-        let result = if query_ok && val_type == REG_SZ && byte_len >= 2 {
-            let mut raw = vec![0u8; byte_len as usize];
-            let mut actual_len = byte_len;
-            if RegQueryValueExW(
-                hkey,
-                PCWSTR(wide_val.as_ptr()),
-                None,
-                Some(&mut val_type),
-                Some(raw.as_mut_ptr()),
-                Some(&mut actual_len),
-            )
-            .is_ok()
-            {
-                let u16_count = (actual_len as usize) / 2;
-                let mut wide = Vec::with_capacity(u16_count);
-                for chunk in raw[..u16_count * 2].chunks_exact(2) {
-                    wide.push(u16::from_le_bytes([chunk[0], chunk[1]]));
-                }
-                let trim_len = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
-                let name = OsString::from_wide(&wide[..trim_len])
-                    .to_string_lossy()
-                    .trim()
-                    .to_string();
-                if name.is_empty() {
-                    "Unknown Processor".to_string()
-                } else {
-                    name
-                }
-            } else {
-                "Unknown Processor".to_string()
-            }
-        } else {
-            "Unknown Processor".to_string()
-        };
-
-        let _ = RegCloseKey(hkey);
-        result
-    }
+    crate::hal::read_hklm_reg_sz(
+        "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+        "ProcessorNameString",
+    )
+    .unwrap_or_else(|| "Unknown Processor".to_string())
 }
 
 /// Logical CPU thread count reported by the OS.

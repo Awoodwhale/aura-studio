@@ -245,6 +245,13 @@ impl TelemetryService {
     /// closed all PawnIO handles and unloaded `PawnIOLib.dll` before invoking the uninstaller.
     pub fn disable_pawnio_and_wait_unload(&self, timeout: Duration) {
         self.set_pawnio_enabled(false);
+        if self.pawnio_active.load(Ordering::Acquire) {
+            {
+                let mut st = self.ctrl.lock().unwrap();
+                st.refresh_requested = true;
+            }
+            self.wake_cv.notify_all();
+        }
         let deadline = Instant::now() + timeout;
         while self.pawnio_active.load(Ordering::Acquire) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(20));
@@ -279,7 +286,7 @@ impl TelemetryService {
                 let mut bios_synced_with_pawnio = false;
 
                 loop {
-                    let (should_poll, force_probe, bios_refresh, pawnio_enabled, pawnio_reprobe) = {
+                    let (force_probe, bios_refresh, pawnio_enabled, pawnio_reprobe) = {
                         let mut st = svc.ctrl.lock().unwrap();
                         while !st.active_polling
                             && !st.refresh_requested
@@ -298,7 +305,7 @@ impl TelemetryService {
                         st.refresh_requested = false;
                         st.bios_refresh_requested = false;
                         st.pawnio_reprobe_requested = false;
-                        (true, forced, bios_req, st.pawnio_enabled, reprobe)
+                        (forced, bios_req, st.pawnio_enabled, reprobe)
                     };
 
                     let pawnio_toggled = pawnio.is_enabled() != pawnio_enabled;
@@ -310,69 +317,65 @@ impl TelemetryService {
                     }
                     svc.pawnio_active.store(pawnio.is_enabled(), Ordering::Release);
 
-                    if should_poll {
-                        let cpu_usage_pct = cpu.sample();
-                        let (ram_used_mb, ram_total_mb, ram_load_pct) =
-                            cpu_mem::read_memory_status();
-                        let gpu = gpu_backend.poll();
-                        let mb = if pawnio_enabled {
-                            let pawnio_snap =
-                                pawnio.poll(force_probe || pawnio_toggled || pawnio_reprobe);
-                            let pawnio_complete = pawnio_snap
-                                .as_ref()
-                                .is_some_and(|s| !s.fans.is_empty() && s.cpu_temp_c.is_some());
-                            if pawnio_complete {
-                                pawnio_snap.unwrap_or_default()
-                            } else {
-                                let usermode = mb_fans.poll(force_probe);
-                                motherboard_fans::merge_pawnio_and_usermode(pawnio_snap, usermode)
-                            }
+                    let cpu_usage_pct = cpu.sample();
+                    let (ram_used_mb, ram_total_mb, ram_load_pct) = cpu_mem::read_memory_status();
+                    let gpu = gpu_backend.poll();
+                    let mb = if pawnio_enabled {
+                        let pawnio_snap =
+                            pawnio.poll(force_probe || pawnio_toggled || pawnio_reprobe);
+                        let pawnio_complete = pawnio_snap
+                            .as_ref()
+                            .is_some_and(|s| !s.fans.is_empty() && s.cpu_temp_c.is_some());
+                        if pawnio_complete {
+                            pawnio_snap.unwrap_or_default()
                         } else {
-                            mb_fans.poll(force_probe)
-                        };
-                        let pawnio_state = pawnio.state().clone();
-                        let pawnio_connected =
-                            matches!(pawnio_state, PawnIoState::Connected { .. });
-                        let need_bios_update = !bios_loaded
-                            || bios_refresh
-                            || pawnio_toggled
-                            || pawnio_reprobe
-                            || (pawnio_connected != bios_synced_with_pawnio);
-                        let updated_bios_profiles = if need_bios_update {
-                            bios_loaded = true;
-                            bios_synced_with_pawnio = pawnio_connected;
-                            let wmi_profiles = bios_fan_curves::read_bios_fan_profiles();
-                            let superio_profiles = if pawnio_enabled && pawnio_connected {
-                                pawnio.read_bios_curves()
-                            } else {
-                                Vec::new()
-                            };
-                            Some(bios_fan_curves::merge_bios_and_superio_profiles(
-                                wmi_profiles,
-                                superio_profiles,
-                            ))
-                        } else {
-                            None
-                        };
-
-                        {
-                            let mut snap = svc.snapshot.lock().unwrap();
-                            snap.cpu_usage_pct = cpu_usage_pct;
-                            snap.cpu_temp_c = mb.cpu_temp_c;
-                            snap.ram_used_mb = ram_used_mb;
-                            snap.ram_total_mb = ram_total_mb;
-                            snap.ram_load_pct = ram_load_pct;
-                            snap.gpu = gpu;
-                            snap.motherboard_fans = mb.fans;
-                            snap.idle_fan_headers = mb.idle_headers;
-                            snap.fan_sensor_source = mb.source;
-                            if let Some(profiles) = updated_bios_profiles {
-                                snap.bios_fan_profiles = profiles;
-                            }
-                            snap.pawnio_state = pawnio_state;
+                            let usermode = mb_fans.poll(force_probe);
+                            motherboard_fans::merge_pawnio_and_usermode(pawnio_snap, usermode)
                         }
-                        svc.poll_seq.fetch_add(1, Ordering::Release);
+                    } else {
+                        mb_fans.poll(force_probe)
+                    };
+                    let pawnio_state = pawnio.state().clone();
+                    let pawnio_connected = matches!(pawnio_state, PawnIoState::Connected { .. });
+                    let need_bios_update = !bios_loaded
+                        || bios_refresh
+                        || pawnio_toggled
+                        || pawnio_reprobe
+                        || (pawnio_connected != bios_synced_with_pawnio);
+                    let updated_bios_profiles = if need_bios_update {
+                        bios_loaded = true;
+                        bios_synced_with_pawnio = pawnio_connected;
+                        let wmi_profiles = bios_fan_curves::read_bios_fan_profiles();
+                        let superio_profiles = if pawnio_enabled && pawnio_connected {
+                            pawnio.read_bios_curves()
+                        } else {
+                            Vec::new()
+                        };
+                        Some(bios_fan_curves::merge_bios_and_superio_profiles(
+                            wmi_profiles,
+                            superio_profiles,
+                        ))
+                    } else {
+                        None
+                    };
+
+                    {
+                        let mut snap = svc.snapshot.lock().unwrap();
+                        snap.cpu_usage_pct = cpu_usage_pct;
+                        snap.cpu_temp_c = mb.cpu_temp_c;
+                        snap.ram_used_mb = ram_used_mb;
+                        snap.ram_total_mb = ram_total_mb;
+                        snap.ram_load_pct = ram_load_pct;
+                        snap.gpu = gpu;
+                        snap.motherboard_fans = mb.fans;
+                        snap.idle_fan_headers = mb.idle_headers;
+                        snap.fan_sensor_source = mb.source;
+                        if let Some(profiles) = updated_bios_profiles {
+                            snap.bios_fan_profiles = profiles;
+                        }
+                        snap.pawnio_state = pawnio_state;
                     }
+                    svc.poll_seq.fetch_add(1, Ordering::Release);
 
                     let st = svc.ctrl.lock().unwrap();
                     if st.shutdown {

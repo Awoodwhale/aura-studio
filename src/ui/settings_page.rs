@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use nsh_base::{SliderValue, button, input, slider, switch};
+use nsh_base::{SliderValue, button, input, slider};
 use nsh_core::keyboard::{KeyCapture, KeyEvent};
 use nsh_core::prelude::*;
 
@@ -16,8 +16,9 @@ use crate::i18n::{self, Language, TextKey, tr};
 use crate::store::{self, HotkeyBindStatus};
 use crate::telemetry::{PawnIoInstallStage, PawnIoState};
 use crate::ui::controls::{
-    action_button, card, cyan_cta_button, pill_badge, refresh_devices_button, section_title,
-    styled_switch, styled_tooltip, surface_button,
+    TogglePalette, action_button, card, cyan_cta_button, divider, pawnio_install_action_button,
+    pawnio_progress_bar, pill_badge, refresh_devices_button, section_title, styled_switch,
+    styled_tooltip, surface_button, toggle_button, toggle_switch,
 };
 use crate::ui::fonts;
 use crate::ui::icons::{
@@ -53,10 +54,6 @@ fn page_header() -> impl IntoElement {
                 .text_xs()
                 .text_color(theme::text_secondary()),
         )
-}
-
-fn divider() -> View {
-    view().w_full().h(px(1.0)).bg(theme::border_subtle())
 }
 
 // ---------------------------------------------------------------------------
@@ -99,43 +96,28 @@ fn general_card() -> impl IntoElement {
                         .gap_1p5()
                         .children(Language::ALL.iter().copied().map(|lang_opt| {
                             let selected = move || store::selected_language() == lang_opt;
-                            button()
-                                .on_press(move || store::set_language(lang_opt))
-                                .cursor_pointer()
-                                .px_2p5()
-                                .py_1()
-                                .rounded(px(7.0))
-                                .border_1()
-                                .border_color(move || {
-                                    if selected() {
-                                        theme::accent_cyan()
-                                    } else {
-                                        theme::border_subtle()
-                                    }
-                                })
-                                .bg(move || {
-                                    if selected() {
-                                        theme::accent_cyan_dim()
-                                    } else {
-                                        theme::bg_surface()
-                                    }
-                                })
-                                .hover(|s| s.bg(theme::bg_hover()))
-                                .active(|s| s.opacity(0.82))
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    text(lang_opt.short_label())
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(move || {
-                                            if selected() {
-                                                theme::accent_cyan()
-                                            } else {
-                                                theme::text_secondary()
-                                            }
-                                        }),
-                                )
+                            toggle_button(
+                                26.0,
+                                7.0,
+                                TogglePalette::cyan_surface(),
+                                selected,
+                                move || store::set_language(lang_opt),
+                            )
+                            .px_2p5()
+                            .active(|s| s.opacity(0.82))
+                            .justify_center()
+                            .child(
+                                text(lang_opt.short_label())
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(move || {
+                                        if selected() {
+                                            theme::accent_cyan()
+                                        } else {
+                                            theme::text_secondary()
+                                        }
+                                    }),
+                            )
                         })),
                 ),
         )
@@ -191,6 +173,10 @@ fn global_hotkey_row() -> impl IntoElement {
     let recorder_ref = element_ref();
     let is_recording = store::is_hotkey_recording;
     let bind_status = store::hotkey_bind_status;
+
+    // Guarantee recording stops (and OS global shortcut re-registers) if Settings unmounts
+    // on page switch or when hiding the main window to the system tray.
+    cleanup(|| store::set_hotkey_recording(false));
 
     view()
         .w_full()
@@ -335,6 +321,8 @@ fn global_hotkey_row() -> impl IntoElement {
                             store::set_hotkey_recording(next);
                             if next {
                                 recorder_ref.focus();
+                            } else {
+                                recorder_ref.blur();
                             }
                         })
                         .on_blur(|| {
@@ -342,7 +330,7 @@ fn global_hotkey_row() -> impl IntoElement {
                                 store::set_hotkey_recording(false);
                             }
                         })
-                        .on_key_down(|ev: &KeyEvent| {
+                        .on_key_down(move |ev: &KeyEvent| {
                             if !store::is_hotkey_recording() || ev.repeat {
                                 return;
                             }
@@ -358,15 +346,19 @@ fn global_hotkey_row() -> impl IntoElement {
                                 HotkeyCaptureOutcome::IgnoreModifierOnly => {}
                                 HotkeyCaptureOutcome::Cancel => {
                                     store::set_hotkey_recording(false);
+                                    recorder_ref.blur();
                                 }
                                 HotkeyCaptureOutcome::Clear => {
                                     store::clear_global_hotkey();
+                                    recorder_ref.blur();
                                 }
                                 HotkeyCaptureOutcome::NeedsModifier => {
                                     store::notify_hotkey_needs_modifier();
                                 }
                                 HotkeyCaptureOutcome::Captured(canonical) => {
-                                    let _ = store::set_global_hotkey(&canonical);
+                                    if store::set_global_hotkey(&canonical) {
+                                        recorder_ref.blur();
+                                    }
                                 }
                             }
                         })
@@ -473,101 +465,75 @@ fn appearance_theme_row() -> impl IntoElement {
         )
 }
 
-fn appearance_theme_pill(mode: AppTheme) -> impl IntoElement {
-    let selected = move || store::app_theme() == mode;
-    let (icon, label_key) = match mode {
-        AppTheme::System => (ICON_MONITOR, TextKey::ThemeSystem),
-        AppTheme::Dark => (ICON_MOON, TextKey::ThemeDark),
-        AppTheme::Light => (ICON_SUN, TextKey::ThemeLight),
-    };
-
-    button()
-        .on_press(move || store::set_app_theme(mode))
-        .cursor_pointer()
-        .px_3()
-        .py_1()
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(move || {
-            if selected() {
-                theme::accent_cyan()
-            } else {
-                theme::transparent()
-            }
-        })
-        .bg(move || {
-            if selected() {
-                theme::accent_cyan_dim()
-            } else {
-                theme::transparent()
-            }
-        })
-        .hover(|s| s.bg(theme::bg_hover()))
-        .active(|s| s.opacity(0.82))
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap_1p5()
-        .child(svg_icon_adaptive_reactive(icon, 13.0, move || {
+fn segmented_pill(
+    icon: Option<&'static str>,
+    label_key: TextKey,
+    tabular: bool,
+    px_wide: bool,
+    selected: impl Fn() -> bool + Copy + 'static,
+    on_click: impl Fn() + 'static,
+) -> impl IntoElement {
+    let mut btn = toggle_button(
+        26.0,
+        6.0,
+        TogglePalette::cyan_transparent(),
+        selected,
+        on_click,
+    )
+    .active(|s| s.opacity(0.82))
+    .justify_center()
+    .gap_1p5();
+    btn = if px_wide { btn.px_3() } else { btn.px_2p5() };
+    if let Some(svg_markup) = icon {
+        btn = btn.child(svg_icon_adaptive_reactive(svg_markup, 13.0, move || {
             if selected() {
                 theme::accent_cyan()
             } else {
                 theme::text_secondary()
             }
-        }))
-        .child(
-            text(move || tr(store::lang(), label_key))
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || {
-                    if selected() {
-                        theme::accent_cyan()
-                    } else {
-                        theme::text_secondary()
-                    }
-                }),
-        )
-}
-
-fn close_behavior_pill(behavior: CloseBehavior, key: TextKey) -> impl IntoElement {
-    let selected = move || store::close_behavior() == behavior;
-    button()
-        .on_press(move || store::set_close_behavior(behavior))
-        .cursor_pointer()
-        .px_3()
-        .py_1()
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(move || {
+        }));
+    }
+    let mut label = text(move || tr(store::lang(), label_key))
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(move || {
             if selected() {
                 theme::accent_cyan()
             } else {
-                theme::transparent()
+                theme::text_secondary()
             }
-        })
-        .bg(move || {
-            if selected() {
-                theme::accent_cyan_dim()
-            } else {
-                theme::transparent()
-            }
-        })
-        .hover(|s| s.bg(theme::bg_hover()))
-        .active(|s| s.opacity(0.82))
-        .items_center()
-        .justify_center()
-        .child(
-            text(move || tr(store::lang(), key))
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(move || {
-                    if selected() {
-                        theme::accent_cyan()
-                    } else {
-                        theme::text_secondary()
-                    }
-                }),
-        )
+        });
+    if tabular {
+        label = label.tabular_nums();
+    }
+    btn.child(label)
+}
+
+fn appearance_theme_pill(mode: AppTheme) -> impl IntoElement {
+    let (icon, label_key) = match mode {
+        AppTheme::System => (ICON_MONITOR, TextKey::ThemeSystem),
+        AppTheme::Dark => (ICON_MOON, TextKey::ThemeDark),
+        AppTheme::Light => (ICON_SUN, TextKey::ThemeLight),
+    };
+    segmented_pill(
+        Some(icon),
+        label_key,
+        false,
+        true,
+        move || store::app_theme() == mode,
+        move || store::set_app_theme(mode),
+    )
+}
+
+fn close_behavior_pill(behavior: CloseBehavior, key: TextKey) -> impl IntoElement {
+    segmented_pill(
+        None,
+        key,
+        false,
+        true,
+        move || store::close_behavior() == behavior,
+        move || store::set_close_behavior(behavior),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -920,7 +886,7 @@ fn font_scale_row() -> impl IntoElement {
                         .step(1.0)
                         .value(move || Some(SliderValue::Single(store::font_scale_pct() as f64)))
                         .on_change(move |next: &SliderValue| {
-                            let pct = next.end().round() as u16;
+                            let pct = next.end().round().clamp(min_pct, max_pct) as u16;
                             store::set_font_scale_pct(pct);
                         })
                         .w_full()
@@ -974,52 +940,20 @@ fn font_scale_row() -> impl IntoElement {
 }
 
 fn font_scale_pill(scale: FontScalePreset) -> impl IntoElement {
-    let selected = move || store::font_scale_pct() == scale.percent();
     let label_key = match scale {
         FontScalePreset::Compact => TextKey::FontScaleCompact,
         FontScalePreset::Standard => TextKey::FontScaleStandard,
         FontScalePreset::Comfortable => TextKey::FontScaleComfortable,
         FontScalePreset::Large => TextKey::FontScaleLarge,
     };
-
-    button()
-        .on_press(move || store::set_font_scale(scale))
-        .cursor_pointer()
-        .px_2p5()
-        .py_1()
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(move || {
-            if selected() {
-                theme::accent_cyan()
-            } else {
-                theme::transparent()
-            }
-        })
-        .bg(move || {
-            if selected() {
-                theme::accent_cyan_dim()
-            } else {
-                theme::transparent()
-            }
-        })
-        .hover(|s| s.bg(theme::bg_hover()))
-        .active(|s| s.opacity(0.82))
-        .items_center()
-        .justify_center()
-        .child(
-            text(move || tr(store::lang(), label_key))
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .tabular_nums()
-                .text_color(move || {
-                    if selected() {
-                        theme::accent_cyan()
-                    } else {
-                        theme::text_secondary()
-                    }
-                }),
-        )
+    segmented_pill(
+        None,
+        label_key,
+        true,
+        false,
+        move || store::font_scale_pct() == scale.percent(),
+        move || store::set_font_scale(scale),
+    )
 }
 
 fn custom_font_section(
@@ -1409,30 +1343,8 @@ fn pawnio_switch_row() -> impl IntoElement {
                         ),
                 )
                 .child(
-                    switch()
-                        .checked(store::pawnio_enabled)
-                        .on_change(|v: &bool| store::set_pawnio_enabled(*v))
-                        .cursor_pointer()
-                        .flex_shrink_0()
-                        .track_style(|s| {
-                            s.w(px(38.0))
-                                .h(px(20.0))
-                                .p(px(2.0))
-                                .rounded_full()
-                                .bg(theme::bg_track())
-                                .border_1()
-                                .border_color(theme::border_default())
-                                .checked(|c| {
-                                    c.bg(theme::accent_cyan())
-                                        .border_color(theme::accent_cyan())
-                                })
-                        })
-                        .thumb_style(|s| {
-                            s.size(px(14.0))
-                                .rounded_full()
-                                .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
-                                .checked(|c| c.translate_x(px(18.0)))
-                        }),
+                    toggle_switch(38.0, store::pawnio_enabled, store::set_pawnio_enabled)
+                        .flex_shrink_0(),
                 ),
         )
         .child(
@@ -1475,19 +1387,7 @@ fn pawnio_switch_row() -> impl IntoElement {
                     .gap_2()
                     .pt_1()
                     .child(when(needs_install_action, move || {
-                        action_button(
-                            move || {
-                                let key = if matches!(stage_sig.get(), PawnIoInstallStage::Failed(_))
-                                {
-                                    TextKey::BtnRetryInstall
-                                } else {
-                                    TextKey::BtnInstallPawnIo
-                                };
-                                tr(store::lang(), key)
-                            },
-                            true,
-                            || store::install_pawnio_async(),
-                        )
+                        pawnio_install_action_button(stage_sig)
                     }))
                     .child(when(can_uninstall, || {
                         surface_button(28.0, 8.0, || store::uninstall_pawnio_async())
@@ -1546,42 +1446,7 @@ fn pawnio_download_progress_panel(stage_sig: Memo<PawnIoInstallStage>) -> impl I
                     .text_color(theme::accent_cyan()),
                 ),
         )
-        .child(
-            view()
-                .w_full()
-                .h(px(6.0))
-                .rounded_full()
-                .bg(theme::bg_track())
-                .overflow_hidden()
-                .child(
-                    view()
-                        .h_full()
-                        .rounded_full()
-                        .bg(theme::accent_cyan())
-                        .w(move || {
-                            let pct = match stage_sig.get() {
-                                PawnIoInstallStage::DownloadingDriver(p)
-                                | PawnIoInstallStage::DownloadingModules(p) => {
-                                    if let Some(pct) = p.effective_percent() {
-                                        pct as f32
-                                    } else if p.downloaded_bytes > 0 {
-                                        let kb = p.downloaded_bytes as f32 / 1024.0;
-                                        (10.0 + 75.0 * (kb / (kb + 1024.0))).clamp(8.0, 88.0)
-                                    } else {
-                                        0.0
-                                    }
-                                }
-                                PawnIoInstallStage::InstallingDriver
-                                | PawnIoInstallStage::Uninstalling => 100.0,
-                                PawnIoInstallStage::Idle | PawnIoInstallStage::Failed(_) => 0.0,
-                            };
-                            percentage(pct.clamp(4.0, 100.0) / 100.0)
-                        })
-                        .transition_all()
-                        .duration(140.0_f32)
-                        .ease_out(),
-                ),
-        )
+        .child(pawnio_progress_bar(stage_sig))
 }
 
 fn pawnio_progress_pill(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement {
@@ -1704,7 +1569,7 @@ fn rendering_switch_row(
 }
 
 // ---------------------------------------------------------------------------
-// Card 3 — Hardware Diagnostics & Service Guard
+// Card 4 — Hardware Diagnostics & Service Guard
 // ---------------------------------------------------------------------------
 
 fn diagnostics_and_guard_card() -> impl IntoElement {

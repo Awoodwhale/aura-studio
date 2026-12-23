@@ -187,28 +187,6 @@ pub fn text_on_primary() -> AdaptiveColor {
 }
 
 // ---------------------------------------------------------------------------
-// Legacy Dark Constants (retained for status_badge & slider accent keys)
-// ---------------------------------------------------------------------------
-
-pub const BG_SURFACE: u32 = DARK_PALETTE.bg_surface;
-pub const BG_ELEVATED: u32 = DARK_PALETTE.bg_elevated;
-
-pub const TEXT_SECONDARY: u32 = DARK_PALETTE.text_secondary;
-pub const TEXT_MUTED: u32 = DARK_PALETTE.text_muted;
-
-pub const ACCENT_CYAN: u32 = DARK_PALETTE.accent_cyan;
-pub const ACCENT_CYAN_DIM: u32 = DARK_PALETTE.accent_cyan_dim;
-pub const ACCENT_VIOLET: u32 = DARK_PALETTE.accent_violet;
-pub const ACCENT_VIOLET_DIM: u32 = DARK_PALETTE.accent_violet_dim;
-pub const ACCENT_PINK: u32 = DARK_PALETTE.accent_pink;
-pub const ACCENT_EMERALD: u32 = DARK_PALETTE.accent_emerald;
-pub const ACCENT_EMERALD_DIM: u32 = DARK_PALETTE.accent_emerald_dim;
-pub const ACCENT_AMBER: u32 = DARK_PALETTE.accent_amber;
-pub const ACCENT_DANGER: u32 = DARK_PALETTE.accent_danger;
-pub const ACCENT_DANGER_DIM: u32 = DARK_PALETTE.accent_danger_dim;
-pub const ACCENT_WARN_DIM: u32 = DARK_PALETTE.accent_warn_dim;
-
-// ---------------------------------------------------------------------------
 // Curated 12 Designer Color Swatches
 // ---------------------------------------------------------------------------
 
@@ -242,11 +220,6 @@ pub fn rgba_u8(r: u8, g: u8, b: u8, a: u8) -> Rgba {
     rgba(((r as u32) << 24) | ((g as u32) << 16) | ((b as u32) << 8) | (a as u32))
 }
 
-/// Pack `(r, g, b)` into an opaque `nsh_core::Color` (`0xRRGGBBFF`).
-pub fn color_u8(r: u8, g: u8, b: u8) -> nsh_core::Color {
-    nsh_core::Color::rgba(r, g, b, 255)
-}
-
 /// Lossless conversion from 8-bit sRGB `(r, g, b)` to NSH `Hsla` (for `nsh_base::color_picker`).
 pub fn rgb_to_hsla(r: u8, g: u8, b: u8) -> Hsla {
     Hsla::from(nsh_core::Color::rgba(r, g, b, 255))
@@ -277,12 +250,6 @@ mod tests {
                 out,
                 [r, g, b],
                 "HSLA round-trip mismatch for swatch {name} ({r}, {g}, {b})"
-            );
-            let packed = color_u8(r, g, b);
-            assert_eq!(
-                packed,
-                nsh_core::Color::rgba(r, g, b, 255),
-                "color_u8 mismatch"
             );
         }
         assert_eq!(hsla_to_rgb(rgb_to_hsla(0, 0, 0)), [0, 0, 0]);

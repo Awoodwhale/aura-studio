@@ -5,9 +5,11 @@
 //! even when the NSH console window is closed/hidden to tray, survives Explorer restarts
 //! (`TaskbarCreated`), and dynamically builds localized right-click menus on every open.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -20,7 +22,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
-    DispatchMessageW, EnumWindows, GetCursorPos, GetMessageW, GetSystemMetrics,
+    DestroyWindow, DispatchMessageW, EnumWindows, GetCursorPos, GetMessageW, GetSystemMetrics,
     GetWindowThreadProcessId, HICON, HMENU, IDI_APPLICATION, IMAGE_ICON, IsIconic,
     IsWindowVisible, LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MF_CHECKED, MF_POPUP, MF_SEPARATOR,
     MF_STRING, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage,
@@ -58,6 +60,33 @@ static PENDING_COMMANDS: OnceLock<Mutex<VecDeque<TrayCommand>>> = OnceLock::new(
 static TRAY_HWND: OnceLock<Mutex<isize>> = OnceLock::new();
 static TASKBAR_CREATED_MSG: OnceLock<u32> = OnceLock::new();
 static STARTED: OnceLock<()> = OnceLock::new();
+static RECONNECT_SCHEDULED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// Snapshot of preset IDs indexed by `(cmd_id - CMD_PRESET_BASE)` for the active popup menu.
+    /// Prevents index drift if presets are added/deleted while the menu is open.
+    static MENU_PRESET_IDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+fn schedule_delayed_reconnect(delay: Duration) {
+    if RECONNECT_SCHEDULED
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    if thread::Builder::new()
+        .name("aura-tray-reconnect".to_string())
+        .spawn(move || {
+            thread::sleep(delay);
+            RECONNECT_SCHEDULED.store(false, Ordering::Release);
+            AuraEngine::global().request_reconnect();
+        })
+        .is_err()
+    {
+        RECONNECT_SCHEDULED.store(false, Ordering::Release);
+    }
+}
 
 fn queue() -> &'static Mutex<VecDeque<TrayCommand>> {
     PENDING_COMMANDS.get_or_init(|| Mutex::new(VecDeque::new()))
@@ -292,6 +321,12 @@ fn run_tray_loop() {
         }
 
         remove_notify_icon(hwnd);
+        if let Some(m) = TRAY_HWND.get() {
+            if let Ok(mut slot) = m.lock() {
+                *slot = 0;
+            }
+        }
+        let _ = DestroyWindow(hwnd);
     }
 }
 
@@ -356,15 +391,18 @@ unsafe fn show_context_menu(hwnd: HWND) {
         append_menu_separator(hmenu);
     }
 
+    let mut menu_preset_ids: Vec<String> = Vec::with_capacity(cfg.presets.len());
     if !cfg.presets.is_empty() {
         // 1. Whole-rig & Custom Presets submenu
         if let Ok(sub_menu) = unsafe { CreatePopupMenu() } {
             let mut builtin_count = 0usize;
-            for (idx, preset) in cfg.presets.iter().enumerate() {
+            for preset in &cfg.presets {
                 if preset.is_builtin() && !preset.gpu_only {
+                    let cmd_id = CMD_PRESET_BASE + menu_preset_ids.len();
+                    menu_preset_ids.push(preset.id.clone());
                     let label = i18n::preset_name(lang, &preset.id, &preset.name);
                     let active = cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
-                    unsafe { append_menu_item(sub_menu, CMD_PRESET_BASE + idx, label, active) };
+                    unsafe { append_menu_item(sub_menu, cmd_id, label, active) };
                     builtin_count += 1;
                 }
             }
@@ -373,11 +411,13 @@ unsafe fn show_context_menu(hwnd: HWND) {
                 unsafe { append_menu_separator(sub_menu) };
             }
 
-            for (idx, preset) in cfg.presets.iter().enumerate() {
+            for preset in &cfg.presets {
                 if !preset.is_builtin() {
+                    let cmd_id = CMD_PRESET_BASE + menu_preset_ids.len();
+                    menu_preset_ids.push(preset.id.clone());
                     let label = i18n::preset_name(lang, &preset.id, &preset.name);
                     let active = cfg.active_preset_id.as_deref() == Some(preset.id.as_str());
-                    unsafe { append_menu_item(sub_menu, CMD_PRESET_BASE + idx, label, active) };
+                    unsafe { append_menu_item(sub_menu, cmd_id, label, active) };
                 }
             }
 
@@ -393,12 +433,14 @@ unsafe fn show_context_menu(hwnd: HWND) {
         // 2. Dedicated GPU-Exclusive Presets submenu
         if cfg.presets.iter().any(|p| p.gpu_only) {
             if let Ok(gpu_menu) = unsafe { CreatePopupMenu() } {
-                for (idx, preset) in cfg.presets.iter().enumerate() {
+                for preset in &cfg.presets {
                     if preset.gpu_only {
+                        let cmd_id = CMD_PRESET_BASE + menu_preset_ids.len();
+                        menu_preset_ids.push(preset.id.clone());
                         let label = i18n::preset_name(lang, &preset.id, &preset.name);
                         let active =
                             cfg.active_gpu_preset_id.as_deref() == Some(preset.id.as_str());
-                        unsafe { append_menu_item(gpu_menu, CMD_PRESET_BASE + idx, label, active) };
+                        unsafe { append_menu_item(gpu_menu, cmd_id, label, active) };
                     }
                 }
 
@@ -412,6 +454,7 @@ unsafe fn show_context_menu(hwnd: HWND) {
             }
         }
     }
+    MENU_PRESET_IDS.with(|slot| *slot.borrow_mut() = menu_preset_ids);
 
     unsafe {
         append_menu_separator(hmenu);
@@ -481,9 +524,9 @@ unsafe extern "system" fn tray_wnd_proc(
                 }
                 id if id >= CMD_PRESET_BASE => {
                     let idx = id - CMD_PRESET_BASE;
-                    let cfg = AuraEngine::global().config();
-                    if let Some(p) = cfg.presets.get(idx) {
-                        push_cmd(TrayCommand::ApplyPreset(p.id.clone()));
+                    let preset_id = MENU_PRESET_IDS.with(|slot| slot.borrow().get(idx).cloned());
+                    if let Some(pid) = preset_id {
+                        push_cmd(TrayCommand::ApplyPreset(pid));
                     }
                 }
                 _ => {}
@@ -504,10 +547,7 @@ unsafe extern "system" fn tray_wnd_proc(
         WM_POWERBROADCAST => {
             let ev = wparam.0 as u32;
             if ev == PBT_APMRESUMEAUTOMATIC || ev == PBT_APMRESUMESUSPEND {
-                thread::spawn(|| {
-                    thread::sleep(Duration::from_millis(1200));
-                    AuraEngine::global().request_reconnect();
-                });
+                schedule_delayed_reconnect(Duration::from_millis(1200));
             }
         }
         WM_DEVICECHANGE => {
@@ -515,10 +555,7 @@ unsafe extern "system" fn tray_wnd_proc(
                 let eng = AuraEngine::global();
                 let status = eng.status_snapshot();
                 if !status.connected && !eng.config().demo_mode {
-                    thread::spawn(move || {
-                        thread::sleep(Duration::from_millis(500));
-                        eng.request_reconnect();
-                    });
+                    schedule_delayed_reconnect(Duration::from_millis(500));
                 }
             }
         }

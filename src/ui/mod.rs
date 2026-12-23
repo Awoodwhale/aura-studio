@@ -1,4 +1,4 @@
-//! Adaptive Light/Dark SaaS UI shell, 4-page navigation router, smart gated timers,
+//! Adaptive Light/Dark SaaS UI shell, 5-page navigation router, smart gated timers,
 //! dismissible conflict banner, and floating toast overlay.
 
 pub mod about_page;

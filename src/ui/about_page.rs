@@ -7,7 +7,9 @@ use nsh_core::prelude::*;
 
 use crate::i18n::{TextKey, tr};
 use crate::store;
-use crate::ui::controls::{card, cyan_cta_button, pill_badge, section_title, surface_button};
+use crate::ui::controls::{
+    card, cyan_cta_button, divider, pill_badge, section_title, surface_button,
+};
 use crate::ui::icons::{
     ICON_BUG, ICON_COPY, ICON_CUBE, ICON_DEVICES, ICON_EXTERNAL_LINK, ICON_EYE, ICON_FAN,
     ICON_GAUGE, ICON_GITHUB, ICON_GPU, ICON_KEYBOARD, ICON_MOTHERBOARD, ICON_ORBIT, ICON_PRESETS,
@@ -59,10 +61,6 @@ pub fn about_page() -> impl IntoElement {
         .child(capabilities_section_card())
         .child(compatibility_matrix_card())
         .child(bottom_details_row())
-}
-
-fn divider() -> View {
-    view().w_full().h(px(1.0)).bg(theme::border_subtle())
 }
 
 // ---------------------------------------------------------------------------
@@ -261,46 +259,18 @@ fn hero_actions_bar() -> impl IntoElement {
                         theme::accent_cyan(),
                     )),
                 )
-                .child(
-                    surface_button(34.0, 8.0, || {
-                        store::open_external_url(store::GITHUB_RELEASES_URL)
-                    })
-                    .px_3()
-                    .gap_1p5()
-                    .child(svg_icon_adaptive(ICON_TAG, 13.5, theme::text_secondary()))
-                    .child(
-                        text(move || tr(store::lang(), TextKey::AboutBtnReleases))
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::text_primary()),
-                    ),
-                )
-                .child(
-                    surface_button(34.0, 8.0, || {
-                        store::open_external_url(store::GITHUB_ISSUES_URL)
-                    })
-                    .px_3()
-                    .gap_1p5()
-                    .child(svg_icon_adaptive(ICON_BUG, 13.5, theme::text_secondary()))
-                    .child(
-                        text(move || tr(store::lang(), TextKey::AboutBtnIssues))
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::text_primary()),
-                    ),
-                )
-                .child(
-                    surface_button(34.0, 8.0, || store::copy_repo_url())
-                        .px_3()
-                        .gap_1p5()
-                        .child(svg_icon_adaptive(ICON_COPY, 13.0, theme::text_secondary()))
-                        .child(
-                            text(move || tr(store::lang(), TextKey::AboutBtnCopyUrl))
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme::text_primary()),
-                        ),
-                ),
+                .child(hero_secondary_btn(ICON_TAG, 13.5, TextKey::AboutBtnReleases, || {
+                    store::open_external_url(store::GITHUB_RELEASES_URL)
+                }))
+                .child(hero_secondary_btn(ICON_BUG, 13.5, TextKey::AboutBtnIssues, || {
+                    store::open_external_url(store::GITHUB_ISSUES_URL)
+                }))
+                .child(hero_secondary_btn(
+                    ICON_COPY,
+                    13.0,
+                    TextKey::AboutBtnCopyUrl,
+                    store::copy_repo_url,
+                )),
         )
         .child(
             pill_badge(
@@ -309,6 +279,24 @@ fn hero_actions_bar() -> impl IntoElement {
                 theme::bg_surface(),
                 theme::border_default(),
             ),
+        )
+}
+
+fn hero_secondary_btn(
+    icon: &'static str,
+    icon_size: f32,
+    label_key: TextKey,
+    on_click: impl Fn() + 'static,
+) -> impl IntoElement {
+    surface_button(34.0, 8.0, on_click)
+        .px_3()
+        .gap_1p5()
+        .child(svg_icon_adaptive(icon, icon_size, theme::text_secondary()))
+        .child(
+            text(move || tr(store::lang(), label_key))
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::text_primary()),
         )
 }
 

@@ -222,11 +222,9 @@ pub const fn vendor_name_for_pci(pci: PciIdentifiers) -> &'static str {
 }
 
 fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
-        Some(&s[prefix.len()..])
-    } else {
-        None
-    }
+    s.get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        .map(|_| &s[prefix.len()..])
 }
 
 /// Build a clean human-friendly display name for a detected NVIDIA GPU controller
@@ -936,7 +934,6 @@ pub fn open_all() -> (Vec<Box<dyn RgbController>>, Vec<String>) {
     };
 
     let mut controllers: Vec<Box<dyn RgbController>> = Vec::new();
-    let notices: Vec<String> = Vec::new();
 
     for (gpu_idx, gpu_handle) in gpu_handles.into_iter().enumerate() {
         if let Some(ctrl) = NvApiGpuController::probe_gpu(&lib, gpu_idx, gpu_handle) {
@@ -944,7 +941,7 @@ pub fn open_all() -> (Vec<Box<dyn RgbController>>, Vec<String>) {
         }
     }
 
-    (controllers, notices)
+    (controllers, Vec::new())
 }
 
 #[cfg(test)]
@@ -1062,6 +1059,15 @@ mod tests {
         assert_eq!(
             format_short_gpu_zone_name("Gainward GeForce RTX 5070 Ti"),
             "RTX 5070 Ti"
+        );
+        // Multi-byte UTF-8 input must never panic on char boundary checks
+        assert_eq!(
+            format_gpu_display_name("\u{663e}\u{5361} RTX 5070 Ti", "Gainward"),
+            "Gainward \u{663e}\u{5361} RTX 5070 Ti"
+        );
+        assert_eq!(
+            format_short_gpu_zone_name("\u{663e}\u{5361} RTX 5070 Ti"),
+            "\u{663e}\u{5361} RTX 5070 Ti"
         );
 
         assert_eq!(collapse_rgb(&[]), [0, 0, 0]);

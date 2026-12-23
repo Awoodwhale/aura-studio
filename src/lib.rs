@@ -8,6 +8,8 @@ pub mod telemetry;
 pub mod tray_win32;
 pub mod ui;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::desktop::{
@@ -50,8 +52,9 @@ pub fn App() -> impl IntoElement {
     //    and let our CloseBehavior setting decide whether closing hides to tray or exits.
     set_quit_mode(QuitMode::Explicit);
 
-    effect(|| {
-        let appearance = match store::app_theme() {
+    let theme_memo = computed(store::app_theme);
+    effect(move || {
+        let appearance = match theme_memo.get() {
             AppTheme::System => Appearance::System,
             AppTheme::Dark => Appearance::Dark,
             AppTheme::Light => Appearance::Light,
@@ -61,9 +64,10 @@ pub fn App() -> impl IntoElement {
 
     // 2b. Synchronize global UI typography stack (`FONT_SANS`) & text scale reactively.
     //     `tokens()` is read inside `untracked(...)` so calling `set_tokens(...)` never loops.
-    effect(|| {
-        let stack = store::resolved_font_stack();
-        let scale = store::font_scale_factor();
+    let typography_memo = computed(|| (store::resolved_font_stack(), store::font_scale_pct()));
+    effect(move || {
+        let (stack, scale_pct) = typography_memo.get();
+        let scale = (scale_pct as f32) / 100.0;
         let mut next = untracked(|| (*tokens()).clone());
         next.set_font(nsh_core::element::FONT_SANS, stack);
         set_tokens(next);
@@ -71,8 +75,9 @@ pub fn App() -> impl IntoElement {
     });
 
     // 3. Synchronize NSH ambient locale and Win32 tray tooltip on language change.
-    effect(|| {
-        let selected = store::selected_language();
+    let lang_memo = computed(store::selected_language);
+    effect(move || {
+        let selected = lang_memo.get();
         i18n::sync_nsh_locale(selected);
         tray_win32::refresh_tooltip();
     });
@@ -83,7 +88,6 @@ pub fn App() -> impl IntoElement {
             match cmd {
                 TrayCommand::OpenConsole => {
                     store::show_main_window();
-                    AuraEngine::global().set_ui_visible(true);
                     tray_win32::focus_existing_main_window();
                     std::thread::spawn(|| {
                         std::thread::sleep(Duration::from_millis(120));
@@ -99,11 +103,16 @@ pub fn App() -> impl IntoElement {
     });
 
     // 5. Dynamically register the user-configured global lighting toggle shortcut.
-    //    Automatically unregisters the old binding whenever the shortcut changes, is disabled,
-    //    or while the Settings key recorder is actively capturing a new combination.
-    effect(|| {
-        let recording = store::is_hotkey_recording();
-        let hotkey = store::global_hotkey();
+    //    Memoized on `(recording, hotkey)` so unrelated config writes (slider drags, preset
+    //    clicks, or power toggles) never unregister/re-register the OS hotkey. A monotonic
+    //    generation counter prevents stale async answers from superseded registrations from
+    //    overwriting `HotkeyBindStatus`.
+    let hotkey_memo = computed(|| (store::is_hotkey_recording(), store::global_hotkey()));
+    let hotkey_bind_gen = Rc::new(Cell::new(0u64));
+    effect(move || {
+        let gen_id = hotkey_bind_gen.get().wrapping_add(1);
+        hotkey_bind_gen.set(gen_id);
+        let (recording, hotkey) = hotkey_memo.get();
         if recording {
             return;
         }
@@ -115,9 +124,10 @@ pub fn App() -> impl IntoElement {
             store::toggle_power();
         });
         let expected = hotkey.clone();
+        let bind_gen_check = Rc::clone(&hotkey_bind_gen);
         spawn(async move {
             let ok = answer.await;
-            if store::global_hotkey_untracked() == expected && !store::is_hotkey_recording() {
+            if bind_gen_check.get() == gen_id && store::global_hotkey_untracked() == expected {
                 store::set_hotkey_bind_status(if ok {
                     store::HotkeyBindStatus::Active
                 } else {
@@ -132,7 +142,6 @@ pub fn App() -> impl IntoElement {
         loop {
             let _ = next_second_instance().await;
             store::show_main_window();
-            AuraEngine::global().set_ui_visible(true);
             tray_win32::focus_existing_main_window();
         }
     });

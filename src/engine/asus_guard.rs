@@ -66,7 +66,7 @@ fn run_sc_hidden(args: &[&str]) -> Result<std::process::Output, String> {
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("无法调用 sc.exe: {e}"))
+        .map_err(|e| format!("Failed to invoke sc.exe: {e}"))
 }
 
 /// Parses `sc.exe query <service>` output across Windows locales.
@@ -180,7 +180,7 @@ pub fn stop_lighting_service_now() -> Result<(), String> {
                     }
                     WIN32_ERROR_ACCESS_DENIED => {
                         return Err(
-                            "权限不足：停止 LightingService 需要管理员权限。请以管理员身份运行 Aura Studio，或运行 scripts/switch_from_asus.ps1 -Mode DisableLightingOnly。"
+                            "Access denied: stopping LightingService requires Administrator privileges. Run Aura Studio as Administrator or run scripts/switch_from_asus.ps1 -Mode DisableLightingOnly."
                                 .to_string(),
                         );
                     }
@@ -191,10 +191,10 @@ pub fn stop_lighting_service_now() -> Result<(), String> {
                             .trim()
                             .to_string();
                         if detail.is_empty() {
-                            return Err(format!("停止 LightingService 失败 (退出码 {code})"));
+                            return Err(format!("Failed to stop LightingService (exit code {code})"));
                         }
                         return Err(format!(
-                            "停止 LightingService 失败 (退出码 {code}): {detail}"
+                            "Failed to stop LightingService (exit code {code}): {detail}"
                         ));
                     }
                 }
@@ -215,7 +215,8 @@ pub fn stop_lighting_service_now() -> Result<(), String> {
         }
     }
 
-    Err("已发送停止指令，但 LightingService 仍在退出中，请稍后重试或重新连接控制器。".to_string())
+    Err("Stop command sent, but LightingService is still shutting down; please retry or reconnect."
+        .to_string())
 }
 
 #[cfg(test)]

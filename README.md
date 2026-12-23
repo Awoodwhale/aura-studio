@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/UI-Direct2D_Native-06B6D4?style=flat-square" alt="Direct2D Native" />
   <img src="https://img.shields.io/badge/Default-Pure_User--Mode-10B981?style=flat-square" alt="Pure User-Mode Default" />
   <img src="https://img.shields.io/badge/Anti--Cheat-Safe_by_Default-22C55E?style=flat-square" alt="Anti-Cheat Safe by Default" />
-  <img src="https://img.shields.io/badge/Presets-86_Built--in-8B5CF6?style=flat-square" alt="86 Built-in Presets" />
+  <img src="https://img.shields.io/badge/Presets-128_Built--in-8B5CF6?style=flat-square" alt="128 Built-in Presets" />
   <img src="https://img.shields.io/badge/UI_Languages-4-EC4899?style=flat-square" alt="4 Languages" />
 </p>
 
@@ -44,7 +44,7 @@
 
 <img src="docs/screenshots/studio-dark.png" alt="Aura Studio Dark Mode — Lighting Studio" width="100%" />
 
-<sub><em>Native Direct2D interface in Dark mode — interactive 3D chassis preview and 14 lighting modes.</em></sub>
+<sub><em>Native Direct2D interface in Dark mode — interactive 360° 3D orbit chassis preview and 14 lighting modes.</em></sub>
 
 </div>
 
@@ -62,8 +62,8 @@ Most vendor RGB suites expect you to install hundreds of megabytes of software, 
 | **Footprint & background load** | Hundreds of MB to several GB; 7–10 persistent services, telemetry, and scheduled tasks | **Single standalone executable**; pauses UI & telemetry timers while hidden in the tray |
 | **Kernel drivers & anti-cheat** | Commonly ship `WinRing0` / `AsIO3` Ring-0 drivers that conflict with anti-cheat or cause BSODs | **Pure user-mode by default** (`pawnio_enabled = false`), zero Ring-0 driver loaded; safe for ACE, Vanguard, FACEIT, EAC, and BattlEye |
 | **UI runtime** | Heavy WebView / Electron wrapper; slow cold start and sluggish color pickers | **Native Rust + Direct2D**; instant open, stops canvas redraws when collapsed or off-tab |
-| **Multi-device timing** | Motherboard headers and GPU drift out of phase during breathing/pulse effects | **Shared 30 FPS clock**; all 86 built-in presets lock phase between case fans and GPU |
-| **Editing workflow** | Blind guessing over "Channel 1 / Channel 2", hard to undo bad tweaks | **Interactive 3D chassis preview**, **Preview-Only Sandbox**, and **1-click Reset Default** |
+| **Multi-device timing** | Motherboard headers and GPU drift out of phase during breathing/pulse effects | **Shared 30 FPS clock**; all 128 built-in presets lock phase between case fans and GPU |
+| **Editing workflow** | Blind guessing over "Channel 1 / Channel 2", hard to undo bad tweaks | **360° 3D orbit chassis preview**, **Preview-Only Sandbox**, and **1-click Reset Default** |
 | **Mixed hardware** | Separate motherboard and GPU apps fighting over control | **ASUS Aura USB motherboards + supported NVIDIA RTX GPUs** in one console, plus built-in Demo Mode |
 
 ---
@@ -73,28 +73,28 @@ Most vendor RGB suites expect you to install hundreds of megabytes of software, 
 
 ### Light & Dark Themes (Lighting Studio)
 
-Supports **Dark**, **Light**, and **Follow System** themes with a native Windows 11 frameless titlebar. The left navigation rail collapses to a `64px` icon strip for narrow windows.
+Supports **Dark**, **Light**, and **Follow System** themes with a centered Windows 11 frameless window (`40pt` titlebar) and a collapsible `64px` icon rail. The pure-Rust 3D orbit chassis automatically switches between an **Obsidian Black** build in Dark Mode and a **Snow-White panoramic** build in Light Mode.
 
 <table>
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/studio-dark.png" alt="Aura Studio Dark Mode — Lighting Studio" width="100%" /><br />
-      <sub><strong>Dark Mode</strong> · Low-glare workspace with live 3D chassis preview and 14 effect modes</sub>
+      <sub><strong>Dark Mode</strong> · Low-glare workspace with Obsidian 3D orbit chassis and 14 effect modes</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/studio-light.png" alt="Aura Studio Light Mode — Lighting Studio" width="100%" /><br />
-      <sub><strong>Light Mode</strong> · High-contrast daylight palette matching Windows 11</sub>
+      <sub><strong>Light Mode</strong> · High-contrast daylight palette with Snow-White panoramic 3D build</sub>
     </td>
   </tr>
 </table>
 
-### Preset Gallery (86 Built-in Themes & Tuning Guide)
+### Preset Gallery (128 Built-in Themes & Tuning Guide)
 
-Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gaming, focus, cinema, ambient, stealth, reactive) plus a built-in **Lighting Guide** with 8 tested recipes and 5 tuning tips. Every pulsing preset ships with locked phase across fans and GPU.
+Includes **128 built-in presets** across 7 categories (**78 whole-rig / fan / dual-zone** + **50 GPU-exclusive RTX** themes) plus a built-in **Lighting Guide** with 8 tested recipes and 5 tuning tips. Every pulsing preset locks phase across fans and GPU, and custom presets support **inline renaming**.
 
 <div align="center">
   <img src="docs/screenshots/presets.png" alt="Aura Studio Preset Gallery" width="100%" /><br />
-  <sub><strong>Presets Page</strong> · Live palette swatches, category filters, GPU-only apply, and custom preset saving</sub>
+  <sub><strong>Presets Page</strong> · Live palette swatches, category filters, GPU-only apply, and custom preset save &amp; inline rename</sub>
 </div>
 
 ### Devices, AIO Pump & Read-Only BIOS Fan Curves
@@ -107,22 +107,22 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/devices-curves.png" alt="Aura Studio Read-Only BIOS Q-Fan Curves" width="100%" /><br />
-      <sub><strong>Read-Only BIOS Fan Curves</strong> · Hardware SmartFan IV &amp; ASUS BIOS Q-Fan curves with live CPU temperature crosshair</sub>
+      <sub><strong>Read-Only BIOS Fan Curves</strong> · Full 10-point Nuvoton SmartFan IV &amp; ASUS BIOS Q-Fan <code>20°C–100°C</code> plots with live CPU temperature crosshair</sub>
     </td>
   </tr>
 </table>
 
-### Typography, Settings & About
+### Typography, Settings & Dedicated About Page
 
 <table>
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings.png" alt="Aura Studio Typography and Settings" width="100%" /><br />
-      <sub><strong>General &amp; Typography</strong> · Theme, 4 languages, tray behavior, 5 curated font presets with live preview, global text scale, and custom font import</sub>
+      <sub><strong>General &amp; Typography</strong> · Theme, 4 languages, customizable global hotkey recorder, 5 curated font presets, <code>80%–135%</code> scale slider, and custom font import</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings-about.png" alt="Aura Studio Diagnostics and About Showcase" width="100%" /><br />
-      <sub><strong>Diagnostics &amp; About</strong> · Controller diagnostics, ASUS service guard, and open-source project showcase with quick repository links</sub>
+      <sub><strong>Diagnostics &amp; About</strong> · Controller diagnostics, ASUS service guard, and a dedicated 5th sidebar About page with live shortcut &amp; repository links</sub>
     </td>
   </tr>
 </table>
@@ -132,19 +132,19 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
 <a id="features"></a>
 ## Features
 
-- **Interactive 3D Chassis Preview**
-  - Click any fan bank, AIO pump, LED strip, or GPU directly in the 3D preview to edit that zone instead of guessing header numbers.
+- **Interactive 360° 3D Orbit Chassis Preview**
+  - Pure-Rust perspective 3D engine rendered natively on Direct2D: drag to orbit a full **360° yaw** and tilt **pitch** freely, toggle the floating **Auto-Orbit** turntable or **Reset View** in the corner HUD, and watch the chassis shift automatically between an **Obsidian build** (Dark Mode) and a **Snow-White panoramic build** (Light Mode).
+  - Click any fan bank, AIO pump, LED strip, or GPU directly from any angle to edit that zone instead of guessing header numbers.
   - Toggle **Edit Layout** to drag components to match your physical case, switch fan mounts (top radiator, side/bottom/front intake, rear exhaust), and switch between horizontal and vertical GPU mounts.
-  - Drag the chassis edges to resize proportions freely, or pick one of three quick ratios (**Compact**, **Mid Tower**, **Wide Showcase**). All case fans render at a uniform 120mm physical scale.
-  - Canvas redraws stop automatically when collapsed, off the Studio page, or set to Static/Off.
+  - Drag chassis edges to resize proportions freely, or pick one of three quick ratios (**Compact**, **Mid Tower**, **Wide Showcase**). Canvas redraws stop automatically when collapsed, off the Studio page, or set to Static/Off.
 
-- **14 Lighting Effects & 86 Synced Presets**
+- **14 Lighting Effects & 128 Synced Presets**
   - **14 modes**:
     - *Base*: Static, Breathing, Color Cycle, Off
     - *Ambient*: Aurora Silk, Gradient Wave, Plasma Flow, Starlight
     - *Dynamic*: Rainbow Wave, Neon Pulse, Comet, Cyber Ember
     - *Reactive*: **Temperature Sync** (tracks GPU temp or CPU load), **Audio Reactive** (tracks system output peaks via Windows WASAPI)
-  - **86 built-in presets**: Includes whole-rig themes, dual-zone fan/GPU split themes, and 32 **GPU-exclusive** presets (which update only the GPU by default, with a one-click option to sync the whole rig).
+  - **128 built-in presets**: **78 whole-rig, fan, and dual-zone** presets plus **50 GPU-exclusive RTX** presets (which update only the GPU by default, with a one-click option to sync the whole rig). Custom presets can be saved, **renamed inline**, or deleted directly in the gallery.
 
 - **Color Studio, Preview Sandbox & 1-Click Reset**
   - 3-stop palette editing (Primary / Secondary / Accent), 2D HSB picker, hue bar, Hex input, 12 swatches, and a live waveform strip.
@@ -154,13 +154,13 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
 
 - **Pure User-Mode by Default, BIOS Q-Fan Readout & 1-Click Optional PawnIO**
   - By default (`pawnio_enabled = false`), Aura Studio uses only Windows inbox `HidUsb.sys`, NVIDIA `nvapi64.dll` / `nvml.dll`, DXGI / AMD ADL2, WASAPI, read-only HWiNFO64 Shared Memory / LHM WMI, and read-only ASUS BIOS Q-Fan WMI (`root\wmi\ASUSManagement` via inbox `wmiacpi.sys`). **Zero Ring-0 kernel driver is installed or loaded**, keeping it safe with Tencent ACE, Riot Vanguard, FACEIT, EAC, and BattlEye.
-  - On supported ASUS motherboards, **Devices** displays **read-only BIOS Q-Fan curves** without admin rights (per-header PWM/DC/AUTO mode, profile, temp source, min RPM limit, and a live temperature-to-duty plot — zero writes to BIOS, queried only at startup and on refresh). When PawnIO is enabled, it also merges read-only Nuvoton SuperIO SmartFan IV curves, maps ASUS `AIO_PUMP` headers accurately with live PWM duty %, and groups configured `0 RPM` headers into a compact idle strip.
+  - On supported ASUS motherboards, **Devices** displays **read-only BIOS Q-Fan curves** without admin rights (per-header PWM/DC/AUTO mode, profile, temp source, min RPM limit, and a `20°C–100°C` Direct2D temperature-to-duty plot — zero writes to BIOS, queried only at startup and on refresh). When PawnIO is enabled, it merges full **10-point Nuvoton `NCT6701D` SmartFan IV** hardware curves, maps ASUS `AIO_PUMP` headers accurately with live PWM duty %, and groups configured `0 RPM` headers into a compact idle strip.
   - Want direct CPU temperature and motherboard/case fan RPM without running HWiNFO64? Flip the **PawnIO** switch ON in **Settings** (or click **Auto-Install PawnIO**): Aura Studio automatically downloads the official signed `PawnIO_setup.exe` and `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) with a **real-time download progress bar** (percentage, MB progress, and speed), verifies the Authenticode signature, and installs via a standard Windows UAC prompt. Settings also includes a 1-click **Uninstall Driver** button to remove PawnIO cleanly anytime.
 
-- **Native Desktop Convenience & Custom Typography**
-  - **Dark / Light / System** themes, **4 UI languages** (English, Simplified Chinese, Traditional Chinese, Japanese; auto-detects Windows locale by default), and a redesigned **Settings → About** showcase with quick GitHub / Releases / Issues links.
-  - Default **Segoe UI Variable + Noto Sans SC** typography with crisp Medium-weight CJK rendering, **5 built-in font presets**, global text scale (`92%`–`115%`), a searchable Windows system font picker, and local `.ttf` / `.otf` font import.
-  - Global **`Ctrl + Alt + L`** hotkey toggles all lighting on or off from any window or fullscreen game.
+- **Native Desktop Convenience, Custom Hotkey & Typography**
+  - **Dark / Light / System** themes, **4 UI languages** (English, Simplified Chinese, Traditional Chinese, Japanese; auto-detects Windows locale), centered primary-display startup window, and a **dedicated About sidebar page** (5th navigation tab) with capability summary, hardware matrix, and quick GitHub / Releases / Issues links.
+  - Default **Segoe UI Variable + Noto Sans SC** typography with crisp Medium-weight CJK rendering, **5 built-in font presets**, a **continuous `80%–135%` global font scale slider** alongside 4 quick presets (`92%` / `100%` / `108%` / `115%`), a searchable Windows system font picker, and local `.ttf` / `.otf` font import.
+  - **Customizable global lighting hotkey** (default **`Ctrl + Alt + L`**): record any modifier combo or `F1–F24` key in **Settings → General** with live OS re-binding, conflict detection, and dynamic sync in the tray menu and About page.
   - Native Win32 system tray with quick preset switching, optional `--minimized` autostart, automatic recovery after sleep/wake or USB reconnect, and taskbar restart resilience.
 
 ---
@@ -174,7 +174,7 @@ Includes **86 built-in presets** across 7 categories (**32 GPU-exclusive**, gami
 | **GPU RGB** | **NVIDIA RTX GPUs** using Gainward / GALAX / Palit `0x51` and Palit / Gainward `0x49` I2C protocols (verified on Gainward RTX 5070 Ti `10B0:205C`). | Pure user-mode dynamic `nvapi64.dll` at 100 kHz I2C. Requires both PCI ID and read-only MCU register fingerprint match before writing; writes live RAM only (never flashes EEPROM). |
 | **GPU Telemetry** | **NVIDIA** (temp, load, power, VRAM, per-fan RPM & zero-RPM detection)<br>**AMD Radeon / Intel** (basic info via DXGI; AMD edge temp, load, and fan RPM via ADL2) | Pure user-mode `nvml.dll` (no admin needed), falling back to Windows DXGI + dynamic `atiadlxx.dll`. |
 | **CPU Temp & Case / Cooler Fans** | Motherboard CPU, AIO pump, and chassis fan headers + CPU package temp | **Default (pure user-mode)**: **HWiNFO64 Shared Memory** (`< 0.05 ms`, anti-cheat safe) or **LibreHardwareMonitor / OpenHardwareMonitor WMI**.<br>**Optional opt-in (`Settings → PawnIO`)**: Toggle ON to automatically download (with a real-time progress bar), Authenticode-verify, and install the official signed **PawnIO** driver (`PawnIO_setup.exe`) and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) for direct reads without HWiNFO64, with 1-click **Uninstall Driver** in Settings. |
-| **BIOS Q-Fan Curves (Read-Only)** | Supported ASUS motherboards (`CPU_FAN`, `CHA_FAN1–4`, `AIO_PUMP`, `W_PUMP+`, etc.) | Pure user-mode read-only WMI (`root\wmi\ASUSManagement` via inbox `wmiacpi.sys`, no admin required, zero writes), merged with read-only Nuvoton SuperIO SmartFan IV hardware curves and live PWM duty % when PawnIO is enabled. |
+| **BIOS Q-Fan Curves (Read-Only)** | Supported ASUS motherboards (`CPU_FAN`, `CHA_FAN1–4`, `AIO_PUMP`, `W_PUMP+`, etc.) | Pure user-mode read-only WMI (`root\wmi\ASUSManagement` via inbox `wmiacpi.sys`, no admin required, zero writes), merged with full 10-point Nuvoton `NCT6701D` SuperIO SmartFan IV hardware curves and live PWM duty % when PawnIO is enabled. |
 | **No Hardware / Offline Tryout** | Any 64-bit Windows 10 / 11 PC | Built-in **Virtual Demo Mode** (3 motherboard ARGB zones + 1 virtual RTX 5070 Ti), enabled automatically if no supported controller is found or manually in Settings. |
 
 ---
@@ -300,7 +300,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode Re
 <summary><strong>4. Where are settings stored and how do I back them up?</strong></summary>
 <br />
 
-All settings—effects, custom presets, 3D chassis proportions and layout, LED counts, theme, typography, language, and the `pawnio_enabled` toggle—live in one plain JSON file:
+All settings—effects, custom presets, 3D chassis proportions and layout, LED counts, theme, typography & font scale, custom global hotkey, language, and the `pawnio_enabled` toggle—live in one plain JSON file:
 
 ```text
 %APPDATA%\AuraStudio\config.json
@@ -328,13 +328,13 @@ Yes. Built-in **Virtual Demo Mode** simulates 3 motherboard ARGB zones plus an R
 ```mermaid
 flowchart LR
     subgraph UI["Native Desktop Layer (Windows User-Mode)"]
-        NSH["NSH Direct2D UI (3D Chassis & 4 Pages)"]
-        TRAY["Win32 Tray + Ctrl+Alt+L"]
+        NSH["NSH Direct2D UI (3D Orbit Chassis & 5 Pages)"]
+        TRAY["Win32 Tray + Global Hotkey"]
     end
 
     subgraph CORE["State & Lighting Engine"]
         STORE["AppStore Signals (Live Sync & Preview Sandbox)"]
-        ENGINE["AuraEngine (30 FPS / Gamma 2.2 / 86 Presets)"]
+        ENGINE["AuraEngine (30 FPS / Gamma 2.2 / 128 Presets)"]
     end
 
     subgraph HAL["Hardware Abstraction Layer (User-Mode)"]
@@ -397,14 +397,14 @@ aura-studio/
 │   └── switch_from_asus.ps1         # Reversible ASUS service & scheduled task switcher
 ├── src/
 │   ├── main.rs                      # Windows GUI entrypoint (no console window)
-│   ├── lib.rs                       # Root App component, tray bridge, Ctrl+Alt+L, single-instance wake
-│   ├── store.rs                     # Reactive AppStore, preview sandbox, preset reset, async refresh
+│   ├── lib.rs                       # Root App component, tray bridge, customizable global hotkey, centered window, single-instance wake
+│   ├── store.rs                     # Reactive AppStore (26 signals), sandbox, preset reset/rename, font scale, async refresh
 │   ├── i18n.rs                      # 4-language translations (EN / zh-CN / zh-TW / JA) & OS locale detection
-│   ├── tray_win32.rs                # Dedicated Win32 tray thread, preset menus, power/USB reconnect
+│   ├── tray_win32.rs                # Dedicated Win32 tray thread, dynamic hotkey menu, presets, power/USB reconnect
 │   ├── hal/                         # ASUS Aura USB HID, NVIDIA NVAPI I2C, Virtual Demo controllers
-│   ├── engine/                      # 30 FPS engine, 14 effects, Gamma 2.2 LUT, 86 presets, ASUS guard
-│   ├── telemetry/                   # NVML/ADL2/DXGI, CPU/RAM, HWiNFO64 SM2, LHM WMI, ASUS BIOS Q-Fan WMI, WASAPI, optional PawnIO & auto-installer
-│   └── ui/                          # Frameless titlebar, collapsible sidebar, 3D chassis canvas, 4 pages
+│   ├── engine/                      # 30 FPS engine, 14 effects, Gamma 2.2 LUT, 128 presets, ASUS guard
+│   ├── telemetry/                   # NVML/ADL2/DXGI, CPU/RAM, HWiNFO64 SM2, LHM WMI, ASUS BIOS Q-Fan WMI, WASAPI, optional PawnIO (incl. 10-pt SmartFan IV)
+│   └── ui/                          # Frameless titlebar, collapsible sidebar, pure-Rust 3D orbit chassis (preview + preview_3d), 5 pages (incl. About)
 ├── build.rs                         # Win32 icon & PE version metadata embedding
 ├── Cargo.toml                       # Rust 2024 package manifest
 ├── README.md                        # English README (default)

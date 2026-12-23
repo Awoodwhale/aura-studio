@@ -246,20 +246,24 @@ impl AuraUsbController {
         timeout_ms: u32,
         op: &str,
     ) -> Result<(), String> {
-        let res = if io_res.is_ok() {
-            Ok(())
-        } else {
-            let err = unsafe { GetLastError() };
-            if err == ERROR_IO_PENDING {
-                if unsafe { WaitForSingleObject(ev, timeout_ms) } == WAIT_OBJECT_0 {
-                    unsafe { GetOverlappedResult(self.handle, ov, transferred, false) }
-                        .map_err(|e| format!("HID overlapped {op} failed: {e}"))
+        let res = match io_res {
+            Ok(()) => Ok(()),
+            Err(io_err) => {
+                let last_err = unsafe { GetLastError() };
+                if io_err.code() == ERROR_IO_PENDING.to_hresult() || last_err == ERROR_IO_PENDING {
+                    if unsafe { WaitForSingleObject(ev, timeout_ms) } == WAIT_OBJECT_0 {
+                        unsafe { GetOverlappedResult(self.handle, ov, transferred, false) }
+                            .map_err(|e| format!("HID overlapped {op} failed: {e}"))
+                    } else {
+                        // Cancel pending overlapped I/O and wait for the kernel to finish
+                        // referencing stack-owned OVERLAPPED and I/O buffers before returning.
+                        let _ = unsafe { CancelIo(self.handle) };
+                        let _ = unsafe { GetOverlappedResult(self.handle, ov, transferred, true) };
+                        Err(format!("HID {op} timed out"))
+                    }
                 } else {
-                    let _ = unsafe { CancelIo(self.handle) };
-                    Err(format!("HID {op} timed out"))
+                    Err(format!("HID {op} error: {io_err}"))
                 }
-            } else {
-                Err(format!("HID {op} error: {err:?}"))
             }
         };
         let _ = unsafe { CloseHandle(ev) };
@@ -777,13 +781,15 @@ fn enumerate_aura_candidates() -> Result<Vec<HidCandidate>, String> {
                 Some(&mut req_size),
                 None,
             );
-            if req_size == 0 {
+            let min_detail_size = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>();
+            if (req_size as usize) < min_detail_size {
                 continue;
             }
 
-            let mut buf = vec![0u8; req_size as usize];
+            // Allocate a 4-byte aligned buffer matching SP_DEVICE_INTERFACE_DETAIL_DATA_W.
+            let mut buf = vec![0u32; (req_size as usize).div_ceil(4)];
             let detail_ptr = buf.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
-            (*detail_ptr).cbSize = std::mem::size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+            (*detail_ptr).cbSize = min_detail_size as u32;
 
             if SetupDiGetDeviceInterfaceDetailW(
                 dev_info,
@@ -799,16 +805,21 @@ fn enumerate_aura_candidates() -> Result<Vec<HidCandidate>, String> {
             }
 
             let path_ptr = ptr::addr_of!((*detail_ptr).DevicePath) as *const u16;
-            let mut len = 0usize;
-            while *path_ptr.add(len) != 0 {
-                len += 1;
+            let path_offset = std::mem::offset_of!(SP_DEVICE_INTERFACE_DETAIL_DATA_W, DevicePath);
+            let max_u16s = (req_size as usize).saturating_sub(path_offset) / 2;
+            let raw_wide = std::slice::from_raw_parts(path_ptr, max_u16s);
+            let len = raw_wide.iter().position(|&c| c == 0).unwrap_or(max_u16s);
+            if len == 0 {
+                continue;
             }
-            let path = OsString::from_wide(std::slice::from_raw_parts(path_ptr, len))
+            let path = OsString::from_wide(&raw_wide[..len])
                 .to_string_lossy()
                 .into_owned();
 
             // Query HID metadata with desired_access = 0 (works even if another handle is open)
-            let wide_path = std::slice::from_raw_parts(path_ptr, len + 1);
+            let mut wide_path = Vec::with_capacity(len + 1);
+            wide_path.extend_from_slice(&raw_wide[..len]);
+            wide_path.push(0);
             let Ok(h) = CreateFileW(
                 PCWSTR(wide_path.as_ptr()),
                 0,

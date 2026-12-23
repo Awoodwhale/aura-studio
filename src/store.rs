@@ -147,6 +147,14 @@ fn render_sync_frame(
     }
 }
 
+fn initial_hotkey_status_for_config(cfg: &AppConfig) -> HotkeyBindStatus {
+    if cfg.global_hotkey.trim().is_empty() {
+        HotkeyBindStatus::Disabled
+    } else {
+        HotkeyBindStatus::Active
+    }
+}
+
 impl Default for AppStore {
     fn default() -> Self {
         let engine = AuraEngine::global();
@@ -157,6 +165,7 @@ impl Default for AppStore {
         let frame = render_sync_frame(&cfg, &base_frame, &telem);
         let start_minimized = std::env::args().any(|a| a.eq_ignore_ascii_case("--minimized"));
         let initial_target = default_target_for_config(&cfg);
+        let initial_hotkey_status = initial_hotkey_status_for_config(&cfg);
         let conflict = asus_guard::check_asus_conflict();
 
         Self {
@@ -185,7 +194,7 @@ impl Default for AppStore {
             pawnio_install_stage: signal(PawnIoInstallStage::Idle),
             pawnio_driver_detected: signal(pawnio_installer::is_driver_installed()),
             hotkey_recording: signal(false),
-            hotkey_status: signal(HotkeyBindStatus::Active),
+            hotkey_status: signal(initial_hotkey_status),
         }
     }
 }
@@ -340,13 +349,16 @@ pub fn set_global_hotkey(raw: &str) -> bool {
     let cfg = AuraEngine::global().update_config(|c| {
         c.global_hotkey = canonical.clone();
     });
-    let toast_key = if canonical.is_empty() {
-        TextKey::ToastHotkeyDisabled
+    let (toast_key, next_status) = if canonical.is_empty() {
+        (TextKey::ToastHotkeyDisabled, HotkeyBindStatus::Disabled)
     } else {
-        TextKey::ToastHotkeyUpdated
+        (TextKey::ToastHotkeyUpdated, HotkeyBindStatus::Active)
     };
     state().with(|s| {
         s.hotkey_recording.set(false);
+        // Reset status prior to OS re-registration so consecutive conflicting bindings
+        // still transition Active -> Conflict and surface `ToastHotkeyConflict`.
+        s.hotkey_status.set(next_status);
         s.config.set(cfg);
         s.toast_msg.set(Some(tr(cur_lang, toast_key).to_string()));
     });
@@ -378,11 +390,6 @@ pub fn notify_hotkey_needs_modifier() {
 /// Reactive read of the user's persisted typography preset.
 pub fn font_preset() -> FontPreset {
     state().with(|s| s.config.get().font_preset)
-}
-
-/// Reactive read of the user's persisted global UI text scale preset.
-pub fn font_scale() -> FontScalePreset {
-    state().with(|s| s.config.get().font_scale)
 }
 
 /// Reactive read of the effective global UI text scale percentage (`80..=135`).
@@ -443,6 +450,13 @@ pub fn set_font_preset(preset: FontPreset) {
 
 /// Persist and activate a global UI text scale preset (`92%` / `100%` / `108%` / `115%`).
 pub fn set_font_scale(scale: FontScalePreset) {
+    let already_active = state().with(|s| {
+        let cur = s.config.get_untracked();
+        cur.font_scale == scale && cur.effective_font_scale_pct() == scale.percent()
+    });
+    if already_active {
+        return;
+    }
     let cfg = AuraEngine::global().update_config(|c| {
         c.font_scale = scale;
         c.font_scale_pct = Some(scale.percent());
@@ -617,7 +631,14 @@ pub fn bootstrap_custom_font_on_startup() {
     if nsh_core::prelude::try_os().is_none() {
         return;
     }
-    let Some(path_str) = state().with(|s| s.config.get_untracked().custom_font_path) else {
+    let Some(path_str) = state().with(|s| {
+        let cfg = s.config.get_untracked();
+        if cfg.font_preset == FontPreset::Custom {
+            cfg.custom_font_path
+        } else {
+            None
+        }
+    }) else {
         return;
     };
     let path = Path::new(&path_str);
@@ -1135,16 +1156,11 @@ pub fn install_pawnio_async() {
                                     s.toast_msg.set(Some(msg));
                                 }
                                 Err(PawnIoSetupError::Message(err)) => {
-                                    let prefix =
-                                        tr(cur_lang, TextKey::ToastPawnIoInstallFailed);
-                                    let toast = match cur_lang {
-                                        ResolvedLang::EnUs => format!("{prefix}: {err}"),
-                                        ResolvedLang::ZhCn
-                                        | ResolvedLang::ZhTw
-                                        | ResolvedLang::JaJp => {
-                                            format!("{prefix}：{err}")
-                                        }
-                                    };
+                                    let toast = i18n::colon_pair(
+                                        cur_lang,
+                                        tr(cur_lang, TextKey::ToastPawnIoInstallFailed),
+                                        &err,
+                                    );
                                     s.pawnio_install_stage
                                         .set(PawnIoInstallStage::Failed(err));
                                     s.toast_msg.set(Some(toast));
@@ -1312,7 +1328,13 @@ pub fn set_autostart(enabled: bool) {
 
 pub fn toggle_power() {
     let cfg = AuraEngine::global().toggle_power();
-    state().with(|s| s.config.set(cfg));
+    state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            draft.master_power = cfg.master_power;
+            s.draft_config.set(Some(draft));
+        }
+        s.config.set(cfg);
+    });
     force_refresh_frame();
 }
 
@@ -1335,10 +1357,12 @@ pub fn set_target(target: EditTarget) {
     let is_sandbox = state().with(|s| s.preview_only.get_untracked());
     if is_sandbox {
         state().with(|s| {
+            let had_draft = s.draft_config.get_untracked().is_some();
             let mut draft = s
                 .draft_config
                 .get_untracked()
                 .unwrap_or_else(|| s.config.get_untracked());
+            let was_sync_all = draft.sync_all;
             if is_global {
                 draft.sync_all = true;
                 draft.active_gpu_preset_id = None;
@@ -1346,7 +1370,7 @@ pub fn set_target(target: EditTarget) {
                 enter_per_zone_mode(&mut draft);
             }
             s.target.set(target);
-            if s.draft_config.get_untracked().is_some() {
+            if had_draft || (is_global && !was_sync_all) {
                 s.draft_config.set(Some(draft));
             }
         });
@@ -1369,6 +1393,23 @@ pub fn set_target(target: EditTarget) {
     force_refresh_frame();
 }
 
+fn effective_effect_for_target<'a>(cfg: &'a AppConfig, target: &EditTarget) -> &'a EffectConfig {
+    match target {
+        EditTarget::Global => &cfg.global_effect,
+        EditTarget::Zone(id) => {
+            if cfg.sync_all {
+                &cfg.global_effect
+            } else {
+                cfg.zones
+                    .iter()
+                    .find(|z| &z.id == id)
+                    .map(|z| &z.effect)
+                    .unwrap_or(&cfg.global_effect)
+            }
+        }
+    }
+}
+
 /// Reactive read of the `EffectConfig` for whichever target (Global or Zone) is currently active.
 /// Automatically reflects pending sandbox edits while in Preview-Only mode.
 pub fn current_effect() -> EffectConfig {
@@ -1376,15 +1417,19 @@ pub fn current_effect() -> EffectConfig {
         let eff_cfg = s.draft_config.get().unwrap_or_else(|| s.config.get());
         (eff_cfg, s.target.get())
     });
-    match tgt {
-        EditTarget::Global => cfg.global_effect,
-        EditTarget::Zone(ref id) => cfg
-            .zones
-            .iter()
-            .find(|z| &z.id == id)
-            .map(|z| z.effect.clone())
-            .unwrap_or(cfg.global_effect),
-    }
+    effective_effect_for_target(&cfg, &tgt).clone()
+}
+
+/// Non-subscribing read of the active `EffectConfig` for event handlers and no-op guards.
+pub fn current_effect_untracked() -> EffectConfig {
+    let (cfg, tgt) = state().with(|s| {
+        let eff_cfg = s
+            .draft_config
+            .get_untracked()
+            .unwrap_or_else(|| s.config.get_untracked());
+        (eff_cfg, s.target.get_untracked())
+    });
+    effective_effect_for_target(&cfg, &tgt).clone()
 }
 
 /// Mutate the `EffectConfig` for the currently active edit scope (`Global` or `Zone(id)`).
@@ -1454,7 +1499,7 @@ pub fn mutate_active_effect<F: FnOnce(&mut EffectConfig)>(f: F) {
 /// Adjust master brightness across global or all zones (used by the sidebar quick brightness slider).
 pub fn set_master_brightness(brightness: u8) {
     let b = brightness.min(100);
-    let cfg = AuraEngine::global().update_config(|c| {
+    let apply_brightness = |c: &mut AppConfig| {
         c.active_preset_id = None;
         c.active_gpu_preset_id = None;
         c.global_effect.brightness = b;
@@ -1464,25 +1509,47 @@ pub fn set_master_brightness(brightness: u8) {
         if b > 0 && !c.master_power {
             c.master_power = true;
         }
+    };
+    let cfg = AuraEngine::global().update_config(apply_brightness);
+    state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            apply_brightness(&mut draft);
+            s.draft_config.set(Some(draft));
+        }
+        s.config.set(cfg);
     });
-    state().with(|s| s.config.set(cfg));
     force_refresh_frame();
 }
 
 pub fn update_zone<F: FnOnce(&mut ZoneConfig)>(zone_id: &str, f: F) {
     let cfg = AuraEngine::global().update_zone(zone_id, f);
-    state().with(|s| s.config.set(cfg));
+    state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            if let (Some(updated), Some(dz)) = (
+                cfg.zones.iter().find(|z| z.id == zone_id),
+                draft.zones.iter_mut().find(|z| z.id == zone_id),
+            ) {
+                dz.name = updated.name.clone();
+                dz.kind = updated.kind;
+                dz.led_count = updated.led_count;
+                dz.device_count = updated.device_count;
+                dz.enabled = updated.enabled;
+            }
+            s.draft_config.set(Some(draft));
+        }
+        s.config.set(cfg);
+    });
     force_refresh_frame();
 }
 
-fn format_preset_toast(lang: ResolvedLang, prefix_key: TextKey, preset_id: &str, fallback: &str) -> String {
+fn format_preset_toast(
+    lang: ResolvedLang,
+    prefix_key: TextKey,
+    preset_id: &str,
+    fallback: &str,
+) -> String {
     let label = i18n::preset_name(lang, preset_id, fallback);
-    match lang {
-        ResolvedLang::EnUs => format!("{}: {label}", tr(lang, prefix_key)),
-        ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => {
-            format!("{}：{label}", tr(lang, prefix_key))
-        }
-    }
+    i18n::colon_pair(lang, tr(lang, prefix_key), label)
 }
 
 fn target_is_gpu_zone(cfg: &AppConfig, target: &EditTarget) -> bool {
@@ -1546,15 +1613,7 @@ fn canonical_effect_for_target(
 }
 
 fn check_modified_from_preset_default(cfg: &AppConfig, target: &EditTarget) -> bool {
-    let cur = match target {
-        EditTarget::Global => &cfg.global_effect,
-        EditTarget::Zone(id) => cfg
-            .zones
-            .iter()
-            .find(|z| &z.id == id)
-            .map(|z| &z.effect)
-            .unwrap_or(&cfg.global_effect),
-    };
+    let cur = effective_effect_for_target(cfg, target);
     let target_pid = resolve_reset_target_preset_id(cfg, target);
     let preset = target_pid
         .as_deref()
@@ -1832,6 +1891,7 @@ pub fn apply_preset_gpu_only(id: &str) {
         .unwrap_or(id);
     let toast = format_preset_toast(cur_lang, TextKey::ToastGpuPresetApplied, id, fallback);
     state().with(|s| {
+        s.draft_config.set(None);
         if let Some(gpu_z) = cfg.zones.iter().find(|z| z.kind == crate::hal::ZoneKind::Gpu) {
             s.target.set(EditTarget::Zone(gpu_z.id.clone()));
         } else {
@@ -1857,6 +1917,7 @@ pub fn apply_preset_sync_all(id: &str) {
         .unwrap_or(id);
     let toast = format_preset_toast(cur_lang, TextKey::ToastSyncAllPresetApplied, id, fallback);
     state().with(|s| {
+        s.draft_config.set(None);
         s.target.set(EditTarget::Global);
         s.config.set(cfg);
         s.toast_msg.set(Some(toast));
@@ -1882,19 +1943,13 @@ pub fn apply_recipe(recipe_id: &str) {
             None
         },
     );
-    let toast = match cur_lang {
-        ResolvedLang::EnUs => format!(
-            "{}: {}",
-            tr(cur_lang, TextKey::ToastRecipeApplied),
-            recipe.title(cur_lang)
-        ),
-        ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => format!(
-            "{}：{}",
-            tr(cur_lang, TextKey::ToastRecipeApplied),
-            recipe.title(cur_lang)
-        ),
-    };
+    let toast = i18n::colon_pair(
+        cur_lang,
+        tr(cur_lang, TextKey::ToastRecipeApplied),
+        recipe.title(cur_lang),
+    );
     state().with(|s| {
+        s.draft_config.set(None);
         s.target.set(default_target_for_config(&cfg));
         s.config.set(cfg);
         s.toast_msg.set(Some(toast));
@@ -1913,6 +1968,10 @@ pub fn save_custom_preset(name: String, vibe_tags: Vec<String>) {
     };
     let cfg = AuraEngine::global().save_custom_preset(final_name, vibe_tags);
     state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            draft.presets = cfg.presets.clone();
+            s.draft_config.set(Some(draft));
+        }
         s.config.set(cfg);
         s.toast_msg
             .set(Some(tr(cur_lang, TextKey::ToastPresetSaved).to_string()));
@@ -1925,6 +1984,22 @@ pub fn delete_preset(id: &str) {
         .resolve();
     let cfg = AuraEngine::global().delete_preset(id);
     state().with(|s| {
+        if let Some(mut draft) = s.draft_config.get_untracked() {
+            draft.presets = cfg.presets.clone();
+            if draft.active_preset_id.as_deref() == Some(id) {
+                draft.active_preset_id = None;
+            }
+            if draft.active_gpu_preset_id.as_deref() == Some(id) {
+                draft.active_gpu_preset_id = None;
+            }
+            if draft.last_preset_id.as_deref() == Some(id) {
+                draft.last_preset_id = None;
+            }
+            if draft.last_gpu_preset_id.as_deref() == Some(id) {
+                draft.last_gpu_preset_id = None;
+            }
+            s.draft_config.set(Some(draft));
+        }
         s.config.set(cfg);
         s.toast_msg
             .set(Some(tr(cur_lang, TextKey::ToastPresetDeleted).to_string()));
@@ -1939,8 +2014,12 @@ pub fn rename_preset(id: &str, new_name: &str) -> bool {
         .resolve();
     match AuraEngine::global().rename_preset(id, new_name) {
         RenamePresetOutcome::Renamed { config, name } => {
-            let toast = format!("{}: {name}", tr(cur_lang, TextKey::ToastPresetRenamed));
+            let toast = i18n::colon_pair(cur_lang, tr(cur_lang, TextKey::ToastPresetRenamed), &name);
             state().with(|s| {
+                if let Some(mut draft) = s.draft_config.get_untracked() {
+                    draft.presets = config.presets.clone();
+                    s.draft_config.set(Some(draft));
+                }
                 s.config.set(config);
                 s.toast_msg.set(Some(toast));
             });
@@ -2021,6 +2100,17 @@ fn apply_refresh_completion(completed: Option<RefreshCompletion>) {
                     if let EditTarget::Zone(ref z_id) = cur_target {
                         if !res.engine_cfg.zones.iter().any(|z| &z.id == z_id) {
                             s.target.set(default_target_for_config(&res.engine_cfg));
+                        }
+                    }
+                    if let Some(draft) = s.draft_config.get_untracked() {
+                        let same_ids = draft.zones.len() == res.engine_cfg.zones.len()
+                            && draft
+                                .zones
+                                .iter()
+                                .zip(&res.engine_cfg.zones)
+                                .all(|(a, b)| a.id == b.id);
+                        if !same_ids {
+                            s.draft_config.set(None);
                         }
                     }
                     s.config.set(res.engine_cfg.clone());
@@ -2176,6 +2266,17 @@ pub fn refresh_status_and_telemetry() {
             if let EditTarget::Zone(ref z_id) = cur_target {
                 if !engine_cfg.zones.iter().any(|z| &z.id == z_id) {
                     s.target.set(default_target_for_config(&engine_cfg));
+                }
+            }
+            if let Some(draft) = s.draft_config.get_untracked() {
+                let same_ids = draft.zones.len() == engine_cfg.zones.len()
+                    && draft
+                        .zones
+                        .iter()
+                        .zip(&engine_cfg.zones)
+                        .all(|(a, b)| a.id == b.id);
+                if !same_ids {
+                    s.draft_config.set(None);
                 }
             }
             s.config.set(engine_cfg);
@@ -2789,5 +2890,55 @@ mod tests {
         assert!(!is_valid_custom_font_file_size(
             fonts::MAX_CUSTOM_FONT_BYTES as u64 + 1
         ));
+    }
+
+    #[test]
+    fn initial_hotkey_status_reflects_empty_vs_configured_shortcut() {
+        let mut cfg = AppConfig::default();
+        assert_eq!(
+            initial_hotkey_status_for_config(&cfg),
+            HotkeyBindStatus::Active
+        );
+        cfg.global_hotkey.clear();
+        assert_eq!(
+            initial_hotkey_status_for_config(&cfg),
+            HotkeyBindStatus::Disabled
+        );
+        cfg.global_hotkey = "   ".to_string();
+        assert_eq!(
+            initial_hotkey_status_for_config(&cfg),
+            HotkeyBindStatus::Disabled
+        );
+    }
+
+    #[test]
+    fn sync_all_zone_inspection_reads_global_effect_instead_of_stale_zone_effect() {
+        let demo = VirtualDemoController::new();
+        let mut cfg = AppConfig::default();
+        cfg.reconcile_with_topology(demo.topology());
+        let zone_id = cfg.zones[0].id.clone();
+
+        let neon_meta = crate::engine::presets_catalog::find_preset_meta("neon-tokyo")
+            .expect("neon-tokyo preset exists");
+        let factory_neon = neon_meta.effect_config();
+
+        // Simulate sync_all == true with stale per-zone effect stored in zone[0]
+        cfg.sync_all = true;
+        cfg.global_effect = factory_neon.clone();
+        cfg.active_preset_id = Some("neon-tokyo".to_string());
+        cfg.last_preset_id = Some("neon-tokyo".to_string());
+        cfg.zones[0].effect = EffectConfig {
+            mode: EffectMode::Static,
+            primary: Rgb::new(0x11, 0x22, 0x33),
+            brightness: 10,
+            ..EffectConfig::default()
+        };
+
+        let zone_target = EditTarget::Zone(zone_id);
+        assert_eq!(
+            effective_effect_for_target(&cfg, &zone_target),
+            &factory_neon
+        );
+        assert!(!check_modified_from_preset_default(&cfg, &zone_target));
     }
 }

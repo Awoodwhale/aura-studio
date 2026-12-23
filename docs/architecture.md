@@ -10,14 +10,14 @@
 flowchart TB
     subgraph L1["Layer 1: Presentation & Desktop Shell (UI Main Thread)"]
         MAIN["src/main.rs (windows_subsystem, AppOptions 1240x820)"]
-        APP["src/lib.rs (App component, QuitMode::Explicit, Ctrl+Alt+L, 80ms tray drain)"]
-        SHELL["src/ui/mod.rs (app_shell, 33ms/1s/5s timers, 4-page router, banner, toast)"]
-        PAGES["src/ui/{titlebar,sidebar,preview,studio_page,presets_page,devices_page,settings_page}.rs"]
-        THEME["src/ui/{theme,controls,icons}.rs (AdaptiveColor, pure SourceOver, 24x24 SVG)"]
+        APP["src/lib.rs (App component, WindowPosition::Center, QuitMode::Explicit, global hotkey, 80ms tray drain)"]
+        SHELL["src/ui/mod.rs (app_shell, 33ms/1s/5s timers, 5-page router, banner, toast)"]
+        PAGES["src/ui/{titlebar,sidebar,preview,preview_3d,studio_page,presets_page,devices_page,settings_page,about_page}.rs"]
+        THEME["src/ui/{theme,fonts,controls,icons}.rs (AdaptiveColor, typography, pure SourceOver, 24x24 SVG)"]
     end
 
     subgraph L2["Layer 2: Reactive State & Localization (UI Main Thread)"]
-        STORE["src/store.rs (global::AppStore 24 Signals, Sandbox draft, mpsc refresh & PawnIO setup)"]
+        STORE["src/store.rs (global::AppStore 26 Signals, Sandbox draft, mpsc refresh & PawnIO setup)"]
         I18N["src/i18n.rs (4-language tr(), Windows MUI & NSH ambient locale sync)"]
     end
 
@@ -25,7 +25,7 @@ flowchart TB
         ENGINE["src/engine/mod.rs (AuraEngine on aura-hid-engine, 30 FPS / 0% idle Condvar)"]
         EFFECTS["src/engine/effects.rs (14 pure-math effects, 3-stop palette, Gamma 2.2 LUT)"]
         CONFIG["src/engine/config.rs (AppConfig, v1->v2 migration, 300ms debounced JSON)"]
-        CATALOG["src/engine/presets_catalog.rs (86 built-in presets, 8 recipes, 5 param tips)"]
+        CATALOG["src/engine/presets_catalog.rs (128 built-in presets, 8 recipes, 5 param tips)"]
         GUARD["src/engine/{asus_guard,autostart}.rs (hidden sc.exe guard, HKCU Run)"]
     end
 
@@ -95,7 +95,7 @@ flowchart TB
 ```mermaid
 flowchart LR
     subgraph UI_THREAD["UI Main Thread (NSH Direct2D / Win32)"]
-        UI_SIGNALS["AppStore Signals (24)"]
+        UI_SIGNALS["AppStore Signals (26)"]
         UI_TIMERS["Intervals: 80ms tray / 33ms frame / 1s status / 5s guard"]
         UI_ASYNC["Owner::detached() async mpsc receivers (refresh + PawnIO)"]
     end
@@ -147,7 +147,7 @@ flowchart LR
 
 | Thread Name | Spawn Location | Lifecycle | Cadence / Idle Behavior | Owned Resources & Responsibilities |
 | :--- | :--- | :--- | :--- | :--- |
-| **UI Main Thread** | `src/main.rs::main()` -> `nsh_platform_windows::run_app()` | Process lifetime | Event-driven + timers (`80 ms` tray in `lib.rs`; `33 ms` frame, `1 s` status/telemetry, `5 s` ASUS guard in `ui/mod.rs`). Closing window to tray unmounts `app_shell` and cancels `33 ms`/`1 s`/`5 s` timers automatically. | Owns NSH runtime, all 24 `AppStore` `Signal`s, Direct2D rendering, `Ctrl+Alt+L` global shortcut, `next_second_instance()` loop, and `Owner::detached()` async refresh and PawnIO setup/uninstall consumers. |
+| **UI Main Thread** | `src/main.rs::main()` -> `nsh_platform_windows::run_app()` | Process lifetime | Event-driven + timers (`80 ms` tray in `lib.rs`; `33 ms` frame, `1 s` status/telemetry, `5 s` ASUS guard in `ui/mod.rs`). Closing window to tray unmounts `app_shell` and cancels `33 ms`/`1 s`/`5 s` timers automatically. | Owns NSH runtime, all 26 `AppStore` `Signal`s, Direct2D rendering, centered main window (`WindowPosition::Center`), reactive global shortcut (`global_hotkey`, default `Ctrl+Alt+L`), `next_second_instance()` loop, and `Owner::detached()` async refresh and PawnIO setup/uninstall consumers. |
 | **`aura-hid-engine`** | `src/engine/mod.rs::AuraEngine::spawn_worker()` | Booted lazily by `AuraEngine::global()` until `shutdown()` | `30 FPS` (`FRAME_INTERVAL = 33 ms`) while animated; **blocks on `wake_cv` at 0% CPU** when Static/Off and save flushed (bounded wait for `300 ms` save debounce, `3 s` disconnected HW retry, or driver retry delay). | Owns `Vec<ManagedController>` (USB HID & virtual drivers), `AudioPeakMeter` (WASAPI COM initialized lazily on this thread — **there is no separate WASAPI capture thread**), renders 14 effects, applies Gamma 2.2 + `120`-LED pad + per-zone dirty dedup, flushes debounced `config.json`. |
 | **`aura-nvapi-i2c-<gpu_idx>`** | `src/hal/nvapi_gpu.rs::NvApiGpuController::probe_gpu()` | One thread per verified NVIDIA RGB GPU; joined cleanly in `NvApiGpuController::drop()` | Blocks on `GpuI2cMailbox::wake_cv` at 0% CPU when idle; paces consecutive live RGB writes to `MIN_I2C_WRITE_INTERVAL = 33 ms` while allowing `force_off` / `[0,0,0]` immediately. | Owns `GpuI2cSession` (`Arc<NvApiLibrary>`, `gpu_handle`, protocol `0x51` or `0x49`). Keeps slow 100 kHz I2C bus writes off `aura-hid-engine`. |
 | **`aura-telemetry`** | `src/telemetry/mod.rs::TelemetryService::spawn_worker()` | Booted by `TelemetryService::global()` until `shutdown()` | `1 Hz` (`POLL_INTERVAL = 1 s`) when `active_polling == true`; **blocks on `wake_cv` at 0% CPU** when main window is hidden AND `TemperatureSync` is inactive. | Owns `CpuUsageSampler`, `GpuBackend` (`NvmlClient` or `GpuFallbackClient` DXGI+ADL2), `MotherboardFanReader` (COM MTA + HWiNFO64 SM2 + WMI fallback), one-shot `bios_fan_curves::read_bios_fan_profiles()` (called once on startup/first active poll + on explicit `refresh_now()` only), and `PawnIoReader` (starts `disabled()`, zero DLL/handle opens unless `pawnio_enabled == true`, immediately closes/unloads when toggled off). |
@@ -208,18 +208,18 @@ To guarantee zero deadlocks and zero UI jank across all 6+ threads, **every cont
 | :--- | :--- |
 | `build.rs` | Embeds `assets/icon.ico` as Win32 Resource ID `1` plus PE version metadata via `winresource 0.1`. |
 | `src/main.rs` | `#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]` GUI entrypoint; initializes `env_logger`, registers `nsh_base` + `aura_studio`, launches `App` (`app_id = "com.local.aurastudio"`, `1240×820`). |
-| `src/lib.rs` | `#[component] App`: boots `AuraEngine::global()` & `tray_win32::start()`, sets `QuitMode::Explicit`, binds reactive `Appearance` & `i18n` effects, `80 ms` tray command drain, `Ctrl+Alt+L` global hotkey, `next_second_instance()` wake loop, and `40pt` frameless `desktop::window()`. |
-| `src/store.rs` | Global NSH reactive `AppStore` (`global::<AppStore>()`, 24 `Signal`s), gated 30 FPS preview polling, Preview-Only Sandbox draft engine, preset baseline reset (`last_preset_id` / `last_gpu_preset_id`), `aura-refresh` async device refresh, and streaming PawnIO auto-install/uninstall handoff. |
+| `src/lib.rs` | `#[component] App`: boots `AuraEngine::global()`, `tray_win32::start()`, and `bootstrap_custom_font_on_startup()`, sets `QuitMode::Explicit`, binds `computed`-memoized reactive `Appearance`, typography (`FONT_SANS` + `font_scale_factor`), `i18n`, and configurable global hotkey (`register_global_shortcut` with monotonic generation guard -> `HotkeyBindStatus`) effects, `80 ms` tray command drain, `next_second_instance()` wake loop, and centered (`WindowPosition::Center`) `40pt` frameless `desktop::window()`. |
+| `src/store.rs` | Global NSH reactive `AppStore` (`global::<AppStore>()`, 26 `Signal`s), gated 30 FPS preview polling, Preview-Only Sandbox draft engine, preset baseline reset & inline custom preset `rename_preset()`, continuous `font_scale_pct` (`80..=135`), hotkey recording/status, `aura-refresh` async device refresh, and streaming PawnIO auto-install/uninstall handoff. |
 | `src/i18n.rs` | `Language` (`Auto`, `ZhCn`, `EnUs`, `ZhTw`, `JaJp`), `ResolvedLang`, exhaustive `TextKey` + `TextKey::ALL`, `tr()`, NSH ambient locale sync, and Windows `GetUserPreferredUILanguages` / `GetUserDefaultLocaleName` detection. |
-| `src/tray_win32.rs` | Dedicated Win32 `aura-win32-tray` thread: full-color `Shell_NotifyIconW`, `TaskbarCreated` recovery, localized popup menus (Whole-Rig & GPU-Exclusive submenus), `WM_POWERBROADCAST` resume & `WM_DEVICECHANGE` auto-reconnect. |
+| `src/tray_win32.rs` | Dedicated Win32 `aura-win32-tray` thread: full-color `Shell_NotifyIconW`, `TaskbarCreated` recovery, localized popup menus (dynamic global hotkey label + `thread_local!` preset ID snapshot for Whole-Rig & GPU-Exclusive submenus), coalesced `WM_POWERBROADCAST` resume & `WM_DEVICECHANGE` auto-reconnect, and clean HWND destruction on shutdown. |
 | `src/hal/mod.rs` | `RgbController` trait, `DeviceTopology`, `ZoneDescriptor`, `ZoneKind`, `ZoneCapability`, `DeviceDiagnostics`, `discover_all_controllers(prefer_demo)`, and SMBIOS `BaseBoardProduct` Registry reader. |
 | `src/hal/aura_usb.rs` | Pure Win32 Overlapped HID driver for ASUS Aura USB `0xEC` (Gen1–Gen5 Mainboard, Legacy Addressable, heuristic fallback, excluded non-LED PIDs). |
 | `src/hal/nvapi_gpu.rs` | Dynamic `nvapi64.dll` 100 kHz I2C GPU RGB driver (`0x51` Gainward/GALAX v2, `0x49` Palit/Gainward v2) with dual PCI + read-only MCU fingerprint gates and non-blocking `aura-nvapi-i2c-*` workers. |
 | `src/hal/virtual_demo.rs` | Software-emulated `VirtualDemoController` (3 zones) + `VirtualDemoGpuController` (1 GPU zone) for Demo Mode & hardware-free previews. |
-| `src/engine/mod.rs` | `AuraEngine` (`aura-hid-engine`): 30 FPS / 0% idle loop, multi-controller routing, per-zone dirty-frame dedup, Gamma 2.2 & `120`-LED padding, 300 ms debounced save, split status & frame snapshots. |
-| `src/engine/config.rs` | Persistent v2 schema (`%APPDATA%\AuraStudio\config.json`), 14 `EffectMode`s, `EffectConfig`, `ZoneConfig`, `Preset`, `ChassisProportions`, `ChassisSlotLayout`, lossless v1->v2 migration, idempotent 86-preset refresh, `reconcile_with_topologies()`. |
+| `src/engine/mod.rs` | `AuraEngine` (`aura-hid-engine`): 30 FPS / 0% idle loop, multi-controller routing, per-zone dirty-frame dedup, Gamma 2.2 & `120`-LED padding, 300 ms debounced save, custom preset `rename_preset()` (`RenamePresetOutcome`, `MAX_CUSTOM_PRESET_NAME_LEN = 48`), split status & frame snapshots. |
+| `src/engine/config.rs` | Persistent v2 schema (`%APPDATA%\AuraStudio\config.json`), 14 `EffectMode`s, `EffectConfig`, `ZoneConfig`, `Preset`, `ChassisProportions`, `ChassisSlotLayout`, `font_scale_pct` (`80..=135`), `global_hotkey` capture/normalize/format, lossless v1->v2 migration, idempotent 128-preset refresh, `reconcile_with_topologies()`. |
 | `src/engine/effects.rs` | Pure-math 14-effect renderer (`render_effect`), 3-stop linear & cyclic palettes, `GAMMA_22_LUT`, and single-LED GPU (`n == 1`) lockstep cadence matching multi-LED (`n > 1`) fans. |
-| `src/engine/presets_catalog.rs` | 86 curated built-in presets across 7 `PresetScenario`s (32 in `PresetScenario::Gpu`), 8 `SETUP_RECIPES`, 5 `PARAMETER_TIPS`, all 4-language `LocalizedText`. |
+| `src/engine/presets_catalog.rs` | 128 curated built-in presets across 7 `PresetScenario`s (78 whole-rig/fan/dual-zone + 50 in `PresetScenario::Gpu`), 8 `SETUP_RECIPES`, 5 `PARAMETER_TIPS`, all 4-language `LocalizedText`. |
 | `src/engine/asus_guard.rs` | Hidden `sc.exe` (`CREATE_NO_WINDOW = 0x0800_0000`) detector and non-destructive runtime stopper for `LightingService`, `ArmouryCrateService`, and `ROG Live Service`. |
 | `src/engine/autostart.rs` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AuraStudio` reader/writer launching `"<exe>" --minimized`. |
 | `src/telemetry/mod.rs` | `TelemetryService` (`aura-telemetry` 1 Hz thread) with 0% CPU Condvar pause when hidden to tray & `TemperatureSync` inactive, one-shot startup/refresh BIOS Q-Fan curve read, plus `set_pawnio_enabled()`, `reset_pawnio_probe()`, `disable_pawnio_and_wait_unload()`, and `BiosFanProfile` / `FanCurvePoint` / `DownloadProgress` / `PawnIo*` exports. |
@@ -228,10 +228,10 @@ To guarantee zero deadlocks and zero UI jank across all 6+ threads, **every cont
 | `src/telemetry/cpu_mem.rs` | Registry `ProcessorNameString`, logical cores, `GetSystemTimes` delta CPU %, `GlobalMemoryStatusEx` RAM stats. |
 | `src/telemetry/motherboard_fans.rs` | Pure user-mode HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`, `< 0.05 ms`), `LibreHardwareMonitor` / `OpenHardwareMonitor` WMI fallback (`15 s` reprobe throttle), and `merge_pawnio_and_usermode()` fallback merger. |
 | `src/telemetry/bios_fan_curves.rs` | Pure user-mode read-only ASUS BIOS Q-Fan policy & curve reader (`root\wmi\ASUSManagement` via inbox `wmiacpi.sys`): `GetFanPolicy`, `GetManualFanCurvePro` (8-point), and `GetManualFanCurve` (3-point fallback), zero `Set*` writes, queried once at startup and on manual `refresh_now()`. |
-| `src/telemetry/pawnio.rs` | Optional opt-in signed PawnIO telemetry reader (`PawnIoReader`, `PawnIoState`, `dll_search_paths()`, `module_search_dirs()`). Completely inert when disabled; dynamically loads `PawnIOLib.dll` and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) only when `pawnio_enabled == true`. |
+| `src/telemetry/pawnio.rs` | Optional opt-in signed PawnIO telemetry reader (`PawnIoReader`, `PawnIoState`, `dll_search_paths()`, `module_search_dirs()`). Completely inert when disabled; dynamically loads `PawnIOLib.dll` and signed `.bin` modules (`AMDFamily17.bin`, `IntelMSR.bin`, `LpcIO.bin`) only when `pawnio_enabled == true`, including read-only 10-point Nuvoton `NCT6701D` SmartFan IV curve decoding (`0x38` bit 1, `0x70..=0x7B`). |
 | `src/telemetry/pawnio_installer.rs` | On-demand PawnIO auto-installer & 1-click uninstaller (`DownloadProgress`, `PawnIoInstallStage`, `auto_install_pawnio()`, `uninstall_pawnio()`): streams `curl.exe --progress-meter` progress with registry `ProxyServer` fallback, validates size/PE `MZ`/Authenticode `Valid`, invokes elevated UAC setup, deploys signed `.bin` modules via `tar.exe`, and cleans temp files via RAII `TempDirGuard`. |
 | `src/telemetry/audio.rs` | Lazy zero-buffer WASAPI `IAudioMeterInformation` peak meter with 20 ms attack / 180 ms decay smoothing (runs inline on `aura-hid-engine`). |
-| `src/ui/*` | Adaptive Light/Dark UI shell, 40pt frameless titlebar, collapsible `220px <-> 64px` sidebar, interactive 3D aquarium chassis canvas (`preview.rs`), and 4 pages (`studio_page`, `presets_page`, `devices_page` with live PawnIO download progress bar & 72px `SourceOver` Direct2D BIOS Q-Fan curve plots, `settings_page` with live PawnIO download progress bar). |
+| `src/ui/*` | Adaptive Light/Dark UI shell, 40pt frameless titlebar, collapsible `220px <-> 64px` 5-page sidebar, pure-Rust 3D perspective orbit chassis (`preview.rs` + `preview_3d.rs`, Snow-White Light / Obsidian Dark), typography (`fonts.rs`), and 5 pages (`studio_page`, `presets_page` with inline custom preset rename, `devices_page` with live PawnIO download progress bar & 72px `20°C..100°C` `SourceOver` Direct2D BIOS/SmartFan IV curve plots, `settings_page` with `KeyCapture::All` hotkey recorder & `80%-135%` font slider, and dedicated `about_page`). |
 | `scripts/install_aura_studio.ps1` | Copies `target\release\aura-studio.exe` into `%LOCALAPPDATA%\Programs\AuraStudio\` (normal Medium Integrity ACL) and refreshes Start Menu shortcut. |
 | `scripts/switch_from_asus.ps1` | 100% reversible ASUS service / `\ASUS\` task / `StartupApproved` switcher with JSON baseline backup (`%APPDATA%\AuraStudio\asus_switch_backup.json`). |
 
@@ -243,7 +243,7 @@ To guarantee zero deadlocks and zero UI jank across all 6+ threads, **every cont
 stateDiagram-v2
     [*] --> BootProcess: aura-studio.exe launched
     BootProcess --> EngineInit: AuraEngine loads config.json and discovers HAL
-    EngineInit --> TrayAndHotkey: tray_win32 start, Ctrl+Alt+L, second-instance listener
+    EngineInit --> TrayAndHotkey: tray_win32 start, reactive global hotkey, second-instance listener
 
     TrayAndHotkey --> VisibleConsole: Normal launch (main_open = true)
     TrayAndHotkey --> HeadlessTray: --minimized flag (main_open = false, telemetry paused)
@@ -267,8 +267,9 @@ stateDiagram-v2
 2. **Single-Instance Wakeup**:
    - `App` spawns an async loop awaiting `next_second_instance().await` (`app_id = "com.local.aurastudio"`).
    - Launching `aura-studio.exe` a second time signals the running instance, which calls `store::show_main_window()`, `AuraEngine::global().set_ui_visible(true)`, and `tray_win32::focus_existing_main_window()` (which enumerates visible windows belonging to `std::process::id()` via `EnumWindows` and restores/focuses it).
-3. **Global Hotkey (`Ctrl+Alt+L`)**:
-   - Registered inside `App` via `register_global_shortcut("ctrl+alt+l", || store::toggle_power())`.
+3. **Configurable Global Hotkey (Default `Ctrl+Alt+L`)**:
+   - Driven reactively in `App` by a `computed`-memoized `effect` tracking `(store::is_hotkey_recording(), store::global_hotkey())` via `register_global_shortcut(&hotkey, || store::toggle_power())`, with a monotonic generation guard preventing stale cancelled registrations from reporting false conflicts.
+   - Changing the shortcut, clearing it (`""`), or entering recording mode in **Settings -> General** automatically runs NSH cleanup (`unregister_global_shortcut`), then registers the new combo and updates `HotkeyBindStatus` (`Active` / `Disabled` / `Conflict`).
    - Works even when the main window is hidden in the system tray or behind full-screen applications/games.
 4. **Window Close (`CloseBehavior`)**:
    - `set_quit_mode(QuitMode::Explicit)` prevents NSH from terminating when the main window closes.

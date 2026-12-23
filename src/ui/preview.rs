@@ -34,14 +34,16 @@ use crate::ui::icons::{
 };
 use crate::ui::preview_3d::{
     ChassisMaterials, DEFAULT_PITCH, DEFAULT_YAW, FOOT_HEIGHT, MAX_PITCH, MIN_PITCH, OrbitCamera,
-    Vec3, chassis_half_extents, enhance_led_for_theme, is_default_camera_view,
-    is_near_default_camera_view, materials_for, point_in_polygon, quad_bounds, shade_rgb,
-    shade_rgb_alpha, shade_rgb_u8, shroud_deck_y,
+    Vec3, angle_diff_rad, box_faces, chassis_half_extents, dist_to_segment, enhance_led_for_theme,
+    is_default_camera_view, is_near_default_camera_view, materials_for, point_in_polygon,
+    quad_bounds, quad_xy, quad_xz, quad_yz, shade_rgb, shade_rgb_alpha, shade_rgb_u8,
+    shroud_deck_y,
 };
 use crate::ui::theme::{self, rgb_u8, rgba_u8};
 
 const BASE_STAGE_H: f32 = 324.0;
 const BASE_BODY_L: f32 = 445.0;
+const MIN_STAGE_W: f32 = 260.0;
 const RIBBON_H: f32 = 12.0;
 const FAN_LOCAL_R: f32 = 28.0;
 const GPU_BADGE_LOCAL_R: f32 = 26.0;
@@ -101,6 +103,7 @@ fn effective_config_untracked() -> AppConfig {
 /// Top-level collapsible Interactive 3D PC Chassis Preview mounted at the top of Lighting Studio.
 pub fn collapsible_preview_card() -> impl IntoElement {
     let ribbon_w = signal(220.0_f32);
+    let is_collapsed = computed(store::preview_collapsed);
     let ix = PreviewInteraction {
         stage_w: store::state().with(|s| s.preview_stage_w),
         yaw: signal(DEFAULT_YAW),
@@ -133,12 +136,16 @@ pub fn collapsible_preview_card() -> impl IntoElement {
         }
     });
 
-    // Smooth 30 FPS turntable auto-orbit ONLY when enabled, expanded, and on Studio page (0% idle overhead)
+    // Smooth 30 FPS turntable auto-orbit ONLY when enabled, expanded, on Studio page,
+    // and window is open (memoized so unrelated config slider writes never restart the timer).
+    let is_spinning = computed(move || {
+        ix.auto_orbit.get()
+            && !is_collapsed.get()
+            && store::page() == store::AppPage::Studio
+            && store::state().with(|s| s.main_open.get())
+    });
     effect(move || {
-        let spinning = ix.auto_orbit.get()
-            && !store::preview_collapsed()
-            && store::page() == store::AppPage::Studio;
-        if spinning {
+        if is_spinning.get() {
             let handle = set_interval(Duration::from_millis(33), move || {
                 if ix.orbit_drag.get_untracked().is_none()
                     && ix.resizing_edge.get_untracked().is_none()
@@ -159,9 +166,9 @@ pub fn collapsible_preview_card() -> impl IntoElement {
         .border_1()
         .border_color(theme::border_subtle())
         .overflow_hidden()
-        .child(preview_header_bar(ribbon_w))
+        .child(preview_header_bar(ribbon_w, is_collapsed))
         .child(when(
-            move || !store::preview_collapsed(),
+            move || !is_collapsed.get(),
             move || {
                 view()
                     .w_full()
@@ -177,8 +184,8 @@ pub fn collapsible_preview_card() -> impl IntoElement {
 // 1. Header Bar (`44pt` adaptive bar + collapsed ambient ribbon)
 // ===========================================================================
 
-fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
-    let collapsed = store::preview_collapsed;
+fn preview_header_bar(ribbon_w: Signal<f32>, is_collapsed: Memo<bool>) -> impl IntoElement {
+    let collapsed = move || is_collapsed.get();
     let edit_layout = store::preview_edit_layout;
 
     view()
@@ -200,10 +207,11 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
                 .flex_shrink_0()
                 .child(view().size(px(8.0)).rounded_full().bg(move || {
                     let cfg = store::effective_studio_config();
-                    if !cfg.master_power {
+                    let eff = store::current_effect();
+                    if !cfg.master_power || eff.mode == EffectMode::Off {
                         theme::text_muted()
                     } else {
-                        let c = store::current_effect().primary;
+                        let c = eff.primary;
                         theme::solid(rgb_u8(c.r, c.g, c.b))
                     }
                 }))
@@ -427,99 +435,97 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
 fn draw_collapsed_ambient_ribbon(w: f32, h: f32, cfg: &AppConfig, is_dark: bool) -> Painter {
     let mut p = Painter::new();
     let r = h * 0.5;
-
     let (housing_bg, housing_border) = if is_dark {
         (rgb(0x111725), rgba_u8(148, 163, 184, 38))
     } else {
         (rgb(0xE2E8F0), rgba_u8(100, 116, 139, 64))
     };
+    p = fill_stroke_rrect(p, 0.5, 0.5, w - 1.0, h - 1.0, r, housing_bg, housing_border, 1.0);
 
-    p = p
-        .fill_color(housing_bg)
-        .stroke_color(housing_border)
-        .line_width(1.0)
-        .begin_path()
-        .round_rect(
-            bounds(point(px(0.5), px(0.5)), size(px(w - 1.0), px(h - 1.0))),
-            px(r),
-        )
-        .fill()
-        .stroke();
-
-    if !cfg.master_power || cfg.global_effect.mode == EffectMode::Off {
+    if !cfg.master_power {
         return p;
     }
 
-    let eff = &cfg.global_effect;
-    let bright = (eff.brightness as f32 / 100.0).clamp(0.14, 1.0);
     let mut grad = CanvasGradient::linear(point(px(2.0), px(0.0)), point(px(w - 2.0), px(0.0)));
-
-    match eff.mode {
-        EffectMode::RainbowWave | EffectMode::ColorCycle => {
-            let stops: &[(f32, [u8; 3])] = &[
-                (0.00, [0, 229, 255]),
-                (0.22, [59, 130, 246]),
-                (0.45, [139, 92, 246]),
-                (0.68, [236, 72, 153]),
-                (0.86, [255, 107, 26]),
-                (1.00, [0, 229, 255]),
-            ];
-            for &(pos, [cr, cg, cb]) in stops {
-                grad = grad.add_color_stop(
-                    percentage(pos),
-                    rgba_u8(
-                        (cr as f32 * bright) as u8,
-                        (cg as f32 * bright) as u8,
-                        (cb as f32 * bright) as u8,
-                        240,
-                    ),
-                );
+    let single_eff = if cfg.sync_all {
+        if cfg.global_effect.mode == EffectMode::Off {
+            return p;
+        }
+        Some(&cfg.global_effect)
+    } else {
+        let active_zones: Vec<&ZoneConfig> = cfg
+            .zones
+            .iter()
+            .filter(|z| z.enabled && z.effect.mode != EffectMode::Off)
+            .collect();
+        match active_zones.len() {
+            0 => return p,
+            1 => Some(&active_zones[0].effect),
+            n => {
+                for (i, z) in active_zones.iter().enumerate() {
+                    let bright = (z.effect.brightness as f32 / 100.0).clamp(0.14, 1.0);
+                    let c = z.effect.primary.scale(bright);
+                    let pos = i as f32 / (n - 1) as f32;
+                    grad = grad.add_color_stop(percentage(pos), rgba_u8(c.r, c.g, c.b, 242));
+                }
+                None
             }
         }
-        EffectMode::Static => {
-            let c = eff.primary.scale(bright);
-            grad = grad
-                .add_color_stop(percentage(0.0), rgba_u8(c.r, c.g, c.b, 185))
-                .add_color_stop(percentage(0.5), rgba_u8(c.r, c.g, c.b, 248))
-                .add_color_stop(percentage(1.0), rgba_u8(c.r, c.g, c.b, 185));
-        }
-        _ => {
-            let smooth = eff.smoothness as f32 / 100.0;
-            for step in 0..=8 {
-                let u = step as f32 / 8.0;
-                let c = sample_palette3(eff.primary, eff.secondary, eff.tertiary, u, smooth)
-                    .scale(bright);
-                grad = grad.add_color_stop(percentage(u), rgba_u8(c.r, c.g, c.b, 242));
+    };
+
+    if let Some(eff) = single_eff {
+        let bright = (eff.brightness as f32 / 100.0).clamp(0.14, 1.0);
+        match eff.mode {
+            EffectMode::RainbowWave | EffectMode::ColorCycle => {
+                const STOPS: &[(f32, [u8; 3])] = &[
+                    (0.00, [0, 229, 255]),
+                    (0.22, [59, 130, 246]),
+                    (0.45, [139, 92, 246]),
+                    (0.68, [236, 72, 153]),
+                    (0.86, [255, 107, 26]),
+                    (1.00, [0, 229, 255]),
+                ];
+                for &(pos, [cr, cg, cb]) in STOPS {
+                    grad = grad.add_color_stop(
+                        percentage(pos),
+                        rgba_u8(
+                            (cr as f32 * bright) as u8,
+                            (cg as f32 * bright) as u8,
+                            (cb as f32 * bright) as u8,
+                            240,
+                        ),
+                    );
+                }
+            }
+            EffectMode::Static => {
+                let c = eff.primary.scale(bright);
+                grad = grad
+                    .add_color_stop(percentage(0.0), rgba_u8(c.r, c.g, c.b, 185))
+                    .add_color_stop(percentage(0.5), rgba_u8(c.r, c.g, c.b, 248))
+                    .add_color_stop(percentage(1.0), rgba_u8(c.r, c.g, c.b, 185));
+            }
+            _ => {
+                let smooth = eff.smoothness as f32 / 100.0;
+                for step in 0..=8 {
+                    let u = step as f32 / 8.0;
+                    let c = sample_palette3(eff.primary, eff.secondary, eff.tertiary, u, smooth)
+                        .scale(bright);
+                    grad = grad.add_color_stop(percentage(u), rgba_u8(c.r, c.g, c.b, 242));
+                }
             }
         }
     }
 
-    p = p
-        .fill_style(grad)
-        .begin_path()
-        .round_rect(
-            bounds(
-                point(px(2.0), px(2.0)),
-                size(px((w - 4.0).max(2.0)), px(h - 4.0)),
-            ),
-            px((h - 4.0) * 0.5),
-        )
-        .fill();
-
-    // Subtle top specular gleam
-    p = p
-        .fill_color(rgba_u8(255, 255, 255, if is_dark { 42 } else { 72 }))
-        .begin_path()
-        .round_rect(
-            bounds(
-                point(px(6.0), px(2.4)),
-                size(px((w - 12.0).max(2.0)), px(2.2)),
-            ),
-            px(1.1),
-        )
-        .fill();
-
-    p
+    p = path_rrect(p.fill_style(grad), 2.0, 2.0, (w - 4.0).max(2.0), h - 4.0, (h - 4.0) * 0.5).fill();
+    fill_rrect(
+        p,
+        6.0,
+        2.4,
+        (w - 12.0).max(2.0),
+        2.2,
+        1.1,
+        rgba_u8(255, 255, 255, if is_dark { 42 } else { 72 }),
+    )
 }
 
 // ===========================================================================
@@ -694,6 +700,20 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
         ix.live_drag_pos.set(None);
     };
 
+    let snapshot_camera = move || -> (AppConfig, ChassisProportions, f32, f32, OrbitCamera) {
+        let w = ix.stage_w.get_untracked().max(MIN_STAGE_W);
+        let cfg = effective_config_untracked();
+        let props = ix
+            .live_props
+            .get_untracked()
+            .unwrap_or(cfg.chassis_proportions);
+        let h = stage_height_for_props(props);
+        let yaw = ix.yaw.get_untracked();
+        let pitch = ix.pitch.get_untracked();
+        let cam = OrbitCamera::fit(w, h, chassis_half_extents(props), yaw, pitch);
+        (cfg, props, yaw, pitch, cam)
+    };
+
     let active_props_reactive = move || {
         ix.live_props
             .get()
@@ -701,7 +721,7 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
     };
 
     canvas(move || {
-        let w = ix.stage_w.get().max(420.0);
+        let w = ix.stage_w.get().max(MIN_STAGE_W);
         let cfg = store::effective_studio_config();
         let props = ix.live_props.get().unwrap_or(cfg.chassis_proportions);
         let h = stage_height_for_props(props);
@@ -763,20 +783,11 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
     .on_layout(track_width(ix.stage_w, 120.0))
     .on_press_down(move |ev: &PressEvent| {
         let (mx, my) = (ev.position.x.0, ev.position.y.0);
-        let w = ix.stage_w.get_untracked().max(420.0);
-        let cfg = effective_config_untracked();
-        let props = ix
-            .live_props
-            .get_untracked()
-            .unwrap_or(cfg.chassis_proportions);
-        let h = stage_height_for_props(props);
-        let yaw = ix.yaw.get_untracked();
-        let pitch = ix.pitch.get_untracked();
-        let cam = OrbitCamera::fit(w, h, chassis_half_extents(props), yaw, pitch);
+        let (cfg, props, yaw, pitch, cam) = snapshot_camera();
         let edit_mode = store::state().with(|s| s.preview_edit_layout.get_untracked());
 
-        // Priority 1: Direct chassis edge / corner drag-to-resize (in edit mode or near default view)
-        if edit_mode || is_near_default_camera_view(yaw, pitch) {
+        // Priority 1: Direct chassis edge / corner drag-to-resize (only when facing front)
+        if can_use_resize_handles(yaw, pitch, edit_mode) {
             if let Some(edge) = hit_test_resize_edge(&cam, mx, my) {
                 ix.auto_orbit.set(false);
                 ix.resizing_edge.set(Some((edge, mx, my, props)));
@@ -788,14 +799,15 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
             }
         }
 
-        // Priority 2: In Edit Layout mode, hitting a component starts dragging it immediately
+        // Priority 2: In Edit Layout mode, hitting a component starts zero-jump dragging immediately
         if edit_mode {
             let placements = compute_zone_placements_3d(&cam, &cfg, None);
             if let Some(hit) = hit_test_placements_3d(&cam, &placements, mx, my) {
                 ix.auto_orbit.set(false);
                 store::set_target(EditTarget::Zone(hit.zone_id.clone()));
                 ix.dragging_zone.set(Some(hit.zone_id.clone()));
-                ix.drag_offset.set((mx - hit.cx, my - hit.cy));
+                let (anchor_sx, anchor_sy) = cam.norm_to_screen(hit.nx, hit.ny);
+                ix.drag_offset.set((mx - anchor_sx, my - anchor_sy));
                 ix.live_drag_pos
                     .set(Some((hit.zone_id.clone(), hit.nx, hit.ny)));
                 ix.orbit_drag.set(None);
@@ -814,7 +826,6 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
     })
     .on_mouse_move(move |ev: &MouseEvent| {
         let (mx, my) = (ev.position.x.0, ev.position.y.0);
-        let w = ix.stage_w.get_untracked().max(420.0);
 
         // 1. Active chassis resize drag
         if let Some((edge, sx, sy, start_p)) = ix.resizing_edge.get_untracked() {
@@ -866,15 +877,7 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
             }
         }
 
-        let cfg = effective_config_untracked();
-        let props = ix
-            .live_props
-            .get_untracked()
-            .unwrap_or(cfg.chassis_proportions);
-        let h = stage_height_for_props(props);
-        let yaw = ix.yaw.get_untracked();
-        let pitch = ix.pitch.get_untracked();
-        let cam = OrbitCamera::fit(w, h, chassis_half_extents(props), yaw, pitch);
+        let (cfg, _, yaw, pitch, cam) = snapshot_camera();
         let edit_mode = store::state().with(|s| s.preview_edit_layout.get_untracked());
 
         // 3. Active component drag-to-reposition in Edit Layout mode
@@ -888,8 +891,8 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
             commit_active_drag();
         }
 
-        // 4. Idle hover hit-testing (resize edges first near default angle / edit mode, then 3D components)
-        let next_edge = if edit_mode || is_near_default_camera_view(yaw, pitch) {
+        // 4. Idle hover hit-testing (resize edges first when facing front, then 3D components)
+        let next_edge = if can_use_resize_handles(yaw, pitch, edit_mode) {
             hit_test_resize_edge(&cam, mx, my)
         } else {
             None
@@ -917,20 +920,7 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
             if !drag.is_orbiting {
                 // Short click (< 4 px movement): perform exact 3D hit-test to select component or Global
                 let (mx, my) = (ev.position.x.0, ev.position.y.0);
-                let w = ix.stage_w.get_untracked().max(420.0);
-                let cfg = effective_config_untracked();
-                let props = ix
-                    .live_props
-                    .get_untracked()
-                    .unwrap_or(cfg.chassis_proportions);
-                let h = stage_height_for_props(props);
-                let cam = OrbitCamera::fit(
-                    w,
-                    h,
-                    chassis_half_extents(props),
-                    ix.yaw.get_untracked(),
-                    ix.pitch.get_untracked(),
-                );
+                let (cfg, _, _, _, cam) = snapshot_camera();
                 let placements = compute_zone_placements_3d(&cam, &cfg, None);
                 if let Some(hit) = hit_test_placements_3d(&cam, &placements, mx, my) {
                     store::set_target(EditTarget::Zone(hit.zone_id.clone()));
@@ -953,6 +943,15 @@ fn interactive_chassis_canvas(ix: PreviewInteraction) -> impl IntoElement {
     })
 }
 
+/// True when the camera orientation aligns left/right resize grips intuitively with screen axes.
+#[inline]
+fn can_use_resize_handles(yaw: f32, pitch: f32, edit_mode: bool) -> bool {
+    is_near_default_camera_view(yaw, pitch)
+        || (edit_mode
+            && angle_diff_rad(yaw, DEFAULT_YAW).abs() < 0.65
+            && (-0.35..=0.75).contains(&pitch))
+}
+
 fn cursor_for_resize_edge(edge: ResizeEdge) -> Cursor {
     match edge {
         ResizeEdge::Left | ResizeEdge::Right => Cursor::EwResize,
@@ -964,53 +963,36 @@ fn cursor_for_resize_edge(edge: ResizeEdge) -> Cursor {
 /// Exact screen-space anchor positions for the 4 chassis resize grips derived from the 3D camera.
 fn chassis_resize_grip_points(cam: &OrbitCamera) -> [(ResizeEdge, (f32, f32)); 4] {
     let h = cam.half_extents;
-    let left_pt = cam.project_xy(Vec3::new(-h.x, 0.0, h.z));
-    let right_pt = cam.project_xy(Vec3::new(h.x, 0.0, -h.z));
-    let bot_pt = cam.project_xy(Vec3::new(0.0, -h.y, h.z));
-    let br_pt = cam.project_xy(Vec3::new(h.x, -h.y, -h.z * 0.45));
     [
-        (ResizeEdge::BottomRight, br_pt),
-        (ResizeEdge::Left, left_pt),
-        (ResizeEdge::Right, right_pt),
-        (ResizeEdge::Bottom, bot_pt),
+        (ResizeEdge::BottomRight, cam.project_xy(Vec3::new(h.x, -h.y, -h.z * 0.45))),
+        (ResizeEdge::Left, cam.project_xy(Vec3::new(-h.x, 0.0, h.z))),
+        (ResizeEdge::Right, cam.project_xy(Vec3::new(h.x, 0.0, -h.z))),
+        (ResizeEdge::Bottom, cam.project_xy(Vec3::new(0.0, -h.y, h.z))),
     ]
 }
 
 fn hit_test_resize_edge(cam: &OrbitCamera, mx: f32, my: f32) -> Option<ResizeEdge> {
     let h = cam.half_extents;
-    let grips = chassis_resize_grip_points(cam);
-    let br = grips[0].1;
+    let br = chassis_resize_grip_points(cam)[0].1;
     if (mx - br.0).abs() <= 16.0 && (my - br.1).abs() <= 16.0 {
         return Some(ResizeEdge::BottomRight);
     }
 
-    let left_top = cam.project_xy(Vec3::new(-h.x, h.y, h.z));
-    let left_bot = cam.project_xy(Vec3::new(-h.x, -h.y, h.z));
-    let left_mid = grips[1].1;
-    if (mx - left_mid.0).abs() <= 13.0
-        && my >= left_top.1.min(left_bot.1) + 6.0
-        && my <= left_top.1.max(left_bot.1) - 6.0
-    {
+    let left_top = cam.project_xy(Vec3::new(-h.x, h.y * 0.88, h.z));
+    let left_bot = cam.project_xy(Vec3::new(-h.x, -h.y * 0.88, h.z));
+    if dist_to_segment(mx, my, left_top, left_bot) <= 13.0 {
         return Some(ResizeEdge::Left);
     }
 
-    let right_top = cam.project_xy(Vec3::new(h.x, h.y, -h.z));
-    let right_bot = cam.project_xy(Vec3::new(h.x, -h.y, -h.z));
-    let right_mid = grips[2].1;
-    if (mx - right_mid.0).abs() <= 13.0
-        && my >= right_top.1.min(right_bot.1) + 6.0
-        && my <= right_top.1.max(right_bot.1) - 6.0
-    {
+    let right_top = cam.project_xy(Vec3::new(h.x, h.y * 0.88, -h.z));
+    let right_bot = cam.project_xy(Vec3::new(h.x, -h.y * 0.88, -h.z));
+    if dist_to_segment(mx, my, right_top, right_bot) <= 13.0 {
         return Some(ResizeEdge::Right);
     }
 
-    let bot_l = cam.project_xy(Vec3::new(-h.x, -h.y, h.z));
-    let bot_r = cam.project_xy(Vec3::new(h.x, -h.y, h.z));
-    let bot_mid = grips[3].1;
-    if (my - bot_mid.1).abs() <= 12.0
-        && mx >= bot_l.0.min(bot_r.0) + 16.0
-        && mx <= bot_l.0.max(bot_r.0) - 16.0
-    {
+    let bot_l = cam.project_xy(Vec3::new(-h.x * 0.86, -h.y, h.z));
+    let bot_r = cam.project_xy(Vec3::new(h.x * 0.86, -h.y, h.z));
+    if dist_to_segment(mx, my, bot_l, bot_r) <= 12.0 {
         return Some(ResizeEdge::Bottom);
     }
 
@@ -1125,38 +1107,35 @@ fn preview_footer_strip() -> impl IntoElement {
                     }),
                 ),
         )
-        .child(
-            // Right: Selected target badge OR Mount Orientation Pills when editing layout
-            dynamic(move || {
-                let is_editing = store::preview_edit_layout();
-                let tgt = store::state().with(|s| s.target.get());
+        .child({
+            // Right: Selected target badge OR Mount Orientation Pills when editing layout.
+            // Memoized so unrelated config slider writes never rebuild the footer DOM subtree.
+            let mount_editor_key = computed(|| {
+                if !store::preview_edit_layout() {
+                    return None;
+                }
+                let EditTarget::Zone(zid) = store::state().with(|s| s.target.get()) else {
+                    return None;
+                };
                 let cfg = store::effective_studio_config();
-
-                untracked(move || {
-                    if is_editing {
-                        if let EditTarget::Zone(ref zid) = tgt {
-                            if let Some(zone) = cfg.zones.iter().find(|z| &z.id == zid) {
-                                let mounts: Option<&'static [ChassisMount]> = match zone.kind {
-                                    ZoneKind::CaseFan => Some(ChassisMount::FAN_MOUNTS),
-                                    ZoneKind::Gpu => Some(ChassisMount::GPU_MOUNTS),
-                                    _ => None,
-                                };
-                                if let Some(mount_list) = mounts {
-                                    return mount_selector_pills(
-                                        zone.id.clone(),
-                                        zone.name.clone(),
-                                        zone.kind,
-                                        mount_list,
-                                    )
-                                    .into_element();
-                                }
-                            }
-                        }
+                let zone = cfg.zones.iter().find(|z| z.id == zid)?;
+                let mounts: &'static [ChassisMount] = match zone.kind {
+                    ZoneKind::CaseFan => ChassisMount::FAN_MOUNTS,
+                    ZoneKind::Gpu => ChassisMount::GPU_MOUNTS,
+                    _ => return None,
+                };
+                Some((zone.id.clone(), zone.name.clone(), zone.kind, mounts))
+            });
+            dynamic(move || {
+                let key = mount_editor_key.get();
+                untracked(move || match key {
+                    Some((id, name, kind, mounts)) => {
+                        mount_selector_pills(id, name, kind, mounts).into_element()
                     }
-                    selected_target_pill().into_element()
+                    None => selected_target_pill().into_element(),
                 })
-            }),
-        )
+            })
+        })
 }
 
 fn selected_target_pill() -> impl IntoElement {
@@ -1430,16 +1409,18 @@ struct ResolvedZone3D {
     world_center: Vec3,
     /// Half-extents `(hx, hy, hz)` for box-like components (GPU, RAM, LED strip, Motherboard).
     world_half: Vec3,
-    /// Projected screen anchor `(cx, cy)`.
-    cx: f32,
-    cy: f32,
     /// Representative camera-space depth (smaller = closer to viewer).
     depth: f32,
     primary_box: RectF,
     hit_boxes: Vec<RectF>,
-    /// Exact projected 3D polygons used for rotation-accurate pointer hit-testing.
-    hit_polys: Vec<[(f32, f32); 4]>,
+    /// Exact projected 3D front-facing polygons with per-face camera depth for rotation-accurate hit-testing.
+    hit_polys: Vec<(f32, [(f32, f32); 4])>,
     fan_units: Vec<FanUnit3D>,
+}
+
+#[inline]
+fn clamp_safe(val: f32, lo: f32, hi: f32) -> f32 {
+    val.clamp(lo, hi.max(lo))
 }
 
 /// Unified physical 120mm fan world radius (~0.195) shared across rear, bottom-deck, top-radiator,
@@ -1542,17 +1523,19 @@ fn default_slot_for_zone(
 }
 
 /// Project all 8 corners of a 3D AABB centered at `center` with half-extents `half` and return
-/// both the tight clamped screen `RectF` and the front-facing projected face quads for hit-testing.
+/// both the tight clamped screen `RectF` and front-facing `(depth, quad)` entries for hit-testing.
 fn project_box_hit_geometry(
     cam: &OrbitCamera,
     center: Vec3,
     half: Vec3,
-) -> (RectF, Vec<[(f32, f32); 4]>) {
-    let mut pts = Vec::with_capacity(8);
+) -> (RectF, Vec<(f32, [(f32, f32); 4])>) {
+    let mut pts = [(0.0_f32, 0.0_f32); 8];
+    let mut k = 0;
     for &sx in &[-half.x, half.x] {
         for &sy in &[-half.y, half.y] {
             for &sz in &[-half.z, half.z] {
-                pts.push(cam.project_xy(center.add(Vec3::new(sx, sy, sz))));
+                pts[k] = cam.project_xy(center.add(Vec3::new(sx, sy, sz)));
+                k += 1;
             }
         }
     }
@@ -1562,79 +1545,48 @@ fn project_box_hit_geometry(
         .clamp_within(cam.stage_w, cam.stage_h, 4.0);
 
     let mut polys = Vec::with_capacity(3);
-    let faces = [
-        (
-            Vec3::new(0.0, 0.0, half.z),
-            Vec3::Z,
-            [
-                Vec3::new(-half.x, half.y, half.z),
-                Vec3::new(half.x, half.y, half.z),
-                Vec3::new(half.x, -half.y, half.z),
-                Vec3::new(-half.x, -half.y, half.z),
-            ],
-        ),
-        (
-            Vec3::new(0.0, 0.0, -half.z),
-            Vec3::NEG_Z,
-            [
-                Vec3::new(half.x, half.y, -half.z),
-                Vec3::new(-half.x, half.y, -half.z),
-                Vec3::new(-half.x, -half.y, -half.z),
-                Vec3::new(half.x, -half.y, -half.z),
-            ],
-        ),
-        (
-            Vec3::new(0.0, half.y, 0.0),
-            Vec3::Y,
-            [
-                Vec3::new(-half.x, half.y, -half.z),
-                Vec3::new(half.x, half.y, -half.z),
-                Vec3::new(half.x, half.y, half.z),
-                Vec3::new(-half.x, half.y, half.z),
-            ],
-        ),
-        (
-            Vec3::new(0.0, -half.y, 0.0),
-            Vec3::NEG_Y,
-            [
-                Vec3::new(-half.x, -half.y, half.z),
-                Vec3::new(half.x, -half.y, half.z),
-                Vec3::new(half.x, -half.y, -half.z),
-                Vec3::new(-half.x, -half.y, -half.z),
-            ],
-        ),
-        (
-            Vec3::new(half.x, 0.0, 0.0),
-            Vec3::X,
-            [
-                Vec3::new(half.x, half.y, half.z),
-                Vec3::new(half.x, half.y, -half.z),
-                Vec3::new(half.x, -half.y, -half.z),
-                Vec3::new(half.x, -half.y, half.z),
-            ],
-        ),
-        (
-            Vec3::new(-half.x, 0.0, 0.0),
-            Vec3::NEG_X,
-            [
-                Vec3::new(-half.x, half.y, -half.z),
-                Vec3::new(-half.x, half.y, half.z),
-                Vec3::new(-half.x, -half.y, half.z),
-                Vec3::new(-half.x, -half.y, -half.z),
-            ],
-        ),
-    ];
-    for (offset, normal, local_q) in faces {
-        if cam.face_facing(center.add(offset), normal) > -0.02 {
-            polys.push(cam.project_quad([
-                center.add(local_q[0]),
-                center.add(local_q[1]),
-                center.add(local_q[2]),
-                center.add(local_q[3]),
-            ]));
+    for (fc, normal, quad) in box_faces(center, half) {
+        if cam.face_facing(fc, normal) > -0.02 {
+            polys.push((cam.project(fc).depth, cam.project_quad(quad)));
         }
     }
     (rect, polys)
+}
+
+type PlacedZoneGeom = (
+    Vec3,
+    Vec3,
+    f32,
+    RectF,
+    Vec<RectF>,
+    Vec<(f32, [(f32, f32); 4])>,
+    Vec<FanUnit3D>,
+);
+
+/// Shared placement & hit-geometry builder for box-like interior hardware components.
+fn place_box_zone(
+    cam: &OrbitCamera,
+    raw_w: Vec3,
+    gh: Vec3,
+    cz: f32,
+    pad_x: (f32, f32),
+    pad_y: (f32, f32),
+) -> PlacedZoneGeom {
+    let half = cam.half_extents;
+    let deck_y = shroud_deck_y(half);
+    let cx = clamp_safe(raw_w.x, -half.x + gh.x + pad_x.0, half.x - gh.x - pad_x.1);
+    let cy = clamp_safe(raw_w.y, deck_y + gh.y + pad_y.0, half.y - gh.y - pad_y.1);
+    let c = Vec3::new(cx, cy, cz);
+    let (rect, polys) = project_box_hit_geometry(cam, c, gh);
+    (c, gh, cam.project(c).depth, rect, vec![rect], polys, Vec::new())
+}
+
+#[inline]
+fn linear_fan_spacing(usable: f32, count: usize, r: f32, gap_factor: f32, min_factor: f32) -> (f32, f32) {
+    let steps = count.saturating_sub(1);
+    let pitch = (r * gap_factor)
+        .min((usable - 2.0 * r).max(r * min_factor) / steps.max(1) as f32);
+    (pitch, pitch * steps as f32)
 }
 
 fn build_fan_unit_3d(
@@ -1678,13 +1630,12 @@ fn compute_fan_group_3d(
     count: usize,
     (nx, ny): (f32, f32),
     (def_nx, def_ny): (f32, f32),
-) -> (Vec<FanUnit3D>, RectF, Vec<RectF>, Vec<[(f32, f32); 4]>) {
+) -> (Vec<FanUnit3D>, RectF, Vec<RectF>, Vec<(f32, [(f32, f32); 4])>) {
     let half = cam.half_extents;
     let deck_y = shroud_deck_y(half);
     let std_r = standard_world_fan_radius(half);
     let anchor = cam.norm_to_world(nx, ny, 0.0);
-    let def_anchor = cam.norm_to_world(def_nx, def_ny, 0.0);
-    let drag_delta = anchor.sub(def_anchor);
+    let drag_delta = anchor.sub(cam.norm_to_world(def_nx, def_ny, 0.0));
 
     let mut units = Vec::with_capacity(count);
     let y_bot_min = deck_y + 0.042;
@@ -1694,33 +1645,23 @@ fn compute_fan_group_3d(
 
     match mode {
         RenderPlacementMode::FanAutoSplitTopSide => {
-            // Default flagship panoramic layout: 3 bottom deck intake fans + 2 right front-wall fans!
+            // Default flagship panoramic layout: 3 bottom deck intake fans + 2 right front-wall fans
             let deck_n = if count <= 4 { 2 } else { 3 };
             let side_n = count.saturating_sub(deck_n).max(1);
 
             let deck_r = std_r.min((usable_w / (deck_n as f32 * 2.08)).max(0.11));
-            let deck_pitch = (deck_r * 2.08).min(
-                (usable_w - 2.0 * deck_r).max(deck_r * 1.5)
-                    / deck_n.saturating_sub(1).max(1) as f32,
-            );
-            let deck_span = deck_pitch * (deck_n.saturating_sub(1) as f32);
-            let deck_mid_x = (drag_delta.x).clamp(
+            let (deck_pitch, deck_span) = linear_fan_spacing(usable_w, deck_n, deck_r, 2.08, 1.5);
+            let deck_mid_x = clamp_safe(
+                drag_delta.x,
                 -half.x + deck_r + 0.06 + deck_span * 0.5,
-                (half.x - deck_r - 0.09 - deck_span * 0.5)
-                    .max(-half.x + deck_r + 0.06 + deck_span * 0.5),
+                half.x - deck_r - 0.09 - deck_span * 0.5,
             );
             let deck_y_pos = (y_bot_min + drag_delta.y).clamp(y_bot_min, y_top_max);
-            let normal_deck = if deck_y_pos > (deck_y + half.y) * 0.5 {
-                Vec3::NEG_Y
+            let (normal_deck, v_deck) = if deck_y_pos > (deck_y + half.y) * 0.5 {
+                (Vec3::NEG_Y, Vec3::Z)
             } else {
-                Vec3::Y
+                (Vec3::Y, Vec3::NEG_Z)
             };
-            let v_deck = if normal_deck.y > 0.0 {
-                Vec3::NEG_Z
-            } else {
-                Vec3::Z
-            };
-
             for i in 0..deck_n {
                 let fx = deck_mid_x - deck_span * 0.5 + (i as f32) * deck_pitch;
                 units.push(build_fan_unit_3d(
@@ -1737,22 +1678,17 @@ fn compute_fan_group_3d(
 
             // Right panoramic front-wall vertical fans (flush inside x = +hx)
             let side_r = std_r.min((usable_h / (side_n as f32 * 2.12)).max(0.11));
-            let side_pitch = (side_r * 2.10).min(
-                (usable_h - 2.0 * side_r).max(side_r * 1.5)
-                    / side_n.saturating_sub(1).max(1) as f32,
-            );
-            let side_span = side_pitch * (side_n.saturating_sub(1) as f32);
-            let side_mid_y = ((y_bot_min + y_top_max) * 0.5 + 0.02).clamp(
+            let (side_pitch, side_span) = linear_fan_spacing(usable_h, side_n, side_r, 2.10, 1.5);
+            let side_mid_y = clamp_safe(
+                (y_bot_min + y_top_max) * 0.5 + 0.02,
                 y_bot_min + side_r + side_span * 0.5,
-                (y_top_max - side_r - side_span * 0.5).max(y_bot_min + side_r + side_span * 0.5),
+                y_top_max - side_r - side_span * 0.5,
             );
-            let wall_x = half.x - 0.044;
-
             for j in 0..side_n {
                 let fy = side_mid_y + side_span * 0.5 - (j as f32) * side_pitch;
                 units.push(build_fan_unit_3d(
                     cam,
-                    Vec3::new(wall_x, fy, 0.0),
+                    Vec3::new(half.x - 0.044, fy, 0.0),
                     Vec3::NEG_Z,
                     Vec3::NEG_Y,
                     Vec3::NEG_X,
@@ -1764,13 +1700,11 @@ fn compute_fan_group_3d(
         }
         RenderPlacementMode::FanTop | RenderPlacementMode::FanBottom => {
             let r = std_r.min((usable_w / (count as f32 * 2.06)).max(0.105));
-            let pitch = (r * 2.06).min(
-                (usable_w - 2.0 * r).max(r * 1.35) / count.saturating_sub(1).max(1) as f32,
-            );
-            let span = pitch * (count.saturating_sub(1) as f32);
-            let mid_x = anchor.x.clamp(
+            let (pitch, span) = linear_fan_spacing(usable_w, count, r, 2.06, 1.35);
+            let mid_x = clamp_safe(
+                anchor.x,
                 -half.x + r + 0.06 + span * 0.5,
-                (half.x - r - 0.06 - span * 0.5).max(-half.x + r + 0.06 + span * 0.5),
+                half.x - r - 0.06 - span * 0.5,
             );
             let fy = if matches!(mode, RenderPlacementMode::FanBottom) && ny > 0.78 {
                 y_bot_min
@@ -1803,16 +1737,13 @@ fn compute_fan_group_3d(
             let is_rear = matches!(mode, RenderPlacementMode::FanRear);
             let rows = count.min(3);
             let cols = count.div_ceil(rows);
-            let max_r_y = usable_h / (rows as f32 * 2.12);
-            let max_r_z = (half.z * 1.76) / (cols as f32 * 2.10);
-            let r = std_r.min(max_r_y).min(max_r_z).clamp(0.105, 0.205);
-            let pitch_y = (r * 2.08).min(
-                (usable_h - 2.0 * r).max(r * 1.35) / rows.saturating_sub(1).max(1) as f32,
-            );
+            let r = std_r
+                .min(usable_h / (rows as f32 * 2.12))
+                .min((half.z * 1.76) / (cols as f32 * 2.10))
+                .clamp(0.105, 0.205);
+            let (pitch_y, span_y) = linear_fan_spacing(usable_h, rows, r, 2.08, 1.35);
             let pitch_z = r * 2.04;
-            let span_y = pitch_y * (rows.saturating_sub(1) as f32);
             let span_z = pitch_z * (cols.saturating_sub(1) as f32);
-
             let fx = if is_rear && nx < 0.18 {
                 -half.x + 0.044
             } else if !is_rear && nx > 0.82 {
@@ -1820,21 +1751,19 @@ fn compute_fan_group_3d(
             } else {
                 anchor.x.clamp(-half.x + 0.044, half.x - 0.044)
             };
-            let mid_y = anchor.y.clamp(
+            let mid_y = clamp_safe(
+                anchor.y,
                 y_bot_min + r + span_y * 0.5,
-                (y_top_max - r - span_y * 0.5).max(y_bot_min + r + span_y * 0.5),
+                y_top_max - r - span_y * 0.5,
             );
             let (u_ax, normal) = if is_rear {
                 (Vec3::Z, Vec3::X)
             } else {
                 (Vec3::NEG_Z, Vec3::NEG_X)
             };
-
             for i in 0..count {
-                let col = i / rows;
-                let row = i % rows;
-                let fy = mid_y + span_y * 0.5 - (row as f32) * pitch_y;
-                let fz = -span_z * 0.5 + (col as f32) * pitch_z;
+                let fy = mid_y + span_y * 0.5 - ((i % rows) as f32) * pitch_y;
+                let fz = -span_z * 0.5 + ((i / rows) as f32) * pitch_z;
                 units.push(build_fan_unit_3d(
                     cam,
                     Vec3::new(fx, fy, fz),
@@ -1861,29 +1790,29 @@ fn compute_fan_group_3d(
             let pitch = r * 2.10;
             let span_x = pitch * (cols.saturating_sub(1) as f32);
             let span_y = pitch * (rows.saturating_sub(1) as f32);
-            let mid_x = anchor.x.clamp(
+            let mid_x = clamp_safe(
+                anchor.x,
                 -half.x + r + 0.06 + span_x * 0.5,
-                (half.x - r - 0.06 - span_x * 0.5).max(-half.x + r + 0.06 + span_x * 0.5),
+                half.x - r - 0.06 - span_x * 0.5,
             );
-            let mid_y = anchor.y.clamp(
+            let mid_y = clamp_safe(
+                anchor.y,
                 y_bot_min + r + span_y * 0.5,
-                (y_top_max - r - span_y * 0.5).max(y_bot_min + r + span_y * 0.5),
+                y_top_max - r - span_y * 0.5,
             );
-            let wall_z = -half.z + 0.056;
             for i in 0..count {
-                let col = i % cols;
-                let row = i / cols;
+                let (col, row) = (i % cols, i / cols);
                 let row_items = if row + 1 == rows && count % cols != 0 {
                     count % cols
                 } else {
                     cols
                 };
-                let row_span = pitch * (row_items.saturating_sub(1) as f32);
-                let fx = mid_x - row_span * 0.5 + (col as f32) * pitch;
+                let fx = mid_x - pitch * (row_items.saturating_sub(1) as f32) * 0.5
+                    + (col as f32) * pitch;
                 let fy = mid_y + span_y * 0.5 - (row as f32) * pitch;
                 units.push(build_fan_unit_3d(
                     cam,
-                    Vec3::new(fx, fy, wall_z),
+                    Vec3::new(fx, fy, -half.z + 0.056),
                     Vec3::X,
                     Vec3::NEG_Y,
                     Vec3::Z,
@@ -1897,31 +1826,18 @@ fn compute_fan_group_3d(
     }
 
     // Build tight per-group screen bounding boxes so split bottom+side fans never steal GPU clicks
-    let mut group0: Option<RectF> = None;
-    let mut group1: Option<RectF> = None;
+    let mut groups: [Option<RectF>; 2] = [None, None];
     let mut polys = Vec::with_capacity(units.len());
     for u in &units {
-        polys.push(u.screen_quad);
-        if u.group == 0 {
-            group0 = Some(match group0 {
-                Some(acc) => acc.union(u.screen_box),
-                None => u.screen_box,
-            });
-        } else {
-            group1 = Some(match group1 {
-                Some(acc) => acc.union(u.screen_box),
-                None => u.screen_box,
-            });
-        }
+        polys.push((u.depth, u.screen_quad));
+        let slot = &mut groups[(u.group != 0) as usize];
+        *slot = Some(slot.map_or(u.screen_box, |acc| acc.union(u.screen_box)));
     }
-
-    let mut hit_boxes = Vec::with_capacity(2);
-    if let Some(g0) = group0 {
-        hit_boxes.push(g0.expand(3.0).clamp_within(cam.stage_w, cam.stage_h, 4.0));
-    }
-    if let Some(g1) = group1 {
-        hit_boxes.push(g1.expand(3.0).clamp_within(cam.stage_w, cam.stage_h, 4.0));
-    }
+    let hit_boxes: Vec<RectF> = groups
+        .into_iter()
+        .flatten()
+        .map(|g| g.expand(3.0).clamp_within(cam.stage_w, cam.stage_h, 4.0))
+        .collect();
     let anchor_2d = cam.project_xy(anchor);
     let primary_box = hit_boxes
         .first()
@@ -1938,13 +1854,8 @@ fn compute_zone_placements_3d(
     live_drag: Option<(&str, f32, f32)>,
 ) -> Vec<ResolvedZone3D> {
     let half = cam.half_extents;
-    let deck_y = shroud_deck_y(half);
     let vis = visible_zone_indices(cfg);
-    let mut small_fan_seen = 0usize;
-    let mut large_fan_seen = 0usize;
-    let mut strip_seen = 0usize;
-    let mut gpu_seen = 0usize;
-
+    let (mut small_fan_seen, mut large_fan_seen, mut strip_seen, mut gpu_seen) = (0, 0, 0, 0);
     let mut placements = Vec::with_capacity(vis.len());
 
     for z_idx in vis {
@@ -1961,7 +1872,6 @@ fn compute_zone_placements_3d(
             Some(l) => (l.x.clamp(0.08, 0.92), l.y.clamp(0.10, 0.90), l.mount),
             None => (def_nx, def_ny, default_mount_for_kind(zone.kind)),
         };
-
         if let Some((drag_id, dx, dy)) = live_drag {
             if drag_id == zone.id {
                 nx = dx.clamp(0.08, 0.92);
@@ -1971,7 +1881,6 @@ fn compute_zone_placements_3d(
 
         let render_mode = match zone.kind {
             ZoneKind::CaseFan => match stored_mount {
-                ChassisMount::Auto => def_mode,
                 ChassisMount::Rear => RenderPlacementMode::FanRear,
                 ChassisMount::Top => RenderPlacementMode::FanTop,
                 ChassisMount::Side => RenderPlacementMode::FanSide,
@@ -1990,7 +1899,6 @@ fn compute_zone_placements_3d(
         };
 
         let raw_w = cam.norm_to_world(nx, ny, 0.0);
-
         let (world_center, world_half, depth, primary_box, hit_boxes, hit_polys, fan_units) =
             match render_mode {
                 RenderPlacementMode::FanAutoSplitTopSide
@@ -2005,125 +1913,69 @@ fn compute_zone_placements_3d(
                     let avg_c = if units.is_empty() {
                         raw_w
                     } else {
-                        let sum = units
+                        units
                             .iter()
-                            .fold(Vec3::ZERO, |acc, u| acc.add(u.center));
-                        sum.scale(1.0 / units.len() as f32)
+                            .fold(Vec3::ZERO, |acc, u| acc.add(u.center))
+                            .scale(1.0 / units.len() as f32)
                     };
-                    let min_depth = units
+                    let d = units
                         .iter()
                         .map(|u| u.depth)
                         .fold(f32::INFINITY, f32::min);
-                    let d = if min_depth.is_finite() {
-                        min_depth
-                    } else {
-                        cam.project(avg_c).depth
-                    };
+                    let d = if d.is_finite() { d } else { cam.project(avg_c).depth };
                     (avg_c, Vec3::ZERO, d, pbox, hboxes, polys, units)
                 }
                 RenderPlacementMode::GpuHorizontal => {
-                    let g_hx = (half.x * 0.44).clamp(0.32, 0.56);
-                    let g_hy = (half.y * 0.135).clamp(0.088, 0.118);
-                    let g_hz = (half.z * 0.48).clamp(0.19, 0.26);
-                    let cx = raw_w
-                        .x
-                        .clamp(-half.x + g_hx + 0.09, (half.x - g_hx - 0.12).max(-half.x + g_hx + 0.09));
-                    let cy = raw_w
-                        .y
-                        .clamp(deck_y + g_hy + 0.08, (half.y - g_hy - 0.09).max(deck_y + g_hy + 0.08));
-                    let cz = (-half.z + 0.07 + g_hz).min(half.z - g_hz - 0.07);
-                    let c = Vec3::new(cx, cy, cz);
-                    let gh = Vec3::new(g_hx, g_hy, g_hz);
-                    let (rect, polys) = project_box_hit_geometry(cam, c, gh);
-                    let d = cam.project(c).depth;
-                    (c, gh, d, rect, vec![rect], polys, Vec::new())
+                    let gh = Vec3::new(
+                        (half.x * 0.44).clamp(0.32, 0.56),
+                        (half.y * 0.135).clamp(0.088, 0.118),
+                        (half.z * 0.48).clamp(0.19, 0.26),
+                    );
+                    let cz = (-half.z + 0.07 + gh.z).min(half.z - gh.z - 0.07);
+                    place_box_zone(cam, raw_w, gh, cz, (0.09, 0.12), (0.08, 0.09))
                 }
                 RenderPlacementMode::GpuVertical => {
-                    let g_hx = (half.x * 0.42).clamp(0.30, 0.54);
-                    let g_hy = (half.y * 0.25).clamp(0.15, 0.22);
-                    let g_hz = 0.068;
-                    let cx = raw_w
-                        .x
-                        .clamp(-half.x + g_hx + 0.09, (half.x - g_hx - 0.12).max(-half.x + g_hx + 0.09));
-                    let cy = raw_w
-                        .y
-                        .clamp(deck_y + g_hy + 0.06, (half.y - g_hy - 0.09).max(deck_y + g_hy + 0.06));
-                    let cz = 0.09_f32.min(half.z - g_hz - 0.08);
-                    let c = Vec3::new(cx, cy, cz);
-                    let gh = Vec3::new(g_hx, g_hy, g_hz);
-                    let (rect, polys) = project_box_hit_geometry(cam, c, gh);
-                    let d = cam.project(c).depth;
-                    (c, gh, d, rect, vec![rect], polys, Vec::new())
+                    let gh = Vec3::new(
+                        (half.x * 0.42).clamp(0.30, 0.54),
+                        (half.y * 0.25).clamp(0.15, 0.22),
+                        0.068,
+                    );
+                    let cz = 0.09_f32.min(half.z - gh.z - 0.08);
+                    place_box_zone(cam, raw_w, gh, cz, (0.09, 0.12), (0.06, 0.09))
                 }
                 RenderPlacementMode::AioPump => {
                     let r = (half.y * 0.185).clamp(0.12, 0.16);
-                    let cx = raw_w
-                        .x
-                        .clamp(-half.x + r + 0.10, (half.x - r - 0.12).max(-half.x + r + 0.10));
-                    let cy = raw_w
-                        .y
-                        .clamp(deck_y + r + 0.09, (half.y - r - 0.09).max(deck_y + r + 0.09));
-                    let cz = -half.z + 0.14;
-                    let c = Vec3::new(cx, cy, cz);
-                    let gh = Vec3::new(r, r, 0.06);
-                    let (rect, polys) = project_box_hit_geometry(cam, c, gh);
-                    let d = cam.project(c).depth;
-                    (c, gh, d, rect, vec![rect], polys, Vec::new())
+                    place_box_zone(
+                        cam,
+                        raw_w,
+                        Vec3::new(r, r, 0.06),
+                        -half.z + 0.14,
+                        (0.10, 0.12),
+                        (0.09, 0.09),
+                    )
                 }
                 RenderPlacementMode::Ram => {
-                    let r_hx = (half.x * 0.105).clamp(0.085, 0.125);
-                    let r_hy = (half.y * 0.25).clamp(0.15, 0.21);
-                    let r_hz = 0.055;
-                    let cx = raw_w
-                        .x
-                        .clamp(-half.x + r_hx + 0.08, (half.x - r_hx - 0.08).max(-half.x + r_hx + 0.08));
-                    let cy = raw_w
-                        .y
-                        .clamp(deck_y + r_hy + 0.08, (half.y - r_hy - 0.08).max(deck_y + r_hy + 0.08));
-                    let cz = -half.z + 0.09;
-                    let c = Vec3::new(cx, cy, cz);
-                    let gh = Vec3::new(r_hx, r_hy, r_hz);
-                    let (rect, polys) = project_box_hit_geometry(cam, c, gh);
-                    let d = cam.project(c).depth;
-                    (c, gh, d, rect, vec![rect], polys, Vec::new())
+                    let gh = Vec3::new(
+                        (half.x * 0.105).clamp(0.085, 0.125),
+                        (half.y * 0.25).clamp(0.15, 0.21),
+                        0.055,
+                    );
+                    place_box_zone(cam, raw_w, gh, -half.z + 0.09, (0.08, 0.08), (0.08, 0.08))
                 }
                 RenderPlacementMode::Motherboard => {
-                    let m_hx = (half.x * 0.28).clamp(0.22, 0.36);
-                    let m_hy = (half.y * 0.42).clamp(0.26, 0.38);
-                    let m_hz = 0.025;
-                    let cx = raw_w
-                        .x
-                        .clamp(-half.x + m_hx + 0.08, (half.x - m_hx - 0.10).max(-half.x + m_hx + 0.08));
-                    let cy = raw_w
-                        .y
-                        .clamp(deck_y + m_hy + 0.05, (half.y - m_hy - 0.06).max(deck_y + m_hy + 0.05));
-                    let cz = -half.z + 0.032;
-                    let c = Vec3::new(cx, cy, cz);
-                    let gh = Vec3::new(m_hx, m_hy, m_hz);
-                    let (rect, polys) = project_box_hit_geometry(cam, c, gh);
-                    let d = cam.project(c).depth;
-                    (c, gh, d, rect, vec![rect], polys, Vec::new())
+                    let gh = Vec3::new(
+                        (half.x * 0.28).clamp(0.22, 0.36),
+                        (half.y * 0.42).clamp(0.26, 0.38),
+                        0.025,
+                    );
+                    place_box_zone(cam, raw_w, gh, -half.z + 0.032, (0.08, 0.10), (0.05, 0.06))
                 }
                 RenderPlacementMode::LedStrip => {
-                    let s_hx = (half.x * 0.62).clamp(0.38, 0.80);
-                    let s_hy = 0.032;
-                    let s_hz = 0.032;
-                    let cx = raw_w
-                        .x
-                        .clamp(-half.x + s_hx + 0.06, (half.x - s_hx - 0.06).max(-half.x + s_hx + 0.06));
-                    let cy = raw_w
-                        .y
-                        .clamp(deck_y + 0.038, (half.y - 0.055).max(deck_y + 0.038));
-                    let cz = half.z - 0.06;
-                    let c = Vec3::new(cx, cy, cz);
-                    let gh = Vec3::new(s_hx, s_hy, s_hz);
-                    let (rect, polys) = project_box_hit_geometry(cam, c, gh);
-                    let d = cam.project(c).depth;
-                    (c, gh, d, rect, vec![rect], polys, Vec::new())
+                    let gh = Vec3::new((half.x * 0.62).clamp(0.38, 0.80), 0.032, 0.032);
+                    place_box_zone(cam, raw_w, gh, half.z - 0.06, (0.06, 0.06), (0.006, 0.023))
                 }
             };
 
-        let proj_c = cam.project(world_center);
         placements.push(ResolvedZone3D {
             zone_index: z_idx,
             zone_id: zone.id.clone(),
@@ -2132,8 +1984,6 @@ fn compute_zone_placements_3d(
             render_mode,
             world_center,
             world_half,
-            cx: proj_c.x,
-            cy: proj_c.y,
             depth,
             primary_box,
             hit_boxes,
@@ -2151,50 +2001,27 @@ fn compute_zone_placements_3d(
     placements
 }
 
-/// Checks if screen point `(mx, my)` lands on a front-facing opaque exterior steel wall
-/// (`z = -hz` back panel or `x = -hx` rear I/O panel), which physically occludes interior hardware.
+/// Checks if screen point `(mx, my)` lands on any front-facing opaque exterior steel panel
+/// (back wall, rear I/O wall, bottom plate, or lower PSU shroud fascia), which occludes interior clicks.
 fn is_occluded_by_opaque_exterior_wall(cam: &OrbitCamera, mx: f32, my: f32) -> bool {
     let h = cam.half_extents;
     let deck_y = shroud_deck_y(h);
-    // Exterior back steel wall (`z = -hz`)
-    if cam.face_facing(Vec3::new(0.0, 0.0, -h.z), Vec3::NEG_Z) > 0.04 {
-        let q = cam.project_quad([
-            Vec3::new(h.x, h.y, -h.z),
-            Vec3::new(-h.x, h.y, -h.z),
-            Vec3::new(-h.x, -h.y, -h.z),
-            Vec3::new(h.x, -h.y, -h.z),
-        ]);
-        if point_in_polygon(mx, my, &q) {
-            return true;
-        }
-    }
-    // Exterior left rear I/O steel wall (`x = -hx`)
-    if cam.face_facing(Vec3::new(-h.x, 0.0, 0.0), Vec3::NEG_X) > 0.04 {
-        let q = cam.project_quad([
-            Vec3::new(-h.x, h.y, -h.z),
-            Vec3::new(-h.x, h.y, h.z),
-            Vec3::new(-h.x, -h.y, h.z),
-            Vec3::new(-h.x, -h.y, -h.z),
-        ]);
-        if point_in_polygon(mx, my, &q) {
-            return true;
-        }
-    }
-    // Exterior lower shroud steel faces (`y ∈ [-hy, deck_y]`) on front/right when looking from below
-    if cam.eye.y < deck_y - 0.04 {
-        if cam.face_facing(Vec3::new(0.0, (-h.y + deck_y) * 0.5, h.z), Vec3::Z) > 0.04 {
-            let q = cam.project_quad([
-                Vec3::new(-h.x, deck_y, h.z),
-                Vec3::new(h.x, deck_y, h.z),
-                Vec3::new(h.x, -h.y, h.z),
-                Vec3::new(-h.x, -h.y, h.z),
-            ]);
-            if point_in_polygon(mx, my, &q) {
-                return true;
-            }
-        }
-    }
-    false
+    let shroud_mid_y = (-h.y + deck_y) * 0.5;
+    let opaque_panels = [
+        // Exterior back dual-chamber steel wall (`z = -hz`)
+        (Vec3::new(0.0, 0.0, -h.z), Vec3::NEG_Z, quad_xy(h.x, -h.y, -h.x, h.y, -h.z)),
+        // Exterior left rear I/O steel wall (`x = -hx`)
+        (Vec3::new(-h.x, 0.0, 0.0), Vec3::NEG_X, quad_yz(-h.x, -h.y, h.y, -h.z, h.z)),
+        // Exterior bottom underside steel plate (`y = -hy`)
+        (Vec3::new(0.0, -h.y, 0.0), Vec3::NEG_Y, quad_xz(-h.x, h.x, -h.y, h.z, -h.z)),
+        // Exterior front PSU shroud steel fascia (`z = +hz`, `y ∈ [-hy, deck_y]`)
+        (Vec3::new(0.0, shroud_mid_y, h.z), Vec3::Z, quad_xy(-h.x, -h.y, h.x, deck_y, h.z)),
+        // Exterior right PSU shroud steel fascia (`x = +hx`, `y ∈ [-hy, deck_y]`)
+        (Vec3::new(h.x, shroud_mid_y, 0.0), Vec3::X, quad_yz(h.x, -h.y, deck_y, h.z, -h.z)),
+    ];
+    opaque_panels.into_iter().any(|(center, normal, quad)| {
+        cam.face_facing(center, normal) > 0.04 && point_in_polygon(mx, my, &cam.project_quad(quad))
+    })
 }
 
 /// Exact front-to-back 3D polygon hit-test (respecting opaque steel wall occlusion at any orbit angle).
@@ -2208,20 +2035,14 @@ fn hit_test_placements_3d<'a>(
         return None;
     }
 
-    // Pass 1: Exact 3D projected polygon hit-test in ascending depth (frontmost component wins!)
+    // Pass 1: Exact 3D projected polygon hit-test by true per-face / per-unit depth (frontmost wins!)
     let mut best_poly: Option<(f32, &'a ResolvedZone3D)> = None;
     for pl in placements {
-        if !pl.fan_units.is_empty() {
-            for u in &pl.fan_units {
-                if point_in_polygon(mx, my, &u.screen_quad) {
-                    if best_poly.map_or(true, |(d, _)| u.depth < d) {
-                        best_poly = Some((u.depth, pl));
-                    }
-                }
-            }
-        } else if pl.hit_polys.iter().any(|poly| point_in_polygon(mx, my, poly)) {
-            if best_poly.map_or(true, |(d, _)| pl.depth < d) {
-                best_poly = Some((pl.depth, pl));
+        for &(face_depth, poly) in &pl.hit_polys {
+            if point_in_polygon(mx, my, &poly)
+                && best_poly.map_or(true, |(best_d, _)| face_depth < best_d)
+            {
+                best_poly = Some((face_depth, pl));
             }
         }
     }
@@ -2363,7 +2184,25 @@ fn linear_grad_3(
         .add_color_stop(percentage(1.0), c2)
 }
 
+/// Batch-stroke an iterator of 3D world line segments in a single Direct2D path.
+fn stroke_3d_segments(
+    p: Painter,
+    cam: &OrbitCamera,
+    stroke: Rgba,
+    lw: f32,
+    segs: impl IntoIterator<Item = (Vec3, Vec3)>,
+) -> Painter {
+    let mut path = p.stroke_color(stroke).line_width(lw).begin_path();
+    for (a, b) in segs {
+        let (ax, ay) = cam.project_xy(a);
+        let (bx, by) = cam.project_xy(b);
+        path = path.move_to(ax, ay).line_to(bx, by);
+    }
+    path.stroke()
+}
+
 /// Draw a shaded 3D axis-aligned box with automatic back-face culling and Lambertian lighting.
+#[allow(clippy::too_many_arguments)]
 fn draw_shaded_box_3d(
     mut p: Painter,
     cam: &OrbitCamera,
@@ -2374,84 +2213,10 @@ fn draw_shaded_box_3d(
     lw: f32,
     is_dark: bool,
 ) -> Painter {
-    let faces = [
-        (
-            Vec3::new(0.0, half.y, 0.0),
-            Vec3::Y,
-            [
-                Vec3::new(-half.x, half.y, -half.z),
-                Vec3::new(half.x, half.y, -half.z),
-                Vec3::new(half.x, half.y, half.z),
-                Vec3::new(-half.x, half.y, half.z),
-            ],
-        ),
-        (
-            Vec3::new(0.0, -half.y, 0.0),
-            Vec3::NEG_Y,
-            [
-                Vec3::new(-half.x, -half.y, half.z),
-                Vec3::new(half.x, -half.y, half.z),
-                Vec3::new(half.x, -half.y, -half.z),
-                Vec3::new(-half.x, -half.y, -half.z),
-            ],
-        ),
-        (
-            Vec3::new(0.0, 0.0, half.z),
-            Vec3::Z,
-            [
-                Vec3::new(-half.x, half.y, half.z),
-                Vec3::new(half.x, half.y, half.z),
-                Vec3::new(half.x, -half.y, half.z),
-                Vec3::new(-half.x, -half.y, half.z),
-            ],
-        ),
-        (
-            Vec3::new(0.0, 0.0, -half.z),
-            Vec3::NEG_Z,
-            [
-                Vec3::new(half.x, half.y, -half.z),
-                Vec3::new(-half.x, half.y, -half.z),
-                Vec3::new(-half.x, -half.y, -half.z),
-                Vec3::new(half.x, -half.y, -half.z),
-            ],
-        ),
-        (
-            Vec3::new(half.x, 0.0, 0.0),
-            Vec3::X,
-            [
-                Vec3::new(half.x, half.y, half.z),
-                Vec3::new(half.x, half.y, -half.z),
-                Vec3::new(half.x, -half.y, -half.z),
-                Vec3::new(half.x, -half.y, half.z),
-            ],
-        ),
-        (
-            Vec3::new(-half.x, 0.0, 0.0),
-            Vec3::NEG_X,
-            [
-                Vec3::new(-half.x, half.y, -half.z),
-                Vec3::new(-half.x, half.y, half.z),
-                Vec3::new(-half.x, -half.y, half.z),
-                Vec3::new(-half.x, -half.y, -half.z),
-            ],
-        ),
-    ];
-
-    for (offset, normal, local_q) in faces {
-        if cam.face_facing(center.add(offset), normal) > 0.0 {
+    for (fc, normal, quad) in box_faces(center, half) {
+        if cam.face_facing(fc, normal) > 0.0 {
             let fill = shade_rgb(base_hex, normal, is_dark);
-            p = fill_stroke_quad_3d(
-                p,
-                cam,
-                [
-                    center.add(local_q[0]),
-                    center.add(local_q[1]),
-                    center.add(local_q[2]),
-                    center.add(local_q[3]),
-                ],
-                fill,
-                Some((stroke, lw)),
-            );
+            p = fill_stroke_quad_3d(p, cam, quad, fill, Some((stroke, lw)));
         }
     }
     p
@@ -2680,6 +2445,19 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
     // Painter's algorithm: farthest depth drawn first, closest drawn last!
     items.sort_by(|a, b| b.depth().total_cmp(&a.depth()));
 
+    let zone_state = |pl_idx: usize| -> (&ResolvedZone3D, &ZoneConfig, bool, &[[u8; 3]]) {
+        let pl = &placements[pl_idx];
+        let zone = &ctx.cfg.zones[pl.zone_index];
+        let active = ctx.cfg.master_power && zone.enabled;
+        let leds = ctx
+            .frame
+            .zone_leds
+            .get(pl.zone_index)
+            .map(Vec::as_slice)
+            .unwrap_or(empty_leds);
+        (pl, zone, active, leds)
+    };
+
     for item in &items {
         match *item {
             SceneRenderItem::TopRadiatorBar { center, half: bh, .. } => {
@@ -2697,18 +2475,10 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
             SceneRenderItem::FanUnit {
                 pl_idx, unit_idx, ..
             } => {
-                let pl = &placements[pl_idx];
-                let zone = &ctx.cfg.zones[pl.zone_index];
-                let active = ctx.cfg.master_power && zone.enabled;
-                let leds = ctx
-                    .frame
-                    .zone_leds
-                    .get(pl.zone_index)
-                    .map(Vec::as_slice)
-                    .unwrap_or(empty_leds);
-                let total_units = pl.fan_units.len().max(1);
+                let (pl, zone, active, leds) = zone_state(pl_idx);
                 let u = &pl.fan_units[unit_idx];
-                let fan_leds = slice_unit_leds(leds, zone.parallel_units, total_units, u.unit_idx);
+                let fan_leds =
+                    slice_unit_leds(leds, zone.parallel_units, pl.fan_units.len().max(1), u.unit_idx);
                 p = draw_3d_fan_unit(
                     p,
                     &cam,
@@ -2720,15 +2490,7 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
                 );
             }
             SceneRenderItem::GpuHorizontal { pl_idx, .. } => {
-                let pl = &placements[pl_idx];
-                let zone = &ctx.cfg.zones[pl.zone_index];
-                let active = ctx.cfg.master_power && zone.enabled;
-                let leds = ctx
-                    .frame
-                    .zone_leds
-                    .get(pl.zone_index)
-                    .map(Vec::as_slice)
-                    .unwrap_or(empty_leds);
+                let (pl, _, active, leds) = zone_state(pl_idx);
                 p = draw_3d_gpu_horizontal(
                     p,
                     &cam,
@@ -2741,27 +2503,11 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
                 );
             }
             SceneRenderItem::GpuVertical { pl_idx, .. } => {
-                let pl = &placements[pl_idx];
-                let zone = &ctx.cfg.zones[pl.zone_index];
-                let active = ctx.cfg.master_power && zone.enabled;
-                let leds = ctx
-                    .frame
-                    .zone_leds
-                    .get(pl.zone_index)
-                    .map(Vec::as_slice)
-                    .unwrap_or(empty_leds);
+                let (pl, _, active, leds) = zone_state(pl_idx);
                 p = draw_3d_gpu_vertical(p, &cam, &mat, pl, leds, blade_angle, active);
             }
             SceneRenderItem::AioPump { pl_idx, .. } => {
-                let pl = &placements[pl_idx];
-                let zone = &ctx.cfg.zones[pl.zone_index];
-                let active = ctx.cfg.master_power && zone.enabled;
-                let leds = ctx
-                    .frame
-                    .zone_leds
-                    .get(pl.zone_index)
-                    .map(Vec::as_slice)
-                    .unwrap_or(empty_leds);
+                let (pl, _, active, leds) = zone_state(pl_idx);
                 p = draw_3d_aio_pump(p, &cam, &mat, pl, leds, ctx.frame.anim_time, active);
             }
             SceneRenderItem::RamStick {
@@ -2771,39 +2517,15 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
                 half: sh,
                 ..
             } => {
-                let pl = &placements[pl_idx];
-                let zone = &ctx.cfg.zones[pl.zone_index];
-                let active = ctx.cfg.master_power && zone.enabled;
-                let leds = ctx
-                    .frame
-                    .zone_leds
-                    .get(pl.zone_index)
-                    .map(Vec::as_slice)
-                    .unwrap_or(empty_leds);
+                let (_, _, active, leds) = zone_state(pl_idx);
                 p = draw_3d_ram_stick(p, &cam, &mat, center, sh, stick_idx, leds, active);
             }
             SceneRenderItem::MotherboardRgb { pl_idx, .. } => {
-                let pl = &placements[pl_idx];
-                let zone = &ctx.cfg.zones[pl.zone_index];
-                let active = ctx.cfg.master_power && zone.enabled;
-                let leds = ctx
-                    .frame
-                    .zone_leds
-                    .get(pl.zone_index)
-                    .map(Vec::as_slice)
-                    .unwrap_or(empty_leds);
+                let (pl, _, active, leds) = zone_state(pl_idx);
                 p = draw_3d_motherboard_rgb(p, &cam, &mat, pl, leds, active);
             }
             SceneRenderItem::LedStrip { pl_idx, .. } => {
-                let pl = &placements[pl_idx];
-                let zone = &ctx.cfg.zones[pl.zone_index];
-                let active = ctx.cfg.master_power && zone.enabled;
-                let leds = ctx
-                    .frame
-                    .zone_leds
-                    .get(pl.zone_index)
-                    .map(Vec::as_slice)
-                    .unwrap_or(empty_leds);
+                let (pl, _, active, leds) = zone_state(pl_idx);
                 p = draw_3d_led_strip(p, &cam, &mat, pl, leds, active);
             }
         }
@@ -2820,27 +2542,22 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
         looking_from_below,
     );
 
-    // PASS 5: Interactive Corner Selection Brackets & Floating Zone Pills
+    // PASS 5: Interactive Corner Selection Brackets & Floating Zone Pills (only when glass is visible)
+    let deck_mid_y = (shroud_deck_y(half) + half.y) * 0.5;
     let show_interior_overlays =
-        cam.face_facing(Vec3::new(0.0, 0.0, half.z), Vec3::Z) > -0.15
-            || cam.face_facing(Vec3::new(half.x, 0.0, 0.0), Vec3::X) > -0.15;
+        cam.face_facing(Vec3::new(0.0, deck_mid_y, half.z), Vec3::Z) > 0.02
+            || cam.face_facing(Vec3::new(half.x, deck_mid_y, 0.0), Vec3::X) > 0.02;
     if show_interior_overlays {
-        for pl in &placements {
-            let zone = &ctx.cfg.zones[pl.zone_index];
+        for (pl_idx, pl) in placements.iter().enumerate() {
+            let (_, zone, active, leds) = zone_state(pl_idx);
             let flags = SelectionFlags {
-                active: ctx.cfg.master_power && zone.enabled,
+                active,
                 is_selected: matches!(ctx.target, EditTarget::Zone(id) if id == &pl.zone_id),
                 is_hovered: ctx.hovered_id == Some(pl.zone_id.as_str()),
                 is_dragging: ctx.dragging_id == Some(pl.zone_id.as_str()),
                 edit_layout: ctx.edit_layout,
             };
             if flags.is_dragging || flags.is_selected || flags.is_hovered || flags.edit_layout {
-                let leds = ctx
-                    .frame
-                    .zone_leds
-                    .get(pl.zone_index)
-                    .map(Vec::as_slice)
-                    .unwrap_or(empty_leds);
                 p = draw_zone_selection_overlay(
                     p,
                     &cam,
@@ -2856,10 +2573,9 @@ fn draw_3d_chassis_stage(ctx: &StageRenderCtx<'_>) -> Painter {
         }
     }
 
-    // PASS 6: Interactive Edge/Corner Resize Grips (when near default view, editing, or actively resizing)
-    if ctx.edit_layout
-        || ctx.resizing_edge.is_some()
-        || is_near_default_camera_view(ctx.yaw, ctx.pitch)
+    // PASS 6: Interactive Edge/Corner Resize Grips (when facing front, editing, or actively resizing)
+    if ctx.resizing_edge.is_some()
+        || can_use_resize_handles(ctx.yaw, ctx.pitch, ctx.edit_layout)
     {
         p = draw_chassis_resize_handles(
             p,
@@ -2942,25 +2658,19 @@ fn draw_studio_backdrop_and_turntable(
         p = tp.close_path().fill().stroke();
 
         // Subtle rotating 30-degree world-locked turntable tick marks
-        let mut ticks = p
-            .stroke_color(rgba_arr(mat.turntable_tick_rgba))
-            .line_width(1.0)
-            .begin_path();
-        for t in 0..12usize {
-            let a = (t as f32 / 12.0) * TAU;
-            let p0 = cam.project_xy(Vec3::new(
-                table_r * 0.92 * a.cos(),
-                floor_world_y,
-                table_r * 0.92 * a.sin(),
-            ));
-            let p1 = cam.project_xy(Vec3::new(
-                table_r * a.cos(),
-                floor_world_y,
-                table_r * a.sin(),
-            ));
-            ticks = ticks.move_to(p0.0, p0.1).line_to(p1.0, p1.1);
-        }
-        p = ticks.stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            rgba_arr(mat.turntable_tick_rgba),
+            1.0,
+            (0..12usize).map(|t| {
+                let (s, c) = ((t as f32 / 12.0) * TAU).sin_cos();
+                (
+                    Vec3::new(table_r * 0.92 * c, floor_world_y, table_r * 0.92 * s),
+                    Vec3::new(table_r * c, floor_world_y, table_r * s),
+                )
+            }),
+        );
     }
 
     // 4. Soft grounded studio contact shadow & live RGB floor reflection pool (SourceOver only)
@@ -3058,59 +2768,46 @@ fn draw_chassis_back_facing_walls(
 ) -> Painter {
     let h = cam.half_extents;
     let deck_y = shroud_deck_y(h);
+    let inner_stroke = rgba_arr(mat.interior_stroke);
 
     // 1. Interior Back Motherboard Wall (`z = -hz`) when viewed from `+Z` front side
     if cam.face_facing(Vec3::new(0.0, 0.0, -h.z), Vec3::NEG_Z) <= 0.0 {
-        let back_pts = [
-            Vec3::new(-h.x, h.y, -h.z),
-            Vec3::new(h.x, h.y, -h.z),
-            Vec3::new(h.x, deck_y, -h.z),
-            Vec3::new(-h.x, deck_y, -h.z),
-        ];
-        let back_q = cam.project_quad(back_pts);
-        let top_c = shade_rgb(mat.case_interior, Vec3::Z, mat.is_dark);
-        let bot_c = shade_rgb(mat.case_interior_deep, Vec3::Z, mat.is_dark);
-        let back_grad = linear_grad_2(back_q[0].0, back_q[0].1, back_q[2].0, back_q[2].1, top_c, bot_c);
+        let back_q = cam.project_quad(quad_xy(-h.x, deck_y, h.x, h.y, -h.z));
+        let back_grad = linear_grad_2(
+            back_q[0].0,
+            back_q[0].1,
+            back_q[2].0,
+            back_q[2].1,
+            shade_rgb(mat.case_interior, Vec3::Z, mat.is_dark),
+            shade_rgb(mat.case_interior_deep, Vec3::Z, mat.is_dark),
+        );
         p = path_quad(
-            p.fill_style(back_grad)
-                .stroke_color(rgba_arr(mat.interior_stroke))
-                .line_width(0.9),
+            p.fill_style(back_grad).stroke_color(inner_stroke).line_width(0.9),
             back_q,
         )
         .fill()
         .stroke();
 
         // Dual-chamber vertical cable-routing grommet trough + 3 silicone cable grommets
-        let gx0 = h.x * 0.36;
-        let gx1 = h.x * 0.50;
-        let gy_top = h.y - 0.12;
-        let gy_bot = deck_y + 0.10;
+        let (gx0, gx1) = (h.x * 0.36, h.x * 0.50);
+        let (gy_bot, gy_top) = (deck_y + 0.10, h.y - 0.12);
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(gx0, gy_top, -h.z + 0.004),
-                Vec3::new(gx1, gy_top, -h.z + 0.004),
-                Vec3::new(gx1, gy_bot, -h.z + 0.004),
-                Vec3::new(gx0, gy_bot, -h.z + 0.004),
-            ],
+            quad_xy(gx0, gy_bot, gx1, gy_top, -h.z + 0.004),
             shade_rgb(mat.grommet_trough, Vec3::Z, mat.is_dark),
             None,
         );
         let grom_h = (gy_top - gy_bot) * 0.21;
+        let grom_fill = shade_rgb(mat.grommet_fill, Vec3::Z, mat.is_dark);
         for g in 0..3 {
             let cy = gy_top - (gy_top - gy_bot) * (0.18 + g as f32 * 0.32);
             p = fill_stroke_quad_3d(
                 p,
                 cam,
-                [
-                    Vec3::new(gx0 + 0.018, cy + grom_h * 0.5, -h.z + 0.007),
-                    Vec3::new(gx1 - 0.018, cy + grom_h * 0.5, -h.z + 0.007),
-                    Vec3::new(gx1 - 0.018, cy - grom_h * 0.5, -h.z + 0.007),
-                    Vec3::new(gx0 + 0.018, cy - grom_h * 0.5, -h.z + 0.007),
-                ],
-                shade_rgb(mat.grommet_fill, Vec3::Z, mat.is_dark),
-                Some((rgba_arr(mat.interior_stroke), 0.7)),
+                quad_xy(gx0 + 0.018, cy - grom_h * 0.5, gx1 - 0.018, cy + grom_h * 0.5, -h.z + 0.007),
+                grom_fill,
+                Some((inner_stroke, 0.7)),
             );
         }
 
@@ -3142,118 +2839,79 @@ fn draw_chassis_back_facing_walls(
 
     // 2. Interior Left Rear Wall (`x = -hx`) when viewed from `+X` side
     if cam.face_facing(Vec3::new(-h.x, 0.0, 0.0), Vec3::NEG_X) <= 0.0 {
-        let rear_pts = [
-            Vec3::new(-h.x, h.y, h.z),
-            Vec3::new(-h.x, h.y, -h.z),
-            Vec3::new(-h.x, deck_y, -h.z),
-            Vec3::new(-h.x, deck_y, h.z),
-        ];
-        let rear_q = cam.project_quad(rear_pts);
-        let fill_near = shade_rgb(mat.case_interior, Vec3::X, mat.is_dark);
-        let fill_far = shade_rgb(mat.case_interior_deep, Vec3::X, mat.is_dark);
+        let rear_q = cam.project_quad(quad_yz(-h.x, deck_y, h.y, h.z, -h.z));
         let rear_grad = linear_grad_2(
             rear_q[0].0,
             rear_q[0].1,
             rear_q[1].0,
             rear_q[1].1,
-            fill_near,
-            fill_far,
+            shade_rgb(mat.case_interior, Vec3::X, mat.is_dark),
+            shade_rgb(mat.case_interior_deep, Vec3::X, mat.is_dark),
         );
         p = path_quad(
-            p.fill_style(rear_grad)
-                .stroke_color(rgba_arr(mat.interior_stroke))
-                .line_width(0.9),
+            p.fill_style(rear_grad).stroke_color(inner_stroke).line_width(0.9),
             rear_q,
         )
         .fill()
         .stroke();
 
         // 5 PCIe horizontal slot bracket louvers on lower interior rear wall
-        let mut lp = p
-            .stroke_color(rgba_arr(mat.interior_stroke))
-            .line_width(1.7)
-            .begin_path();
-        for slot in 0..5 {
-            let sy = deck_y + 0.09 + (slot as f32) * 0.075;
-            if sy < h.y - 0.25 {
-                let p0 = cam.project_xy(Vec3::new(-h.x + 0.004, sy, h.z * 0.58));
-                let p1 = cam.project_xy(Vec3::new(-h.x + 0.004, sy, -h.z * 0.62));
-                lp = lp.move_to(p0.0, p0.1).line_to(p1.0, p1.1);
-            }
-        }
-        p = lp.stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            inner_stroke,
+            1.7,
+            (0..5).filter_map(|slot| {
+                let sy = deck_y + 0.09 + (slot as f32) * 0.075;
+                (sy < h.y - 0.25).then(|| {
+                    (
+                        Vec3::new(-h.x + 0.004, sy, h.z * 0.58),
+                        Vec3::new(-h.x + 0.004, sy, -h.z * 0.62),
+                    )
+                })
+            }),
+        );
     }
 
     // 3. Underside of Top Roof (`y = +hy`) when looking upward from below (`eye.y <= +hy`)
     if cam.face_facing(Vec3::new(0.0, h.y, 0.0), Vec3::Y) <= 0.0 {
-        let ceil_pts = [
-            Vec3::new(-h.x, h.y, h.z),
-            Vec3::new(h.x, h.y, h.z),
-            Vec3::new(h.x, h.y, -h.z),
-            Vec3::new(-h.x, h.y, -h.z),
-        ];
         p = fill_stroke_quad_3d(
             p,
             cam,
-            ceil_pts,
+            quad_xz(-h.x, h.x, h.y, h.z, -h.z),
             shade_rgb(mat.case_interior_deep, Vec3::NEG_Y, mat.is_dark),
-            Some((rgba_arr(mat.interior_stroke), 0.9)),
+            Some((inner_stroke, 0.9)),
         );
-        let mut mp = p
-            .stroke_color(rgba_arr(mat.mesh_slot_rgba))
-            .line_width(1.2)
-            .begin_path();
-        for i in 1..11 {
-            let rx = -h.x * 0.76 + (i as f32 / 11.0) * (h.x * 1.48);
-            let a = cam.project_xy(Vec3::new(rx, h.y - 0.004, -h.z * 0.66));
-            let b = cam.project_xy(Vec3::new(rx, h.y - 0.004, h.z * 0.66));
-            mp = mp.move_to(a.0, a.1).line_to(b.0, b.1);
-        }
-        p = mp.stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            rgba_arr(mat.mesh_slot_rgba),
+            1.2,
+            (1..11).map(|i| {
+                let rx = -h.x * 0.76 + (i as f32 / 11.0) * (h.x * 1.48);
+                (
+                    Vec3::new(rx, h.y - 0.004, -h.z * 0.66),
+                    Vec3::new(rx, h.y - 0.004, h.z * 0.66),
+                )
+            }),
+        );
     }
 
     // 4. Back-facing panoramic glass panels (seen from the interior side when orbiting e.g. front-left)
-    if cam.face_facing(Vec3::new(h.x, (deck_y + h.y) * 0.5, 0.0), Vec3::X) <= 0.0 {
-        let gq = cam.project_quad([
-            Vec3::new(h.x, h.y, h.z),
-            Vec3::new(h.x, h.y, -h.z),
-            Vec3::new(h.x, deck_y, -h.z),
-            Vec3::new(h.x, deck_y, h.z),
-        ]);
-        p = path_quad(
-            p.fill_color(rgba_u8(
-                mat.glass_tint[0],
-                mat.glass_tint[1],
-                mat.glass_tint[2],
-                mat.glass_tint[3] / 2,
-            ))
-            .stroke_color(rgba_arr(mat.interior_stroke))
-            .line_width(0.9),
-            gq,
-        )
-        .fill()
-        .stroke();
-    }
-    if cam.face_facing(Vec3::new(0.0, (deck_y + h.y) * 0.5, h.z), Vec3::Z) <= 0.0 {
-        let gq = cam.project_quad([
-            Vec3::new(-h.x, h.y, h.z),
-            Vec3::new(h.x, h.y, h.z),
-            Vec3::new(h.x, deck_y, h.z),
-            Vec3::new(-h.x, deck_y, h.z),
-        ]);
-        p = path_quad(
-            p.fill_color(rgba_u8(
-                mat.glass_tint[0],
-                mat.glass_tint[1],
-                mat.glass_tint[2],
-                mat.glass_tint[3] / 2,
-            ))
-            .stroke_color(rgba_arr(mat.interior_stroke))
-            .line_width(0.9),
-            gq,
-        )
-        .fill()
-        .stroke();
+    let back_glass_fill = rgba_u8(
+        mat.glass_tint[0],
+        mat.glass_tint[1],
+        mat.glass_tint[2],
+        mat.glass_tint[3] / 2,
+    );
+    let glass_mid_y = (deck_y + h.y) * 0.5;
+    for (center, normal, quad) in [
+        (Vec3::new(h.x, glass_mid_y, 0.0), Vec3::X, quad_yz(h.x, deck_y, h.y, h.z, -h.z)),
+        (Vec3::new(0.0, glass_mid_y, h.z), Vec3::Z, quad_xy(-h.x, deck_y, h.x, h.y, h.z)),
+    ] {
+        if cam.face_facing(center, normal) <= 0.0 {
+            p = fill_stroke_quad_3d(p, cam, quad, back_glass_fill, Some((inner_stroke, 0.9)));
+        }
     }
 
     p
@@ -3266,124 +2924,44 @@ fn draw_motherboard_backdrop_3d(
 ) -> Painter {
     let h = cam.half_extents;
     let deck_y = shroud_deck_y(h);
-    let mb_x0 = -h.x + 0.08;
-    let mb_x1 = h.x * 0.30;
-    let mb_y1 = h.y - 0.14;
-    let mb_y0 = deck_y + 0.14;
+    let (mb_x0, mb_x1) = (-h.x + 0.08, h.x * 0.30);
+    let (mb_y0, mb_y1) = (deck_y + 0.14, h.y - 0.14);
     let mb_w = (mb_x1 - mb_x0).max(0.42);
     let mb_h = (mb_y1 - mb_y0).max(0.50);
-    let z0 = -h.z + 0.015;
-    let z1 = -h.z + 0.022;
+    let (z0, z1) = (-h.z + 0.015, -h.z + 0.022);
     let stroke = rgba_arr(mat.interior_stroke);
-
-    let quad_z = |x0: f32, y0: f32, x1: f32, y1: f32, z: f32| {
-        [
-            Vec3::new(x0, y1, z),
-            Vec3::new(x1, y1, z),
-            Vec3::new(x1, y0, z),
-            Vec3::new(x0, y0, z),
-        ]
-    };
-
-    // Matte ATX PCB Plate
-    p = fill_stroke_quad_3d(
-        p,
-        cam,
-        quad_z(mb_x0, mb_y0, mb_x1, mb_y1, z0),
-        shade_rgb(mat.mb_pcb, Vec3::Z, mat.is_dark),
-        Some((stroke, 0.9)),
-    );
-
-    // Left I/O VRM Armor & Top VRM Heatsink
     let vrm_w = mb_w * 0.17;
-    p = fill_stroke_quad_3d(
-        p,
-        cam,
-        quad_z(
-            mb_x0 + 0.03,
-            mb_y1 - mb_h * 0.56,
-            mb_x0 + 0.03 + vrm_w,
-            mb_y1 - 0.04,
-            z1,
-        ),
-        shade_rgb(mat.mb_vrm, Vec3::Z, mat.is_dark),
-        Some((stroke, 0.75)),
-    );
-    p = fill_stroke_quad_3d(
-        p,
-        cam,
-        quad_z(
-            mb_x0 + 0.06 + vrm_w,
-            mb_y1 - 0.11,
-            mb_x0 + 0.06 + vrm_w + mb_w * 0.36,
-            mb_y1 - 0.04,
-            z1,
-        ),
-        shade_rgb(mat.mb_vrm, Vec3::Z, mat.is_dark),
-        Some((stroke, 0.75)),
-    );
-
-    // CPU Socket Retention Bracket
     let sock_s = (mb_h * 0.27).clamp(0.16, 0.24);
-    let sx0 = mb_x0 + mb_w * 0.30;
-    let sy1 = mb_y1 - mb_h * 0.18;
-    p = fill_stroke_quad_3d(
-        p,
-        cam,
-        quad_z(sx0, sy1 - sock_s, sx0 + sock_s, sy1, z1),
-        shade_rgb(mat.mb_socket, Vec3::Z, mat.is_dark),
-        Some((stroke, 0.75)),
-    );
+    let (sx0, sy1) = (mb_x0 + mb_w * 0.30, mb_y1 - mb_h * 0.18);
+    let pcie_y = mb_y0 + mb_h * 0.30;
+    let (chip_w, chip_h) = (mb_w * 0.25, mb_h * 0.22);
+
+    // Matte ATX PCB, VRM Armor, CPU Socket, PCIe Slot & Chipset Heatsink
+    let parts = [
+        (quad_xy(mb_x0, mb_y0, mb_x1, mb_y1, z0), mat.mb_pcb, 0.9),
+        (quad_xy(mb_x0 + 0.03, mb_y1 - mb_h * 0.56, mb_x0 + 0.03 + vrm_w, mb_y1 - 0.04, z1), mat.mb_vrm, 0.75),
+        (quad_xy(mb_x0 + 0.06 + vrm_w, mb_y1 - 0.11, mb_x0 + 0.06 + vrm_w + mb_w * 0.36, mb_y1 - 0.04, z1), mat.mb_vrm, 0.75),
+        (quad_xy(sx0, sy1 - sock_s, sx0 + sock_s, sy1, z1), mat.mb_socket, 0.75),
+        (quad_xy(mb_x0 + mb_w * 0.11, pcie_y - 0.016, mb_x0 + mb_w * 0.58, pcie_y + 0.016, z1), mat.mb_pcie, 0.75),
+        (quad_xy(mb_x1 - chip_w - 0.04, mb_y0 + 0.04, mb_x1 - 0.04, mb_y0 + 0.04 + chip_h, z1), mat.mb_chipset, 0.75),
+    ];
+    for (quad, hex, lw) in parts {
+        p = fill_stroke_quad_3d(p, cam, quad, shade_rgb(hex, Vec3::Z, mat.is_dark), Some((stroke, lw)));
+    }
 
     // 4 Vertical DDR5 DIMM Slots
+    let dimm_fill = shade_rgb(mat.mb_dimm_slot, Vec3::Z, mat.is_dark);
     for s in 0..4 {
         let dx0 = sx0 + sock_s + 0.065 + (s as f32) * 0.038;
         p = fill_stroke_quad_3d(
             p,
             cam,
-            quad_z(
-                dx0,
-                sy1 - sock_s * 1.15,
-                dx0 + 0.022,
-                sy1 + sock_s * 0.14,
-                z1,
-            ),
-            shade_rgb(mat.mb_dimm_slot, Vec3::Z, mat.is_dark),
+            quad_xy(dx0, sy1 - sock_s * 1.15, dx0 + 0.022, sy1 + sock_s * 0.14, z1),
+            dimm_fill,
             Some((stroke, 0.55)),
         );
     }
-
-    // Armored Steel PCIe x16 Slot
-    let pcie_y = mb_y0 + mb_h * 0.30;
-    p = fill_stroke_quad_3d(
-        p,
-        cam,
-        quad_z(
-            mb_x0 + mb_w * 0.11,
-            pcie_y - 0.016,
-            mb_x0 + mb_w * 0.58,
-            pcie_y + 0.016,
-            z1,
-        ),
-        shade_rgb(mat.mb_pcie, Vec3::Z, mat.is_dark),
-        Some((stroke, 0.75)),
-    );
-
-    // Lower-Right Chipset Armor Heatsink
-    let (chip_w, chip_h) = (mb_w * 0.25, mb_h * 0.22);
-    fill_stroke_quad_3d(
-        p,
-        cam,
-        quad_z(
-            mb_x1 - chip_w - 0.04,
-            mb_y0 + 0.04,
-            mb_x1 - 0.04,
-            mb_y0 + 0.04 + chip_h,
-            z1,
-        ),
-        shade_rgb(mat.mb_chipset, Vec3::Z, mat.is_dark),
-        Some((stroke, 0.75)),
-    )
+    p
 }
 
 fn draw_psu_shroud_top_deck(
@@ -3399,22 +2977,14 @@ fn draw_psu_shroud_top_deck(
         return p;
     }
 
-    let deck_pts = [
-        Vec3::new(-h.x, deck_y, h.z),
-        Vec3::new(h.x, deck_y, h.z),
-        Vec3::new(h.x, deck_y, -h.z),
-        Vec3::new(-h.x, deck_y, -h.z),
-    ];
-    let deck_q = cam.project_quad(deck_pts);
-    let c_front = shade_rgb(mat.shroud_top, Vec3::Y, mat.is_dark);
-    let c_back = shade_rgb(mat.case_interior_deep, Vec3::Y, mat.is_dark);
+    let deck_q = cam.project_quad(quad_xz(-h.x, h.x, deck_y, h.z, -h.z));
     let deck_grad = linear_grad_2(
         deck_q[0].0,
         deck_q[0].1,
         deck_q[3].0,
         deck_q[3].1,
-        c_front,
-        c_back,
+        shade_rgb(mat.shroud_top, Vec3::Y, mat.is_dark),
+        shade_rgb(mat.case_interior_deep, Vec3::Y, mat.is_dark),
     );
     p = path_quad(
         p.fill_style(deck_grad)
@@ -3457,6 +3027,7 @@ fn draw_chassis_front_facing_shell(
     let h = cam.half_extents;
     let deck_y = shroud_deck_y(h);
     let stroke = rgba_arr(mat.frame_stroke);
+    let mesh_rim = rgba_arr(mat.mesh_rim_rgba);
     let lit = power_on && rgb_luma(avg) > 8;
     let avg_vis = enhance_led_for_theme(avg, mat.is_dark);
 
@@ -3465,12 +3036,7 @@ fn draw_chassis_front_facing_shell(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(-h.x, -h.y, h.z),
-                Vec3::new(h.x, -h.y, h.z),
-                Vec3::new(h.x, -h.y, -h.z),
-                Vec3::new(-h.x, -h.y, -h.z),
-            ],
+            quad_xz(-h.x, h.x, -h.y, h.z, -h.z),
             shade_rgb(mat.case_exterior, Vec3::NEG_Y, mat.is_dark),
             Some((stroke, 1.0)),
         );
@@ -3478,14 +3044,9 @@ fn draw_chassis_front_facing_shell(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(-h.x * 0.76, -h.y - 0.003, h.z * 0.64),
-                Vec3::new(h.x * 0.76, -h.y - 0.003, h.z * 0.64),
-                Vec3::new(h.x * 0.76, -h.y - 0.003, -h.z * 0.64),
-                Vec3::new(-h.x * 0.76, -h.y - 0.003, -h.z * 0.64),
-            ],
+            quad_xz(-h.x * 0.76, h.x * 0.76, -h.y - 0.003, h.z * 0.64, -h.z * 0.64),
             rgba_arr(mat.mesh_slot_rgba),
-            Some((rgba_arr(mat.mesh_rim_rgba), 0.8)),
+            Some((mesh_rim, 0.8)),
         );
         if looking_from_below {
             p = draw_chassis_feet_3d(p, cam, mat);
@@ -3498,16 +3059,10 @@ fn draw_chassis_front_facing_shell(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(-h.x, deck_y, h.z),
-                Vec3::new(h.x, deck_y, h.z),
-                Vec3::new(h.x, -h.y, h.z),
-                Vec3::new(-h.x, -h.y, h.z),
-            ],
+            quad_xy(-h.x, -h.y, h.x, deck_y, h.z),
             shade_rgb(mat.shroud_side, Vec3::Z, mat.is_dark),
             Some((stroke, 1.0)),
         );
-        // Subtle front shroud lip ARGB accent strip
         let strip_col = if lit {
             rgba_u8(avg_vis[0], avg_vis[1], avg_vis[2], 165)
         } else {
@@ -3528,12 +3083,7 @@ fn draw_chassis_front_facing_shell(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(h.x, deck_y, h.z),
-                Vec3::new(h.x, deck_y, -h.z),
-                Vec3::new(h.x, -h.y, -h.z),
-                Vec3::new(h.x, -h.y, h.z),
-            ],
+            quad_yz(h.x, -h.y, deck_y, h.z, -h.z),
             shade_rgb(mat.shroud_side, Vec3::X, mat.is_dark),
             Some((stroke, 1.0)),
         );
@@ -3544,82 +3094,56 @@ fn draw_chassis_front_facing_shell(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(h.x, h.y, -h.z),
-                Vec3::new(-h.x, h.y, -h.z),
-                Vec3::new(-h.x, -h.y, -h.z),
-                Vec3::new(h.x, -h.y, -h.z),
-            ],
+            quad_xy(h.x, -h.y, -h.x, h.y, -h.z),
             shade_rgb(mat.case_exterior, Vec3::NEG_Z, mat.is_dark),
             Some((stroke, 1.1)),
         );
-        // Dual-chamber vertical perforated mesh intake panel (`x ∈ [0.16*hx .. 0.82*hx]`)
-        let vx0 = h.x * 0.18;
-        let vx1 = h.x * 0.82;
-        let vy0 = -h.y + 0.14;
-        let vy1 = h.y - 0.14;
+        let (vx0, vx1, vy0, vy1) = (h.x * 0.18, h.x * 0.82, -h.y + 0.14, h.y - 0.14);
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(vx1, vy1, -h.z - 0.004),
-                Vec3::new(vx0, vy1, -h.z - 0.004),
-                Vec3::new(vx0, vy0, -h.z - 0.004),
-                Vec3::new(vx1, vy0, -h.z - 0.004),
-            ],
+            quad_xy(vx1, vy0, vx0, vy1, -h.z - 0.004),
             rgba_arr(mat.mesh_slot_rgba),
-            Some((rgba_arr(mat.mesh_rim_rgba), 0.9)),
+            Some((mesh_rim, 0.9)),
         );
-        // Crisp horizontal airflow vent slats across rear dual-chamber mesh
-        let mut mp = p
-            .stroke_color(shade_rgb_alpha(mat.case_exterior, Vec3::NEG_Z, mat.is_dark, 180))
-            .line_width(1.1)
-            .begin_path();
-        for s in 1..14 {
-            let fy = vy0 + (s as f32 / 14.0) * (vy1 - vy0);
-            let a = cam.project_xy(Vec3::new(vx0 + 0.02, fy, -h.z - 0.006));
-            let b = cam.project_xy(Vec3::new(vx1 - 0.02, fy, -h.z - 0.006));
-            mp = mp.move_to(a.0, a.1).line_to(b.0, b.1);
-        }
-        p = mp.stroke();
-
-        // Subtle live RGB bleed through the dual-chamber rear intake vent
+        p = stroke_3d_segments(
+            p,
+            cam,
+            shade_rgb_alpha(mat.case_exterior, Vec3::NEG_Z, mat.is_dark, 180),
+            1.1,
+            (1..14).map(|s| {
+                let fy = vy0 + (s as f32 / 14.0) * (vy1 - vy0);
+                (
+                    Vec3::new(vx0 + 0.02, fy, -h.z - 0.006),
+                    Vec3::new(vx1 - 0.02, fy, -h.z - 0.006),
+                )
+            }),
+        );
         if lit {
             p = fill_stroke_quad_3d(
                 p,
                 cam,
-                [
-                    Vec3::new(vx1 - 0.02, vy1 - 0.02, -h.z - 0.005),
-                    Vec3::new(vx0 + 0.02, vy1 - 0.02, -h.z - 0.005),
-                    Vec3::new(vx0 + 0.02, vy0 + 0.02, -h.z - 0.005),
-                    Vec3::new(vx1 - 0.02, vy0 + 0.02, -h.z - 0.005),
-                ],
+                quad_xy(vx1 - 0.02, vy0 + 0.02, vx0 + 0.02, vy1 - 0.02, -h.z - 0.005),
                 rgba_u8(avg_vis[0], avg_vis[1], avg_vis[2], if mat.is_dark { 34 } else { 24 }),
                 None,
             );
         }
-
-        // Architectural vertical seam & brushed aluminum emblem plate on solid rear panel half
-        let seam_a = cam.project_xy(Vec3::new(h.x * 0.04, h.y - 0.04, -h.z - 0.004));
-        let seam_b = cam.project_xy(Vec3::new(h.x * 0.04, -h.y + 0.04, -h.z - 0.004));
-        p = p
-            .stroke_color(rgba_arr(mat.frame_stroke))
-            .line_width(1.0)
-            .begin_path()
-            .move_to(seam_a.0, seam_a.1)
-            .line_to(seam_b.0, seam_b.1)
-            .stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            stroke,
+            1.0,
+            [(
+                Vec3::new(h.x * 0.04, h.y - 0.04, -h.z - 0.004),
+                Vec3::new(h.x * 0.04, -h.y + 0.04, -h.z - 0.004),
+            )],
+        );
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(-h.x * 0.30, 0.08, -h.z - 0.005),
-                Vec3::new(-h.x * 0.62, 0.08, -h.z - 0.005),
-                Vec3::new(-h.x * 0.62, -0.04, -h.z - 0.005),
-                Vec3::new(-h.x * 0.30, -0.04, -h.z - 0.005),
-            ],
+            quad_xy(-h.x * 0.30, -0.04, -h.x * 0.62, 0.08, -h.z - 0.005),
             shade_rgb(mat.shroud_top, Vec3::NEG_Z, mat.is_dark),
-            Some((rgba_arr(mat.frame_stroke), 0.9)),
+            Some((stroke, 0.9)),
         );
     }
 
@@ -3628,231 +3152,145 @@ fn draw_chassis_front_facing_shell(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(-h.x, h.y, -h.z),
-                Vec3::new(-h.x, h.y, h.z),
-                Vec3::new(-h.x, -h.y, h.z),
-                Vec3::new(-h.x, -h.y, -h.z),
-            ],
+            quad_yz(-h.x, -h.y, h.y, -h.z, h.z),
             shade_rgb(mat.case_exterior, Vec3::NEG_X, mat.is_dark),
             Some((stroke, 1.1)),
         );
-
-        // Recessed Motherboard Rear I/O Shield Cutout
-        let io_z0 = -h.z + 0.08;
-        let io_z1 = -h.z + 0.25;
-        let io_y1 = h.y - 0.14;
-        let io_y0 = (deck_y + h.y) * 0.44;
+        // Recessed Motherboard Rear I/O Shield Cutout + micro port bars
+        let (io_z0, io_z1, io_y0, io_y1) =
+            (-h.z + 0.08, -h.z + 0.25, (deck_y + h.y) * 0.44, h.y - 0.14);
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(-h.x - 0.004, io_y1, io_z0),
-                Vec3::new(-h.x - 0.004, io_y1, io_z1),
-                Vec3::new(-h.x - 0.004, io_y0, io_z1),
-                Vec3::new(-h.x - 0.004, io_y0, io_z0),
-            ],
+            quad_yz(-h.x - 0.004, io_y0, io_y1, io_z0, io_z1),
             rgb(mat.io_port_dark),
-            Some((rgba_arr(mat.frame_stroke), 0.8)),
+            Some((stroke, 0.8)),
         );
-        // Micro USB / DisplayPort / Audio port blocks on I/O shield
-        for idx in 0..4 {
-            let py = io_y1 - 0.05 - idx as f32 * ((io_y1 - io_y0 - 0.10) / 3.5);
-            let a = cam.project_xy(Vec3::new(-h.x - 0.007, py, io_z0 + 0.03));
-            let b = cam.project_xy(Vec3::new(-h.x - 0.007, py, io_z1 - 0.03));
-            p = p
-                .stroke_color(rgba_arr(mat.mesh_rim_rgba))
-                .line_width(1.6)
-                .begin_path()
-                .move_to(a.0, a.1)
-                .line_to(b.0, b.1)
-                .stroke();
-        }
+        p = stroke_3d_segments(
+            p,
+            cam,
+            mesh_rim,
+            1.6,
+            (0..4).map(|idx| {
+                let py = io_y1 - 0.05 - idx as f32 * ((io_y1 - io_y0 - 0.10) / 3.5);
+                (
+                    Vec3::new(-h.x - 0.007, py, io_z0 + 0.03),
+                    Vec3::new(-h.x - 0.007, py, io_z1 - 0.03),
+                )
+            }),
+        );
 
-        // Rear 120mm Exhaust Fan Mesh Grille (with subtle glowing live RGB bleed from rear fan!)
-        let fan_z0 = -h.z + 0.30;
-        let fan_z1 = h.z - 0.10;
-        let fan_y1 = h.y - 0.13;
-        let fan_y0 = (deck_y + h.y) * 0.44;
+        // Rear 120mm Exhaust Fan Mesh Grille + subtle live RGB bleed
+        let (fan_z0, fan_z1, fan_y0, fan_y1) =
+            (-h.z + 0.30, h.z - 0.10, (deck_y + h.y) * 0.44, h.y - 0.13);
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(-h.x - 0.004, fan_y1, fan_z0),
-                Vec3::new(-h.x - 0.004, fan_y1, fan_z1),
-                Vec3::new(-h.x - 0.004, fan_y0, fan_z1),
-                Vec3::new(-h.x - 0.004, fan_y0, fan_z0),
-            ],
+            quad_yz(-h.x - 0.004, fan_y0, fan_y1, fan_z0, fan_z1),
             rgba_arr(mat.mesh_slot_rgba),
-            Some((rgba_arr(mat.mesh_rim_rgba), 0.85)),
+            Some((mesh_rim, 0.85)),
         );
         if lit {
             p = fill_stroke_quad_3d(
                 p,
                 cam,
-                [
-                    Vec3::new(-h.x - 0.005, fan_y1 - 0.02, fan_z0 + 0.02),
-                    Vec3::new(-h.x - 0.005, fan_y1 - 0.02, fan_z1 - 0.02),
-                    Vec3::new(-h.x - 0.005, fan_y0 + 0.02, fan_z1 - 0.02),
-                    Vec3::new(-h.x - 0.005, fan_y0 + 0.02, fan_z0 + 0.02),
-                ],
+                quad_yz(-h.x - 0.005, fan_y0 + 0.02, fan_y1 - 0.02, fan_z0 + 0.02, fan_z1 - 0.02),
                 rgba_u8(avg_vis[0], avg_vis[1], avg_vis[2], if mat.is_dark { 52 } else { 38 }),
                 None,
             );
         }
-        let mut gp = p
-            .stroke_color(shade_rgb_alpha(mat.case_exterior, Vec3::NEG_X, mat.is_dark, 185))
-            .line_width(1.0)
-            .begin_path();
-        for s in 1..8 {
-            let fy = fan_y0 + (s as f32 / 8.0) * (fan_y1 - fan_y0);
-            let a = cam.project_xy(Vec3::new(-h.x - 0.006, fy, fan_z0 + 0.01));
-            let b = cam.project_xy(Vec3::new(-h.x - 0.006, fy, fan_z1 - 0.01));
-            gp = gp.move_to(a.0, a.1).line_to(b.0, b.1);
-        }
-        p = gp.stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            shade_rgb_alpha(mat.case_exterior, Vec3::NEG_X, mat.is_dark, 185),
+            1.0,
+            (1..8).map(|s| {
+                let fy = fan_y0 + (s as f32 / 8.0) * (fan_y1 - fan_y0);
+                (
+                    Vec3::new(-h.x - 0.006, fy, fan_z0 + 0.01),
+                    Vec3::new(-h.x - 0.006, fy, fan_z1 - 0.01),
+                )
+            }),
+        );
 
         // 5 Horizontal PCIe Expansion Brackets
+        let bracket_fill = shade_rgb(mat.gpu_bracket, Vec3::NEG_X, mat.is_dark);
+        let inner_stroke = rgba_arr(mat.interior_stroke);
         for slot in 0..5 {
             let sy = deck_y + 0.07 + (slot as f32) * 0.072;
             if sy < fan_y0 - 0.04 {
                 p = fill_stroke_quad_3d(
                     p,
                     cam,
-                    [
-                        Vec3::new(-h.x - 0.004, sy + 0.022, -h.z + 0.14),
-                        Vec3::new(-h.x - 0.004, sy + 0.022, h.z - 0.14),
-                        Vec3::new(-h.x - 0.004, sy - 0.022, h.z - 0.14),
-                        Vec3::new(-h.x - 0.004, sy - 0.022, -h.z + 0.14),
-                    ],
-                    shade_rgb(mat.gpu_bracket, Vec3::NEG_X, mat.is_dark),
-                    Some((rgba_arr(mat.interior_stroke), 0.65)),
+                    quad_yz(-h.x - 0.004, sy - 0.022, sy + 0.022, -h.z + 0.14, h.z - 0.14),
+                    bracket_fill,
+                    Some((inner_stroke, 0.65)),
                 );
             }
         }
 
-        // Bottom PSU Rear Exhaust Cutout & AC Power Inlet
-        let psu_y1 = deck_y - 0.025;
-        let psu_y0 = -h.y + 0.025;
+        // Bottom PSU Rear Exhaust Cutout
+        let (psu_y0, psu_y1) = (-h.y + 0.025, deck_y - 0.025);
         if psu_y1 > psu_y0 + 0.04 {
             p = fill_stroke_quad_3d(
                 p,
                 cam,
-                [
-                    Vec3::new(-h.x - 0.004, psu_y1, -h.z + 0.12),
-                    Vec3::new(-h.x - 0.004, psu_y1, h.z - 0.12),
-                    Vec3::new(-h.x - 0.004, psu_y0, h.z - 0.12),
-                    Vec3::new(-h.x - 0.004, psu_y0, -h.z + 0.12),
-                ],
+                quad_yz(-h.x - 0.004, psu_y0, psu_y1, -h.z + 0.12, h.z - 0.12),
                 rgb(mat.io_port_dark),
-                Some((rgba_arr(mat.frame_stroke), 0.8)),
+                Some((stroke, 0.8)),
             );
         }
     }
 
     // 5. Top Radiator Roof (`y = +hy`) with beveled outer frame & semi-open perforated radiator mesh
     if cam.face_facing(Vec3::new(0.0, h.y, 0.0), Vec3::Y) > 0.0 {
-        let rx0 = -h.x * 0.78;
-        let rx1 = h.x * 0.74;
-        let rz0 = -h.z * 0.66;
-        let rz1 = h.z * 0.66;
+        let (rx0, rx1, rz0, rz1) = (-h.x * 0.78, h.x * 0.74, -h.z * 0.66, h.z * 0.66);
         let roof_fill = shade_rgb(mat.case_roof, Vec3::Y, mat.is_dark);
-
-        // 4 solid perimeter frame strips around the semi-open perforated radiator cutout
-        let roof_strips = [
-            // Near front-glass rail
-            [
-                Vec3::new(-h.x, h.y, h.z),
-                Vec3::new(h.x, h.y, h.z),
-                Vec3::new(h.x, h.y, rz1),
-                Vec3::new(-h.x, h.y, rz1),
-            ],
-            // Far back-wall rail
-            [
-                Vec3::new(-h.x, h.y, rz0),
-                Vec3::new(h.x, h.y, rz0),
-                Vec3::new(h.x, h.y, -h.z),
-                Vec3::new(-h.x, h.y, -h.z),
-            ],
-            // Left rear border
-            [
-                Vec3::new(-h.x, h.y, rz1),
-                Vec3::new(rx0, h.y, rz1),
-                Vec3::new(rx0, h.y, rz0),
-                Vec3::new(-h.x, h.y, rz0),
-            ],
-            // Right front I/O panel border
-            [
-                Vec3::new(rx1, h.y, rz1),
-                Vec3::new(h.x, h.y, rz1),
-                Vec3::new(h.x, h.y, rz0),
-                Vec3::new(rx1, h.y, rz0),
-            ],
-        ];
-        for strip in roof_strips {
+        for strip in [
+            quad_xz(-h.x, h.x, h.y, h.z, rz1),
+            quad_xz(-h.x, h.x, h.y, rz0, -h.z),
+            quad_xz(-h.x, rx0, h.y, rz1, rz0),
+            quad_xz(rx1, h.x, h.y, rz1, rz0),
+        ] {
             p = fill_stroke_quad_3d(p, cam, strip, roof_fill, None);
         }
-
-        // Semi-translucent recessed radiator mesh cutout so interior light shows through from above!
         let mesh_fill = if mat.is_dark {
             rgba_u8(12, 17, 28, 138)
         } else {
             rgba_u8(203, 213, 225, 118)
         };
-        p = fill_stroke_quad_3d(
-            p,
-            cam,
-            [
-                Vec3::new(rx0, h.y, rz1),
-                Vec3::new(rx1, h.y, rz1),
-                Vec3::new(rx1, h.y, rz0),
-                Vec3::new(rx0, h.y, rz0),
-            ],
-            mesh_fill,
-            Some((rgba_arr(mat.mesh_rim_rgba), 0.9)),
-        );
+        p = fill_stroke_quad_3d(p, cam, quad_xz(rx0, rx1, h.y, rz1, rz0), mesh_fill, Some((mesh_rim, 0.9)));
         if lit {
             p = fill_stroke_quad_3d(
                 p,
                 cam,
-                [
-                    Vec3::new(rx0 + 0.02, h.y, rz1 - 0.02),
-                    Vec3::new(rx1 - 0.02, h.y, rz1 - 0.02),
-                    Vec3::new(rx1 - 0.02, h.y, rz0 + 0.02),
-                    Vec3::new(rx0 + 0.02, h.y, rz0 + 0.02),
-                ],
+                quad_xz(rx0 + 0.02, rx1 - 0.02, h.y, rz1 - 0.02, rz0 + 0.02),
                 rgba_u8(avg_vis[0], avg_vis[1], avg_vis[2], if mat.is_dark { 28 } else { 22 }),
                 None,
             );
         }
-        let mut mp = p
-            .stroke_color(rgba_arr(mat.mesh_slot_rgba))
-            .line_width(1.0)
-            .begin_path();
-        for i in 1..12 {
-            let fx = rx0 + (i as f32 / 12.0) * (rx1 - rx0);
-            let a = cam.project_xy(Vec3::new(fx, h.y + 0.002, rz0 + 0.02));
-            let b = cam.project_xy(Vec3::new(fx, h.y + 0.002, rz1 - 0.02));
-            mp = mp.move_to(a.0, a.1).line_to(b.0, b.1);
-        }
-        p = mp.stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            rgba_arr(mat.mesh_slot_rgba),
+            1.0,
+            (1..12).map(|i| {
+                let fx = rx0 + (i as f32 / 12.0) * (rx1 - rx0);
+                (
+                    Vec3::new(fx, h.y + 0.002, rz0 + 0.02),
+                    Vec3::new(fx, h.y + 0.002, rz1 - 0.02),
+                )
+            }),
+        );
 
-        // Outer roof hairline bevel stroke
-        let roof_outer = cam.project_quad([
-            Vec3::new(-h.x, h.y, h.z),
-            Vec3::new(h.x, h.y, h.z),
-            Vec3::new(h.x, h.y, -h.z),
-            Vec3::new(-h.x, h.y, -h.z),
-        ]);
+        let roof_outer = cam.project_quad(quad_xz(-h.x, h.x, h.y, h.z, -h.z));
         p = path_quad(
-            p.stroke_color(stroke)
-                .line_width(1.15)
-                .line_join(LineJoin::Round),
+            p.stroke_color(stroke).line_width(1.15).line_join(LineJoin::Round),
             roof_outer,
         )
         .stroke();
 
-        // Top-front glowing Power Button LED + slim USB-C I/O micro dots
+        // Top-front glowing Power Button LED + slim USB-C I/O dot
         let pwr = cam.project_xy(Vec3::new(h.x * 0.87, h.y + 0.004, h.z * 0.36));
         let pwr_col = if lit {
             rgba_u8(avg_vis[0], avg_vis[1], avg_vis[2], 230)
@@ -3861,20 +3299,16 @@ fn draw_chassis_front_facing_shell(
         };
         p = path_circle(p.fill_color(pwr_col), pwr.0, pwr.1, 2.3).fill();
         let usb = cam.project_xy(Vec3::new(h.x * 0.87, h.y + 0.004, h.z * 0.05));
-        p = path_circle(p.fill_color(rgba_arr(mat.frame_stroke)), usb.0, usb.1, 1.4).fill();
+        p = path_circle(p.fill_color(stroke), usb.0, usb.1, 1.4).fill();
     }
 
     // 6. Panoramic Tempered Glass Panels (`z = +hz` Main Side Glass & `x = +hx` Right Front Glass)
-    let front_glass_vis = cam.face_facing(Vec3::new(0.0, (deck_y + h.y) * 0.5, h.z), Vec3::Z) > 0.0;
-    let right_glass_vis = cam.face_facing(Vec3::new(h.x, (deck_y + h.y) * 0.5, 0.0), Vec3::X) > 0.0;
+    let glass_mid_y = (deck_y + h.y) * 0.5;
+    let front_glass_vis = cam.face_facing(Vec3::new(0.0, glass_mid_y, h.z), Vec3::Z) > 0.0;
+    let right_glass_vis = cam.face_facing(Vec3::new(h.x, glass_mid_y, 0.0), Vec3::X) > 0.0;
 
     if front_glass_vis {
-        let gq = cam.project_quad([
-            Vec3::new(-h.x, h.y, h.z),
-            Vec3::new(h.x, h.y, h.z),
-            Vec3::new(h.x, deck_y, h.z),
-            Vec3::new(-h.x, deck_y, h.z),
-        ]);
+        let gq = cam.project_quad(quad_xy(-h.x, deck_y, h.x, h.y, h.z));
         p = path_quad(p.fill_color(rgba_arr(mat.glass_tint)), gq).fill();
 
         // Crisp diagonal glass specular reflection ribbons projected in true 3D
@@ -3895,20 +3329,18 @@ fn draw_chassis_front_facing_shell(
             rgba_u8(255, 255, 255, 0),
         );
         p = path_quad(p.fill_style(sheen_grad), sheen1).fill();
-
-        let sheen2 = cam.project_quad([
-            Vec3::new(h.x * 0.72, h.y - 0.02, h.z + 0.002),
-            Vec3::new(h.x * 0.84, h.y - 0.02, h.z + 0.002),
-            Vec3::new(h.x * 0.56, deck_y + 0.02, h.z + 0.002),
-            Vec3::new(h.x * 0.44, deck_y + 0.02, h.z + 0.002),
-        ]);
-        p = path_quad(
-            p.fill_color(rgba_u8(255, 255, 255, mat.glass_sheen_alpha / 2)),
-            sheen2,
-        )
-        .fill();
-
-        // Main tempered glass perimeter frame & left slim chassis bezel pillar
+        p = fill_stroke_quad_3d(
+            p,
+            cam,
+            [
+                Vec3::new(h.x * 0.72, h.y - 0.02, h.z + 0.002),
+                Vec3::new(h.x * 0.84, h.y - 0.02, h.z + 0.002),
+                Vec3::new(h.x * 0.56, deck_y + 0.02, h.z + 0.002),
+                Vec3::new(h.x * 0.44, deck_y + 0.02, h.z + 0.002),
+            ],
+            rgba_u8(255, 255, 255, mat.glass_sheen_alpha / 2),
+            None,
+        );
         p = path_quad(
             p.stroke_color(rgba_arr(mat.glass_bezel_stroke))
                 .line_width(1.25)
@@ -3916,27 +3348,17 @@ fn draw_chassis_front_facing_shell(
             gq,
         )
         .stroke();
-
-        let pillar_q = cam.project_quad([
-            Vec3::new(-h.x, h.y, h.z + 0.003),
-            Vec3::new(-h.x + 0.028, h.y, h.z + 0.003),
-            Vec3::new(-h.x + 0.028, -h.y, h.z + 0.003),
-            Vec3::new(-h.x, -h.y, h.z + 0.003),
-        ]);
-        p = path_quad(
-            p.fill_color(shade_rgb(mat.case_exterior, Vec3::Z, mat.is_dark)),
-            pillar_q,
-        )
-        .fill();
+        p = fill_stroke_quad_3d(
+            p,
+            cam,
+            quad_xy(-h.x, -h.y, -h.x + 0.028, h.y, h.z + 0.003),
+            shade_rgb(mat.case_exterior, Vec3::Z, mat.is_dark),
+            None,
+        );
     }
 
     if right_glass_vis {
-        let rq = cam.project_quad([
-            Vec3::new(h.x, h.y, h.z),
-            Vec3::new(h.x, h.y, -h.z),
-            Vec3::new(h.x, deck_y, -h.z),
-            Vec3::new(h.x, deck_y, h.z),
-        ]);
+        let rq = cam.project_quad(quad_yz(h.x, deck_y, h.y, h.z, -h.z));
         let r_grad = linear_grad_3(
             rq[0].0,
             rq[0].1,
@@ -3956,19 +3378,18 @@ fn draw_chassis_front_facing_shell(
         )
         .fill()
         .stroke();
-
-        // Diagonal specular highlight ribbon on front panoramic glass
-        let r_sheen = cam.project_quad([
-            Vec3::new(h.x + 0.002, h.y - 0.02, h.z * 0.72),
-            Vec3::new(h.x + 0.002, h.y - 0.02, h.z * 0.25),
-            Vec3::new(h.x + 0.002, deck_y + 0.02, -h.z * 0.28),
-            Vec3::new(h.x + 0.002, deck_y + 0.02, h.z * 0.16),
-        ]);
-        p = path_quad(
-            p.fill_color(rgba_u8(255, 255, 255, mat.glass_sheen_alpha / 2)),
-            r_sheen,
-        )
-        .fill();
+        p = fill_stroke_quad_3d(
+            p,
+            cam,
+            [
+                Vec3::new(h.x + 0.002, h.y - 0.02, h.z * 0.72),
+                Vec3::new(h.x + 0.002, h.y - 0.02, h.z * 0.25),
+                Vec3::new(h.x + 0.002, deck_y + 0.02, -h.z * 0.28),
+                Vec3::new(h.x + 0.002, deck_y + 0.02, h.z * 0.16),
+            ],
+            rgba_u8(255, 255, 255, mat.glass_sheen_alpha / 2),
+            None,
+        );
     }
 
     // 7. Pillarless 45-deg Chamfered Crystal Glass Seam at (x = +hx, z = +hz)
@@ -3983,15 +3404,16 @@ fn draw_chassis_front_facing_shell(
         } else {
             rgba_arr(mat.glass_seam_rgba)
         };
-        let top_seam = cam.project_xy(Vec3::new(h.x, h.y - 0.01, h.z));
-        let bot_seam = cam.project_xy(Vec3::new(h.x, deck_y + 0.01, h.z));
-        p = p
-            .stroke_color(seam_col)
-            .line_width(1.7)
-            .begin_path()
-            .move_to(top_seam.0, top_seam.1)
-            .line_to(bot_seam.0, bot_seam.1)
-            .stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            seam_col,
+            1.7,
+            [(
+                Vec3::new(h.x, h.y - 0.01, h.z),
+                Vec3::new(h.x, deck_y + 0.01, h.z),
+            )],
+        );
     }
 
     p
@@ -4053,40 +3475,37 @@ fn draw_3d_fan_unit(
     let avg_vis = enhance_led_for_theme(avg, mat.is_dark);
     let lit = active && rgb_luma(avg) > 8;
 
-    // Edge-on view: draw solid 25mm 3D extruded fan side housing + luminous ARGB side accent slit!
+    let r_side = u.world_r * 0.98;
+    let side_offsets = [
+        u.u_axis.scale(-r_side).add(u.v_axis.scale(-r_side)),
+        u.u_axis.scale(r_side).add(u.v_axis.scale(-r_side)),
+        u.u_axis.scale(r_side).add(u.v_axis.scale(r_side)),
+        u.u_axis.scale(-r_side).add(u.v_axis.scale(r_side)),
+    ];
+    let side_edges = [
+        (side_offsets[0], side_offsets[1], u.v_axis.neg()),
+        (side_offsets[1], side_offsets[2], u.u_axis),
+        (side_offsets[2], side_offsets[3], u.v_axis),
+        (side_offsets[3], side_offsets[0], u.u_axis.neg()),
+    ];
+
+    // Edge-on view: draw solid 25mm 3D extruded fan side housing + luminous ARGB side accent slit
     if facing.abs() < 0.085 {
-        let side_n = if facing >= 0.0 {
-            u.normal
-        } else {
-            u.normal.neg()
-        };
-        let corners_a = [
-            u.center.sub(u.u_axis.scale(u.world_r)).sub(u.v_axis.scale(u.world_r)),
-            u.center.add(u.u_axis.scale(u.world_r)).sub(u.v_axis.scale(u.world_r)),
-            u.center.add(u.u_axis.scale(u.world_r)).add(u.v_axis.scale(u.world_r)),
-            u.center.sub(u.u_axis.scale(u.world_r)).add(u.v_axis.scale(u.world_r)),
-        ];
+        let side_n = if facing >= 0.0 { u.normal } else { u.normal.neg() };
         let off = side_n.scale(half_t);
-        let edges = [
-            (corners_a[0], corners_a[1], u.v_axis.neg()),
-            (corners_a[1], corners_a[2], u.u_axis),
-            (corners_a[2], corners_a[3], u.v_axis),
-            (corners_a[3], corners_a[0], u.u_axis.neg()),
-        ];
-        for (a, b, en) in edges {
-            let ec = a.lerp(b, 0.5);
-            if cam.face_facing(ec, en) > 0.0 {
+        for (a, b, en) in side_edges {
+            let (wa, wb) = (u.center.add(a), u.center.add(b));
+            if cam.face_facing(wa.lerp(wb, 0.5), en) > 0.0 {
                 p = fill_stroke_quad_3d(
                     p,
                     cam,
-                    [a.sub(off), b.sub(off), b.add(off), a.add(off)],
+                    [wa.sub(off), wb.sub(off), wb.add(off), wa.add(off)],
                     shade_rgb(mat.fan_frame_mid, en, mat.is_dark),
                     Some((rgba_arr(mat.frame_stroke), 0.85)),
                 );
-                // Side-mirror ARGB edge diffuser strip (UNI FAN aesthetic!)
                 if lit {
-                    let s0 = cam.project_xy(a.lerp(b, 0.14));
-                    let s1 = cam.project_xy(a.lerp(b, 0.86));
+                    let s0 = cam.project_xy(wa.lerp(wb, 0.14));
+                    let s1 = cam.project_xy(wa.lerp(wb, 0.86));
                     p = p
                         .stroke_color(rgba_u8(avg_vis[0], avg_vis[1], avg_vis[2], 235))
                         .line_width(2.2)
@@ -4102,68 +3521,43 @@ fn draw_3d_fan_unit(
     }
 
     let is_back_side = facing < 0.0;
-    let face_n = if is_back_side {
-        u.normal.neg()
-    } else {
-        u.normal
-    };
+    let face_n = if is_back_side { u.normal.neg() } else { u.normal };
     let back_c = u.center.sub(face_n.scale(half_t));
     let front_c = u.center.add(face_n.scale(half_t));
 
     // 1. Extruded 25mm 3D Depth Collar behind the visible fan face
-    let (mut back_mat, bsx, bsy, _) =
-        cam.project_plane_affine(back_c, u.u_axis, u.v_axis, FAN_LOCAL_R, u.world_r);
-    if back_mat[0] * back_mat[3] - back_mat[1] * back_mat[2] < 0.0 {
-        back_mat[0] = -back_mat[0];
-        back_mat[1] = -back_mat[1];
+    if let Some((back_mat, bsx, bsy)) =
+        cam.project_plane_upright(back_c, u.u_axis, u.v_axis, FAN_LOCAL_R, u.world_r)
+    {
+        let frame_s = FAN_LOCAL_R * 1.98;
+        let half_f = frame_s * 0.5;
+        p = path_rrect(
+            p.save()
+                .translate(bsx, bsy)
+                .transform(back_mat)
+                .fill_color(shade_rgb(mat.fan_depth_collar, face_n, mat.is_dark))
+                .stroke_color(rgba_arr(mat.frame_stroke))
+                .line_width(0.9),
+            -half_f,
+            -half_f,
+            frame_s,
+            frame_s,
+            FAN_LOCAL_R * 0.30,
+        )
+        .fill()
+        .stroke()
+        .restore();
     }
-    let frame_s = FAN_LOCAL_R * 1.98;
-    let half_f = frame_s * 0.5;
-    let collar_fill = shade_rgb(mat.fan_depth_collar, face_n, mat.is_dark);
-    p = path_rrect(
-        p.save()
-            .translate(bsx, bsy)
-            .transform(back_mat)
-            .fill_color(collar_fill)
-            .stroke_color(rgba_arr(mat.frame_stroke))
-            .line_width(0.9),
-        -half_f,
-        -half_f,
-        frame_s,
-        frame_s,
-        FAN_LOCAL_R * 0.30,
-    )
-    .fill()
-    .stroke()
-    .restore();
 
     // Draw visible side-wall strips of the 25mm fan housing when viewed at an angle
     if facing.abs() < 0.90 {
-        let r = u.world_r * 0.96;
-        let corners = [
-            u.u_axis.scale(-r).add(u.v_axis.scale(-r)),
-            u.u_axis.scale(r).add(u.v_axis.scale(-r)),
-            u.u_axis.scale(r).add(u.v_axis.scale(r)),
-            u.u_axis.scale(-r).add(u.v_axis.scale(r)),
-        ];
-        let side_edges = [
-            (corners[0], corners[1], u.v_axis.neg()),
-            (corners[1], corners[2], u.u_axis),
-            (corners[2], corners[3], u.v_axis),
-            (corners[3], corners[0], u.u_axis.neg()),
-        ];
         for (a, b, en) in side_edges {
             let mid = u.center.add(a.lerp(b, 0.5));
             if cam.face_facing(mid, en) > 0.04 {
                 p = fill_stroke_quad_3d(
                     p,
                     cam,
-                    [
-                        back_c.add(a),
-                        back_c.add(b),
-                        front_c.add(b),
-                        front_c.add(a),
-                    ],
+                    [back_c.add(a), back_c.add(b), front_c.add(b), front_c.add(a)],
                     shade_rgb(mat.fan_frame_mid, en, mat.is_dark),
                     Some((rgba_arr(mat.interior_stroke), 0.7)),
                 );
@@ -4172,19 +3566,16 @@ fn draw_3d_fan_unit(
     }
 
     // 2. Primary Viewer-Facing 120mm Fan Face via exact 2D Jacobian Affine Transform
-    let (mut front_mat, fsx, fsy, _) =
-        cam.project_plane_affine(front_c, u.u_axis, u.v_axis, FAN_LOCAL_R, u.world_r);
-    let flipped = front_mat[0] * front_mat[3] - front_mat[1] * front_mat[2] < 0.0;
-    if flipped {
-        front_mat[0] = -front_mat[0];
-        front_mat[1] = -front_mat[1];
-    }
-
-    // Subtle directional Lambertian modulation on the fan frame face
-    let frame_top = shade_rgb(mat.fan_frame_top, face_n, mat.is_dark);
-    let frame_mid = shade_rgb(mat.fan_frame_mid, face_n, mat.is_dark);
-    let frame_bot = shade_rgb(mat.fan_frame_bot, face_n, mat.is_dark);
-
+    let Some((front_mat, fsx, fsy)) =
+        cam.project_plane_upright(front_c, u.u_axis, u.v_axis, FAN_LOCAL_R, u.world_r)
+    else {
+        return p;
+    };
+    let frame_shades = (
+        shade_rgb(mat.fan_frame_top, face_n, mat.is_dark),
+        shade_rgb(mat.fan_frame_mid, face_n, mat.is_dark),
+        shade_rgb(mat.fan_frame_bot, face_n, mat.is_dark),
+    );
     p = p.save().translate(fsx, fsy).transform(front_mat);
     p = draw_studio_fan_local(
         p,
@@ -4194,7 +3585,7 @@ fn draw_3d_fan_unit(
         if is_back_side { -blade_angle } else { blade_angle },
         active,
         is_back_side,
-        (frame_top, frame_mid, frame_bot),
+        frame_shades,
     );
     p.restore()
 }
@@ -4405,30 +3796,32 @@ fn draw_studio_fan_local(
                     .stroke();
             }
         } else {
-            let segs = 16usize;
-            let seg_sweep = TAU / segs as f32;
+            // Two-pass ring stroke: all outer bloom arcs first, then crisp core arcs on top
+            // so adjacent overlapping segment halos never smudge neighboring bright cores.
+            const SEGS: usize = 16;
+            let seg_sweep = TAU / SEGS as f32;
             let overlap = 0.06;
-            p = p.line_cap(LineCap::Butt);
-            for i in 0..segs {
-                let frac = (i as f32 + 0.5) / segs as f32;
-                let raw = sample_led_ring(leds, frac);
-                if (raw[0] as u16 + raw[1] as u16 + raw[2] as u16) <= 8 {
-                    continue;
+            let mut seg_cols = [None; SEGS];
+            for (i, slot) in seg_cols.iter_mut().enumerate() {
+                let raw = sample_led_ring(leds, (i as f32 + 0.5) / SEGS as f32);
+                if (raw[0] as u16 + raw[1] as u16 + raw[2] as u16) > 8 {
+                    *slot = Some(enhance_led_for_theme(raw, mat.is_dark));
                 }
-                let [r, g, b] = enhance_led_for_theme(raw, mat.is_dark);
-                let a0 = -FRAC_PI_2 + i as f32 * seg_sweep;
-                let a1 = a0 + seg_sweep + overlap;
-                p = p
-                    .stroke_color(rgba_u8(r, g, b, if mat.is_dark { 46 } else { 58 }))
-                    .line_width(ring_w * 2.1)
-                    .begin_path()
-                    .arc(0.0, 0.0, ring_r, a0, a1)
-                    .stroke()
-                    .stroke_color(rgba_u8(r, g, b, 244))
-                    .line_width(ring_w)
-                    .begin_path()
-                    .arc(0.0, 0.0, ring_r, a0, a1)
-                    .stroke();
+            }
+            p = p.line_cap(LineCap::Butt);
+            let bloom_a = if mat.is_dark { 46 } else { 58 };
+            for &(lw, alpha) in &[(ring_w * 2.1, bloom_a), (ring_w, 244u8)] {
+                p = p.line_width(lw);
+                for (i, col_opt) in seg_cols.iter().enumerate() {
+                    if let Some([r, g, b]) = *col_opt {
+                        let a0 = -FRAC_PI_2 + i as f32 * seg_sweep;
+                        p = p
+                            .stroke_color(rgba_u8(r, g, b, alpha))
+                            .begin_path()
+                            .arc(0.0, 0.0, ring_r, a0, a0 + seg_sweep + overlap)
+                            .stroke();
+                    }
+                }
             }
         }
     }
@@ -4504,11 +3897,10 @@ fn draw_3d_gpu_axial_fan(
     lit: bool,
 ) -> Painter {
     let local_r = 20.0_f32;
-    let (mut m, sx, sy, _) = cam.project_plane_affine(center, u_axis, v_axis, local_r, world_r);
-    if m[0] * m[3] - m[1] * m[2] < 0.0 {
-        m[0] = -m[0];
-        m[1] = -m[1];
-    }
+    let Some((m, sx, sy)) = cam.project_plane_upright(center, u_axis, v_axis, local_r, world_r)
+    else {
+        return p;
+    };
 
     p = p.save().translate(sx, sy).transform(m);
     p = path_circle(
@@ -4527,12 +3919,7 @@ fn draw_3d_gpu_axial_fan(
     let spoke_out = local_r - 1.8;
     let spoke_col = if lit {
         if mat.is_dark {
-            rgba_u8(
-                52 + (avg_vis[0] / 3),
-                60 + (avg_vis[1] / 3),
-                76 + (avg_vis[2] / 3),
-                210,
-            )
+            rgba_u8(52 + (avg_vis[0] / 3), 60 + (avg_vis[1] / 3), 76 + (avg_vis[2] / 3), 210)
         } else {
             rgba_u8(
                 ((242u16 * 65 + avg_vis[0] as u16 * 35) / 100) as u8,
@@ -4556,7 +3943,7 @@ fn draw_3d_gpu_axial_fan(
             .move_to(spoke_in * a.cos(), spoke_in * a.sin())
             .line_to(spoke_out * (a + 0.32).cos(), spoke_out * (a + 0.32).sin());
     }
-    p = path_circle(
+    path_circle(
         sp.stroke()
             .fill_color(rgb(mat.fan_hub_mid))
             .stroke_color(rgba_arr(mat.frame_stroke))
@@ -4567,8 +3954,7 @@ fn draw_3d_gpu_axial_fan(
     )
     .fill()
     .stroke()
-    .restore();
-    p
+    .restore()
 }
 
 /// Full 6-Face 3D Solid Prism Horizontal RTX GPU (Aero/Strix White in Light Mode, Obsidian in Dark).
@@ -4588,14 +3974,37 @@ fn draw_3d_gpu_horizontal(
 ) -> Painter {
     let c = pl.world_center;
     let gh = pl.world_half;
+    let (x0, x1) = (c.x - gh.x, c.x + gh.x);
+    let (y0, y1) = (c.y - gh.y, c.y + gh.y);
+    let (z0, z1) = (c.z - gh.z, c.z + gh.z);
     let stroke = rgba_arr(mat.frame_stroke);
     let (lit, avg_vis, [c_left, c_mid, c_right]) = sample_gpu_tri_colors(leds, active, mat.is_dark);
+    let draw_power_cable = |painter: Painter| {
+        draw_3d_quadratic_cable(
+            painter,
+            cam,
+            Vec3::new(c.x + gh.x * 0.32, c.y + gh.y * 0.72, z1 + 0.008),
+            Vec3::new(
+                (c.x + gh.x * 0.78).min(cam.half_extents.x * 0.55),
+                c.y + gh.y * 1.45,
+                c.z + gh.z * 0.65,
+            ),
+            Vec3::new(
+                (cam.half_extents.x * 0.43).max(c.x + gh.x * 0.65),
+                c.y + gh.y * 0.20,
+                -cam.half_extents.z + 0.03,
+            ),
+            4.0,
+            shade_rgb(mat.gpu_cable, Vec3::Z, mat.is_dark),
+            rgba_arr(mat.gpu_cable_hi),
+        )
+    };
 
     // Subtle underside triple-fan shimmer glow below the card when lit
     if lit {
         for (i, col) in [c_left, c_mid, c_right].into_iter().enumerate() {
             let fx = c.x + gh.x * (-0.58 + (i as f32) * 0.58);
-            let gp = cam.project(Vec3::new(fx, c.y - gh.y - 0.04, c.z));
+            let gp = cam.project(Vec3::new(fx, y0 - 0.04, c.z));
             let glow_r = (gh.x * 0.45 * gp.scale).clamp(16.0, 52.0);
             p = p.save().translate(gp.x, gp.y).scale(1.0, 0.38);
             p = fill_radial_glow(
@@ -4612,104 +4021,88 @@ fn draw_3d_gpu_horizontal(
         }
     }
 
+    // When tilting underneath the GPU, draw the top-arching 12V-2x6 cable behind the card first
+    let underside_facing = cam.face_facing(Vec3::new(c.x, y0, c.z), Vec3::NEG_Y);
+    if underside_facing > 0.04 {
+        p = draw_power_cable(p);
+    }
+
     // 1. `-Z` Back PCIe Edge Face
-    if cam.face_facing(c.add(Vec3::new(0.0, 0.0, -gh.z)), Vec3::NEG_Z) > 0.0 {
+    if cam.face_facing(Vec3::new(c.x, c.y, z0), Vec3::NEG_Z) > 0.0 {
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                c.add(Vec3::new(gh.x, gh.y, -gh.z)),
-                c.add(Vec3::new(-gh.x, gh.y, -gh.z)),
-                c.add(Vec3::new(-gh.x, -gh.y, -gh.z)),
-                c.add(Vec3::new(gh.x, -gh.y, -gh.z)),
-            ],
+            quad_xy(x1, y0, x0, y1, z0),
             shade_rgb(mat.gpu_underside, Vec3::NEG_Z, mat.is_dark),
             Some((stroke, 0.9)),
         );
     }
 
     // 2. `-X` Left Steel PCIe I/O Mounting Bracket
-    if cam.face_facing(c.add(Vec3::new(-gh.x, 0.0, 0.0)), Vec3::NEG_X) > 0.0 {
+    if cam.face_facing(Vec3::new(x0, c.y, c.z), Vec3::NEG_X) > 0.0 {
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                c.add(Vec3::new(-gh.x, gh.y * 1.12, -gh.z)),
-                c.add(Vec3::new(-gh.x, gh.y * 1.12, gh.z)),
-                c.add(Vec3::new(-gh.x, -gh.y * 1.12, gh.z)),
-                c.add(Vec3::new(-gh.x, -gh.y * 1.12, -gh.z)),
-            ],
+            quad_yz(x0, c.y - gh.y * 1.12, c.y + gh.y * 1.12, z0, z1),
             shade_rgb(mat.gpu_bracket, Vec3::NEG_X, mat.is_dark),
             Some((stroke, 0.95)),
         );
     }
 
     // 3. `+X` Right End Heatsink Fin Stack Face
-    if cam.face_facing(c.add(Vec3::new(gh.x, 0.0, 0.0)), Vec3::X) > 0.0 {
+    if cam.face_facing(Vec3::new(x1, c.y, c.z), Vec3::X) > 0.0 {
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                c.add(Vec3::new(gh.x, gh.y, gh.z)),
-                c.add(Vec3::new(gh.x, gh.y, -gh.z)),
-                c.add(Vec3::new(gh.x, -gh.y, -gh.z)),
-                c.add(Vec3::new(gh.x, -gh.y, gh.z)),
-            ],
+            quad_yz(x1, y0, y1, z1, z0),
             shade_rgb(mat.gpu_heatsink, Vec3::X, mat.is_dark),
             Some((stroke, 0.9)),
         );
-        let mut fp = p
-            .stroke_color(rgba_arr(mat.gpu_fin_rgba))
-            .line_width(0.95)
-            .begin_path();
-        for f in 1..5 {
-            let fz = -gh.z + (f as f32 / 5.0) * (gh.z * 2.0);
-            let a = cam.project_xy(c.add(Vec3::new(gh.x + 0.002, gh.y * 0.78, fz)));
-            let b = cam.project_xy(c.add(Vec3::new(gh.x + 0.002, -gh.y * 0.78, fz)));
-            fp = fp.move_to(a.0, a.1).line_to(b.0, b.1);
-        }
-        p = fp.stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            rgba_arr(mat.gpu_fin_rgba),
+            0.95,
+            (1..5).map(|f| {
+                let fz = z0 + (f as f32 / 5.0) * (gh.z * 2.0);
+                (
+                    Vec3::new(x1 + 0.002, c.y + gh.y * 0.78, fz),
+                    Vec3::new(x1 + 0.002, c.y - gh.y * 0.78, fz),
+                )
+            }),
+        );
     }
 
     // 4. `+Y` Top Backplate with Flow-Through Cooling Vents
-    if cam.face_facing(c.add(Vec3::new(0.0, gh.y, 0.0)), Vec3::Y) > 0.0 {
+    if cam.face_facing(Vec3::new(c.x, y1, c.z), Vec3::Y) > 0.0 {
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                c.add(Vec3::new(-gh.x, gh.y, -gh.z)),
-                c.add(Vec3::new(gh.x, gh.y, -gh.z)),
-                c.add(Vec3::new(gh.x, gh.y, gh.z)),
-                c.add(Vec3::new(-gh.x, gh.y, gh.z)),
-            ],
+            quad_xz(x0, x1, y1, z0, z1),
             shade_rgb(mat.gpu_backplate, Vec3::Y, mat.is_dark),
             Some((stroke, 0.95)),
         );
-        // Right-side flow-through vent slots
-        let mut vp = p
-            .stroke_color(rgba_arr(mat.gpu_vent_rgba))
-            .line_width(2.0)
-            .begin_path();
-        for v in 0..6usize {
-            let vx = c.x + gh.x * (0.28 + (v as f32 / 5.0) * 0.60);
-            let a = cam.project_xy(Vec3::new(vx, c.y + gh.y + 0.002, c.z - gh.z * 0.66));
-            let b = cam.project_xy(Vec3::new(vx, c.y + gh.y + 0.002, c.z + gh.z * 0.66));
-            vp = vp.move_to(a.0, a.1).line_to(b.0, b.1);
-        }
-        p = vp.stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            rgba_arr(mat.gpu_vent_rgba),
+            2.0,
+            (0..6usize).map(|v| {
+                let vx = c.x + gh.x * (0.28 + (v as f32 / 5.0) * 0.60);
+                (
+                    Vec3::new(vx, y1 + 0.002, c.z - gh.z * 0.66),
+                    Vec3::new(vx, y1 + 0.002, c.z + gh.z * 0.66),
+                )
+            }),
+        );
     }
 
-    // 5. `-Y` Underside Shroud with 3 REAL Spinning Axial Cooling Fans (visible when tilting pitch below!)
-    if cam.face_facing(c.add(Vec3::new(0.0, -gh.y, 0.0)), Vec3::NEG_Y) > 0.0 {
+    // 5. `-Y` Underside Shroud with 3 Spinning Axial Cooling Fans (visible when tilting below)
+    if underside_facing > 0.0 {
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                c.add(Vec3::new(-gh.x, -gh.y, gh.z)),
-                c.add(Vec3::new(gh.x, -gh.y, gh.z)),
-                c.add(Vec3::new(gh.x, -gh.y, -gh.z)),
-                c.add(Vec3::new(-gh.x, -gh.y, -gh.z)),
-            ],
+            quad_xz(x0, x1, y0, z1, z0),
             shade_rgb(mat.gpu_underside, Vec3::NEG_Y, mat.is_dark),
             Some((stroke, 0.95)),
         );
@@ -4720,7 +4113,7 @@ fn draw_3d_gpu_horizontal(
                 p,
                 cam,
                 mat,
-                Vec3::new(fx, c.y - gh.y - 0.003, c.z),
+                Vec3::new(fx, y0 - 0.003, c.z),
                 Vec3::X,
                 Vec3::Z,
                 fan_r,
@@ -4732,24 +4125,16 @@ fn draw_3d_gpu_horizontal(
     }
 
     // 6. `+Z` Front-Facing Sculpted Shroud Fascia + ARGB Lightbar + Affine `GEFORCE RTX` Badge
-    let front_facing = cam.face_facing(c.add(Vec3::new(0.0, 0.0, gh.z)), Vec3::Z);
+    let front_facing = cam.face_facing(Vec3::new(c.x, c.y, z1), Vec3::Z);
     if front_facing > 0.0 {
-        let fz = c.z + gh.z;
-        let front_q = cam.project_quad([
-            Vec3::new(c.x - gh.x, c.y + gh.y, fz),
-            Vec3::new(c.x + gh.x, c.y + gh.y, fz),
-            Vec3::new(c.x + gh.x, c.y - gh.y, fz),
-            Vec3::new(c.x - gh.x, c.y - gh.y, fz),
-        ]);
-        let top_col = shade_rgb(mat.gpu_shroud, Vec3::Z, mat.is_dark);
-        let bot_col = shade_rgb(mat.gpu_underside, Vec3::Z, mat.is_dark);
+        let front_q = cam.project_quad(quad_xy(x0, y0, x1, y1, z1));
         let side_grad = linear_grad_2(
             front_q[0].0,
             front_q[0].1,
             front_q[3].0,
             front_q[3].1,
-            top_col,
-            bot_col,
+            shade_rgb(mat.gpu_shroud, Vec3::Z, mat.is_dark),
+            shade_rgb(mat.gpu_underside, Vec3::Z, mat.is_dark),
         );
         p = path_quad(
             p.fill_style(side_grad)
@@ -4765,34 +4150,23 @@ fn draw_3d_gpu_horizontal(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(c.x - gh.x * 0.94, c.y - gh.y * 0.02, fz + 0.002),
-                Vec3::new(c.x + gh.x * 0.94, c.y - gh.y * 0.02, fz + 0.002),
-                Vec3::new(c.x + gh.x * 0.94, c.y - gh.y * 0.78, fz + 0.002),
-                Vec3::new(c.x - gh.x * 0.94, c.y - gh.y * 0.78, fz + 0.002),
-            ],
+            quad_xy(c.x - gh.x * 0.94, c.y - gh.y * 0.78, c.x + gh.x * 0.94, c.y - gh.y * 0.02, z1 + 0.002),
             shade_rgb(mat.gpu_recess, Vec3::Z, mat.is_dark),
             None,
         );
 
         // Full-Length Luminous ARGB Side Lightbar
-        let bx0 = c.x - gh.x * 0.90;
-        let bx1 = c.x + gh.x * 0.90;
-        let by_hi = c.y + gh.y * 0.56;
-        let by_lo = c.y + gh.y * 0.24;
-        let bar_q = cam.project_quad([
-            Vec3::new(bx0, by_hi, fz + 0.004),
-            Vec3::new(bx1, by_hi, fz + 0.004),
-            Vec3::new(bx1, by_lo, fz + 0.004),
-            Vec3::new(bx0, by_lo, fz + 0.004),
-        ]);
+        let (bx0, bx1, by_lo, by_hi) =
+            (c.x - gh.x * 0.90, c.x + gh.x * 0.90, c.y + gh.y * 0.24, c.y + gh.y * 0.56);
+        let bar_q = cam.project_quad(quad_xy(bx0, by_lo, bx1, by_hi, z1 + 0.004));
         if lit {
-            let halo_q = cam.project_quad([
-                Vec3::new(bx0 - 0.02, by_hi + 0.022, fz + 0.003),
-                Vec3::new(bx1 + 0.02, by_hi + 0.022, fz + 0.003),
-                Vec3::new(bx1 + 0.02, by_lo - 0.022, fz + 0.003),
-                Vec3::new(bx0 - 0.02, by_lo - 0.022, fz + 0.003),
-            ]);
+            let halo_q = cam.project_quad(quad_xy(
+                bx0 - 0.02,
+                by_lo - 0.022,
+                bx1 + 0.02,
+                by_hi + 0.022,
+                z1 + 0.003,
+            ));
             let halo_grad = linear_grad_3(
                 halo_q[0].0,
                 halo_q[0].1,
@@ -4819,49 +4193,49 @@ fn draw_3d_gpu_horizontal(
             p = path_quad(p.fill_color(rgb(mat.gpu_off_bar)), bar_q).fill();
         }
 
-        // Affine-Projected Illuminated `GEFORCE RTX` Badge (conforms seamlessly to 3D perspective!)
+        // Affine-Projected Illuminated `GEFORCE RTX` Badge
         if front_facing > 0.16 {
-            let badge_c = Vec3::new(c.x - gh.x * 0.36, c.y - gh.y * 0.40, fz + 0.005);
-            let (badge_mat, bsx, bsy, _) = cam.project_plane_affine(
+            let badge_c = Vec3::new(c.x - gh.x * 0.36, c.y - gh.y * 0.40, z1 + 0.005);
+            if let Some((badge_mat, bsx, bsy)) = cam.project_plane_upright(
                 badge_c,
                 Vec3::X,
                 Vec3::NEG_Y,
                 GPU_BADGE_LOCAL_R,
                 gh.x * 0.48,
-            );
-            let badge_col = if lit {
-                if mat.is_dark {
-                    rgba_u8(
-                        c_left[0].saturating_add(58),
-                        c_left[1].saturating_add(58),
-                        c_left[2].saturating_add(58),
-                        240,
-                    )
+            ) {
+                let badge_col = if lit {
+                    if mat.is_dark {
+                        rgba_u8(
+                            c_left[0].saturating_add(58),
+                            c_left[1].saturating_add(58),
+                            c_left[2].saturating_add(58),
+                            240,
+                        )
+                    } else {
+                        rgba_u8(
+                            ((c_left[0] as u16 * 72) / 100) as u8,
+                            ((c_left[1] as u16 * 72) / 100) as u8,
+                            ((c_left[2] as u16 * 72) / 100) as u8,
+                            245,
+                        )
+                    }
                 } else {
-                    // Rich high-contrast illuminated badge color on Snow-White shroud
-                    rgba_u8(
-                        ((c_left[0] as u16 * 72) / 100) as u8,
-                        ((c_left[1] as u16 * 72) / 100) as u8,
-                        ((c_left[2] as u16 * 72) / 100) as u8,
-                        245,
-                    )
-                }
-            } else {
-                rgba_arr(mat.gpu_badge_off)
-            };
-            p = p
-                .save()
-                .translate(bsx, bsy)
-                .transform(badge_mat)
-                .font(font_gpu_badge)
-                .fill_color(badge_col)
-                .text_align(CanvasTextAlign::Center)
-                .text_baseline(CanvasTextBaseline::Middle)
-                .fill_text("GEFORCE RTX", 0.0, 0.0)
-                .restore();
+                    rgba_arr(mat.gpu_badge_off)
+                };
+                p = p
+                    .save()
+                    .translate(bsx, bsy)
+                    .transform(badge_mat)
+                    .font(font_gpu_badge)
+                    .fill_color(badge_col)
+                    .text_align(CanvasTextAlign::Center)
+                    .text_baseline(CanvasTextBaseline::Middle)
+                    .fill_text("GEFORCE RTX", 0.0, 0.0)
+                    .restore();
+            }
         }
 
-        // Secondary right accent slash
+        // Secondary right accent slash & 12V-2x6 Power Connector Notch
         let slash_col = if lit {
             rgba_u8(c_right[0], c_right[1], c_right[2], 235)
         } else {
@@ -4870,55 +4244,24 @@ fn draw_3d_gpu_horizontal(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(c.x + gh.x * 0.52, c.y - gh.y * 0.28, fz + 0.004),
-                Vec3::new(c.x + gh.x * 0.86, c.y - gh.y * 0.28, fz + 0.004),
-                Vec3::new(c.x + gh.x * 0.86, c.y - gh.y * 0.50, fz + 0.004),
-                Vec3::new(c.x + gh.x * 0.52, c.y - gh.y * 0.50, fz + 0.004),
-            ],
+            quad_xy(c.x + gh.x * 0.52, c.y - gh.y * 0.50, c.x + gh.x * 0.86, c.y - gh.y * 0.28, z1 + 0.004),
             slash_col,
             None,
         );
-
-        // 12V-2x6 Power Connector Notch
-        let px0 = c.x + gh.x * 0.22;
-        let px1 = c.x + gh.x * 0.42;
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(px0, c.y + gh.y * 0.94, fz + 0.004),
-                Vec3::new(px1, c.y + gh.y * 0.94, fz + 0.004),
-                Vec3::new(px1, c.y + gh.y * 0.52, fz + 0.004),
-                Vec3::new(px0, c.y + gh.y * 0.52, fz + 0.004),
-            ],
+            quad_xy(c.x + gh.x * 0.22, c.y + gh.y * 0.52, c.x + gh.x * 0.42, c.y + gh.y * 0.94, z1 + 0.004),
             rgb(mat.io_port_dark),
             Some((stroke, 0.8)),
         );
     }
 
-    // 7. 3D Curved Braided 12V-2x6 Power Cable routing cleanly to the dual-chamber grommet
-    let p0 = Vec3::new(c.x + gh.x * 0.32, c.y + gh.y * 0.72, c.z + gh.z + 0.008);
-    let p1 = Vec3::new(
-        (c.x + gh.x * 0.78).min(cam.half_extents.x * 0.55),
-        c.y + gh.y * 1.45,
-        c.z + gh.z * 0.65,
-    );
-    let p2 = Vec3::new(
-        (cam.half_extents.x * 0.43).max(c.x + gh.x * 0.65),
-        c.y + gh.y * 0.20,
-        -cam.half_extents.z + 0.03,
-    );
-    draw_3d_quadratic_cable(
-        p,
-        cam,
-        p0,
-        p1,
-        p2,
-        4.0,
-        shade_rgb(mat.gpu_cable, Vec3::Z, mat.is_dark),
-        rgba_arr(mat.gpu_cable_hi),
-    )
+    // 7. 3D Curved Braided 12V-2x6 Power Cable (drawn in front when viewed from normal/above)
+    if underside_facing <= 0.04 {
+        p = draw_power_cable(p);
+    }
+    p
 }
 
 /// 3D Vertical Showcase RTX GPU Mount facing the main tempered glass window.
@@ -4936,7 +4279,6 @@ fn draw_3d_gpu_vertical(
     let stroke = rgba_arr(mat.frame_stroke);
     let (lit, avg_vis, [c_left, c_mid, c_right]) = sample_gpu_tri_colors(leds, active, mat.is_dark);
 
-    // Soft ambient radial glow behind vertical GPU
     if lit {
         let gp = cam.project(c);
         let glow_r = (gh.x * 1.18 * gp.scale).clamp(32.0, 120.0);
@@ -4954,7 +4296,7 @@ fn draw_3d_gpu_vertical(
         .restore();
     }
 
-    // 3D Vertical PCIe Riser Foot resting beneath the card
+    // 3D Vertical PCIe Riser Foot + 6-face solid card body
     p = draw_shaded_box_3d(
         p,
         cam,
@@ -4965,8 +4307,6 @@ fn draw_3d_gpu_vertical(
         0.8,
         mat.is_dark,
     );
-
-    // Base 6-face solid card body
     p = draw_shaded_box_3d(p, cam, c, gh, mat.gpu_shroud, stroke, 1.0, mat.is_dark);
 
     // `+Z` Front Showcase Shroud with 3 Spinning Axial Fans & Top/Bottom ARGB Lightbars
@@ -4975,16 +4315,10 @@ fn draw_3d_gpu_vertical(
         p = fill_stroke_quad_3d(
             p,
             cam,
-            [
-                Vec3::new(c.x - gh.x * 0.92, c.y + gh.y * 0.66, fz),
-                Vec3::new(c.x + gh.x * 0.92, c.y + gh.y * 0.66, fz),
-                Vec3::new(c.x + gh.x * 0.92, c.y - gh.y * 0.66, fz),
-                Vec3::new(c.x - gh.x * 0.92, c.y - gh.y * 0.66, fz),
-            ],
+            quad_xy(c.x - gh.x * 0.92, c.y - gh.y * 0.66, c.x + gh.x * 0.92, c.y + gh.y * 0.66, fz),
             shade_rgb(mat.gpu_recess, Vec3::Z, mat.is_dark),
             Some((rgba_arr(mat.interior_stroke), 0.75)),
         );
-
         let fan_r = (gh.x * 0.27).min(gh.y * 0.56);
         for i in 0..3usize {
             let fx = c.x + gh.x * (-0.58 + (i as f32) * 0.58);
@@ -5001,15 +4335,14 @@ fn draw_3d_gpu_vertical(
                 lit,
             );
         }
-
-        // Top & Bottom Luminous ARGB Edge Lightbars
         for &y_off in &[gh.y * 0.82, -gh.y * 0.82] {
-            let bq = cam.project_quad([
-                Vec3::new(c.x - gh.x * 0.88, c.y + y_off + 0.014, fz + 0.003),
-                Vec3::new(c.x + gh.x * 0.88, c.y + y_off + 0.014, fz + 0.003),
-                Vec3::new(c.x + gh.x * 0.88, c.y + y_off - 0.014, fz + 0.003),
-                Vec3::new(c.x - gh.x * 0.88, c.y + y_off - 0.014, fz + 0.003),
-            ]);
+            let bq = cam.project_quad(quad_xy(
+                c.x - gh.x * 0.88,
+                c.y + y_off - 0.014,
+                c.x + gh.x * 0.88,
+                c.y + y_off + 0.014,
+                fz + 0.003,
+            ));
             if lit {
                 let bg = linear_grad_3(
                     bq[0].0,
@@ -5031,17 +4364,19 @@ fn draw_3d_gpu_vertical(
     // `-Z` Rear Backplate Vents (visible when viewing behind vertical GPU)
     if cam.face_facing(c.add(Vec3::new(0.0, 0.0, -gh.z)), Vec3::NEG_Z) > 0.0 {
         let bz = c.z - gh.z - 0.003;
-        let mut vp = p
-            .stroke_color(rgba_arr(mat.gpu_vent_rgba))
-            .line_width(1.8)
-            .begin_path();
-        for v in 0..6 {
-            let vx = c.x + gh.x * (0.25 + (v as f32 / 5.0) * 0.62);
-            let a = cam.project_xy(Vec3::new(vx, c.y + gh.y * 0.62, bz));
-            let b = cam.project_xy(Vec3::new(vx, c.y - gh.y * 0.62, bz));
-            vp = vp.move_to(a.0, a.1).line_to(b.0, b.1);
-        }
-        p = vp.stroke();
+        p = stroke_3d_segments(
+            p,
+            cam,
+            rgba_arr(mat.gpu_vent_rgba),
+            1.8,
+            (0..6).map(|v| {
+                let vx = c.x + gh.x * (0.25 + (v as f32 / 5.0) * 0.62);
+                (
+                    Vec3::new(vx, c.y + gh.y * 0.62, bz),
+                    Vec3::new(vx, c.y - gh.y * 0.62, bz),
+                )
+            }),
+        );
     }
 
     p
@@ -5118,7 +4453,9 @@ fn draw_3d_aio_pump(
     for (idx, &dy_off) in [-world_r * 0.30, world_r * 0.30].iter().enumerate() {
         let t0 = Vec3::new(c.x + world_r * 0.82, c.y + dy_off, c.z);
         let end_x = (c.x + world_r * 2.4 + (idx as f32) * 0.08).min(half_h.x - 0.14);
-        let end_y = (half_h.y - 0.08).max(c.y + world_r * 0.8);
+        let end_y = (half_h.y - 0.08)
+            .max(c.y + world_r * 0.8)
+            .min(half_h.y - 0.04);
         let t1 = Vec3::new(end_x + 0.09, c.y + (end_y - c.y) * 0.34, c.z + 0.14);
         let t2 = Vec3::new(end_x, end_y, 0.0);
         p = draw_3d_quadratic_cable(p, cam, t0, t1, t2, 5.4, tube_base, tube_hi);
@@ -5140,36 +4477,41 @@ fn draw_3d_aio_pump(
         );
     }
 
-    // 3. 3D Extruded Cylindrical Pump Housing (back collar -> front cap)
+    // 3. 3D Extruded Cylindrical Pump Housing (with clean edge-on 3D box fallback at grazing yaw)
     let back_c = Vec3::new(c.x, c.y, c.z - 0.055);
     let front_c = Vec3::new(c.x, c.y, c.z + 0.045);
+    let Some((fmat, fsx, fsy)) =
+        cam.project_plane_upright(front_c, Vec3::X, Vec3::NEG_Y, AIO_LOCAL_R, world_r)
+    else {
+        return draw_shaded_box_3d(
+            p,
+            cam,
+            c,
+            Vec3::new(world_r * 0.92, world_r * 0.92, 0.05),
+            mat.aio_collar,
+            rgba_arr(mat.frame_stroke),
+            1.0,
+            mat.is_dark,
+        );
+    };
 
-    let (mut bmat, bsx, bsy, _) =
-        cam.project_plane_affine(back_c, Vec3::X, Vec3::NEG_Y, AIO_LOCAL_R, world_r);
-    if bmat[0] * bmat[3] - bmat[1] * bmat[2] < 0.0 {
-        bmat[0] = -bmat[0];
-        bmat[1] = -bmat[1];
-    }
-    p = path_circle(
-        p.save()
-            .translate(bsx, bsy)
-            .transform(bmat)
-            .fill_color(shade_rgb(mat.aio_collar, Vec3::X, mat.is_dark))
-            .stroke_color(rgba_arr(mat.frame_stroke))
-            .line_width(1.0),
-        0.0,
-        0.0,
-        AIO_LOCAL_R,
-    )
-    .fill()
-    .stroke()
-    .restore();
-
-    let (mut fmat, fsx, fsy, _) =
-        cam.project_plane_affine(front_c, Vec3::X, Vec3::NEG_Y, AIO_LOCAL_R, world_r);
-    if fmat[0] * fmat[3] - fmat[1] * fmat[2] < 0.0 {
-        fmat[0] = -fmat[0];
-        fmat[1] = -fmat[1];
+    if let Some((bmat, bsx, bsy)) =
+        cam.project_plane_upright(back_c, Vec3::X, Vec3::NEG_Y, AIO_LOCAL_R, world_r)
+    {
+        p = path_circle(
+            p.save()
+                .translate(bsx, bsy)
+                .transform(bmat)
+                .fill_color(shade_rgb(mat.aio_collar, Vec3::X, mat.is_dark))
+                .stroke_color(rgba_arr(mat.frame_stroke))
+                .line_width(1.0),
+            0.0,
+            0.0,
+            AIO_LOCAL_R,
+        )
+        .fill()
+        .stroke()
+        .restore();
     }
 
     let cap_hi = shade_rgb(mat.aio_cap_hi, Vec3::Z, mat.is_dark);
@@ -5282,17 +4624,17 @@ fn draw_3d_ram_stick(
     let stroke = rgba_arr(mat.frame_stroke);
     p = draw_shaded_box_3d(p, cam, center, half, mat.ram_body, stroke, 0.8, mat.is_dark);
 
+    let bx = half.x * 0.56;
+    let by = half.y * 0.90;
     // Front `+Z` luminous ARGB light diffuser bar
     if cam.face_facing(center.add(Vec3::new(0.0, 0.0, half.z)), Vec3::Z) > 0.0 {
-        let bx = half.x * 0.56;
-        let by = half.y * 0.90;
-        let fz = center.z + half.z + 0.002;
-        let bar_q = cam.project_quad([
-            Vec3::new(center.x - bx, center.y + by, fz),
-            Vec3::new(center.x + bx, center.y + by, fz),
-            Vec3::new(center.x + bx, center.y - by, fz),
-            Vec3::new(center.x - bx, center.y - by, fz),
-        ]);
+        let bar_q = cam.project_quad(quad_xy(
+            center.x - bx,
+            center.y - by,
+            center.x + bx,
+            center.y + by,
+            center.z + half.z + 0.002,
+        ));
         if active && !leds.is_empty() {
             let mut grad = CanvasGradient::linear(
                 point(px(bar_q[0].0), px(bar_q[0].1)),
@@ -5308,6 +4650,30 @@ fn draw_3d_ram_stick(
         } else {
             p = path_quad(p.fill_color(rgb(mat.ram_off_bar)), bar_q).fill();
         }
+    }
+
+    // Top `+Y` diffuser spine cap (visible when orbiting high to look down at DIMM slots)
+    if cam.face_facing(center.add(Vec3::new(0.0, half.y, 0.0)), Vec3::Y) > 0.0 {
+        let top_col = if active && !leds.is_empty() {
+            let raw = sample_led_linear(leds, ((stick_idx as f32) * 0.09).rem_euclid(1.0));
+            let [r, g, b] = enhance_led_for_theme(raw, mat.is_dark);
+            rgba_u8(r, g, b, 245)
+        } else {
+            rgb(mat.ram_off_bar)
+        };
+        p = fill_stroke_quad_3d(
+            p,
+            cam,
+            quad_xz(
+                center.x - bx,
+                center.x + bx,
+                center.y + half.y + 0.002,
+                center.z - half.z * 0.85,
+                center.z + half.z * 0.85,
+            ),
+            top_col,
+            None,
+        );
     }
 
     p
@@ -5337,13 +4703,11 @@ fn draw_3d_motherboard_rgb(
             enhance_led_for_theme(sample_led_linear(leds, 0.85), mat.is_dark),
         ]
     } else {
-        let off = shade_rgb_u8(mat.ram_off_bar, Vec3::Z, mat.is_dark);
-        [off; 3]
+        [shade_rgb_u8(mat.ram_off_bar, Vec3::Z, mat.is_dark); 3]
     };
 
     if lit {
         let pc = cam.project(c);
-        let avg_vis = enhance_led_for_theme(raw_avg, mat.is_dark);
         let gr = (mh.x.max(mh.y) * 1.45 * pc.scale).clamp(28.0, 110.0);
         p = fill_radial_glow(
             p,
@@ -5351,55 +4715,41 @@ fn draw_3d_motherboard_rgb(
             pc.y,
             8.0,
             gr,
-            avg_vis,
+            enhance_led_for_theme(raw_avg, mat.is_dark),
             if mat.is_dark { 50 } else { 38 },
             None,
         );
     }
 
     let z = c.z + 0.004;
-    // Left VRM vertical ARGB accent strip
-    let vrm_q = cam.project_quad([
-        Vec3::new(c.x - mh.x * 0.86, c.y + mh.y * 0.86, z),
-        Vec3::new(c.x - mh.x * 0.78, c.y + mh.y * 0.86, z),
-        Vec3::new(c.x - mh.x * 0.78, c.y - mh.y * 0.25, z),
-        Vec3::new(c.x - mh.x * 0.86, c.y - mh.y * 0.25, z),
-    ]);
-    let vrm_g = linear_grad_3(
-        vrm_q[0].0,
-        vrm_q[0].1,
-        vrm_q[3].0,
-        vrm_q[3].1,
+    let (r0, r1, r2) = (
         rgb_u8(c0[0], c0[1], c0[2]),
-        0.5,
         rgb_u8(c1[0], c1[1], c1[2]),
         rgb_u8(c2[0], c2[1], c2[2]),
     );
+    // Left VRM vertical ARGB accent strip + lower board edge horizontal ARGB bar
+    let vrm_q = cam.project_quad(quad_xy(
+        c.x - mh.x * 0.86,
+        c.y - mh.y * 0.25,
+        c.x - mh.x * 0.78,
+        c.y + mh.y * 0.86,
+        z,
+    ));
+    let vrm_g = linear_grad_3(vrm_q[0].0, vrm_q[0].1, vrm_q[3].0, vrm_q[3].1, r0, 0.5, r1, r2);
     p = path_quad(p.fill_style(vrm_g), vrm_q).fill();
 
-    // Lower board edge horizontal ARGB bar
-    let bot_q = cam.project_quad([
-        Vec3::new(c.x - mh.x * 0.84, c.y - mh.y * 0.78, z),
-        Vec3::new(c.x + mh.x * 0.84, c.y - mh.y * 0.78, z),
-        Vec3::new(c.x + mh.x * 0.84, c.y - mh.y * 0.86, z),
-        Vec3::new(c.x - mh.x * 0.84, c.y - mh.y * 0.86, z),
-    ]);
-    let bot_g = linear_grad_3(
-        bot_q[0].0,
-        bot_q[0].1,
-        bot_q[1].0,
-        bot_q[1].1,
-        rgb_u8(c0[0], c0[1], c0[2]),
-        0.5,
-        rgb_u8(c1[0], c1[1], c1[2]),
-        rgb_u8(c2[0], c2[1], c2[2]),
-    );
+    let bot_q = cam.project_quad(quad_xy(
+        c.x - mh.x * 0.84,
+        c.y - mh.y * 0.86,
+        c.x + mh.x * 0.84,
+        c.y - mh.y * 0.78,
+        z,
+    ));
+    let bot_g = linear_grad_3(bot_q[0].0, bot_q[0].1, bot_q[1].0, bot_q[1].1, r0, 0.5, r1, r2);
     p = path_quad(p.fill_style(bot_g), bot_q).fill();
 
     // Lower-right Chipset Aura diamond emblem
-    let d_cx = c.x + mh.x * 0.62;
-    let d_cy = c.y - mh.y * 0.44;
-    let dr = 0.042;
+    let (d_cx, d_cy, dr) = (c.x + mh.x * 0.62, c.y - mh.y * 0.44, 0.042);
     fill_stroke_quad_3d(
         p,
         cam,
@@ -5409,7 +4759,7 @@ fn draw_3d_motherboard_rgb(
             Vec3::new(d_cx, d_cy - dr, z + 0.002),
             Vec3::new(d_cx - dr, d_cy, z + 0.002),
         ],
-        rgb_u8(c1[0], c1[1], c1[2]),
+        r1,
         None,
     )
 }
@@ -5427,25 +4777,19 @@ fn draw_3d_led_strip(
     let sh = pl.world_half;
     let stroke = rgba_arr(mat.frame_stroke);
 
-    // 4 ambient glow pools along the strip in 3D space
     if active && !leds.is_empty() {
         for i in 0..4usize {
             let frac = (i as f32 + 0.5) / 4.0;
             let raw = sample_led_linear(leds, frac);
             if rgb_luma(raw) > 10 {
-                let col = enhance_led_for_theme(raw, mat.is_dark);
-                let pt = cam.project(Vec3::new(
-                    c.x - sh.x + frac * (sh.x * 2.0),
-                    c.y,
-                    c.z,
-                ));
+                let pt = cam.project(Vec3::new(c.x - sh.x + frac * (sh.x * 2.0), c.y, c.z));
                 p = fill_radial_glow(
                     p,
                     pt.x,
                     pt.y,
                     2.0,
                     26.0,
-                    col,
+                    enhance_led_for_theme(raw, mat.is_dark),
                     if mat.is_dark { 62 } else { 46 },
                     Some((0.55, 18)),
                 );
@@ -5468,7 +4812,6 @@ fn draw_3d_led_strip(
         );
     }
 
-    // Glowing Silicone Diffuser Face on `+Z` and `+Y`
     let draw_diffuser = |p: Painter, pts: [Vec3; 4]| -> Painter {
         let q = cam.project_quad(pts);
         if active && !leds.is_empty() {
@@ -5488,27 +4831,27 @@ fn draw_3d_led_strip(
     };
 
     if cam.face_facing(c.add(Vec3::new(0.0, 0.0, sh.z)), Vec3::Z) > 0.0 {
-        let fz = c.z + sh.z + 0.002;
         p = draw_diffuser(
             p,
-            [
-                Vec3::new(c.x - sh.x * 0.94, c.y + sh.y * 0.65, fz),
-                Vec3::new(c.x + sh.x * 0.94, c.y + sh.y * 0.65, fz),
-                Vec3::new(c.x + sh.x * 0.94, c.y - sh.y * 0.65, fz),
-                Vec3::new(c.x - sh.x * 0.94, c.y - sh.y * 0.65, fz),
-            ],
+            quad_xy(
+                c.x - sh.x * 0.94,
+                c.y - sh.y * 0.65,
+                c.x + sh.x * 0.94,
+                c.y + sh.y * 0.65,
+                c.z + sh.z + 0.002,
+            ),
         );
     }
     if cam.face_facing(c.add(Vec3::new(0.0, sh.y, 0.0)), Vec3::Y) > 0.0 {
-        let ty = c.y + sh.y + 0.002;
         p = draw_diffuser(
             p,
-            [
-                Vec3::new(c.x - sh.x * 0.94, ty, c.z - sh.z * 0.65),
-                Vec3::new(c.x + sh.x * 0.94, ty, c.z - sh.z * 0.65),
-                Vec3::new(c.x + sh.x * 0.94, ty, c.z + sh.z * 0.65),
-                Vec3::new(c.x - sh.x * 0.94, ty, c.z + sh.z * 0.65),
-            ],
+            quad_xz(
+                c.x - sh.x * 0.94,
+                c.x + sh.x * 0.94,
+                c.y + sh.y + 0.002,
+                c.z - sh.z * 0.65,
+                c.z + sh.z * 0.65,
+            ),
         );
     }
 
@@ -5856,55 +5199,51 @@ fn overall_average_rgb(cfg: &AppConfig, frame: &LiveFrameSnapshot) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::config::EffectConfig;
+    use crate::engine::config::{EffectConfig, Rgb};
     use crate::ui::preview_3d::rgb_luminance;
+
+    fn test_zone(
+        id: &str,
+        hw_channel: u8,
+        name: &str,
+        kind: ZoneKind,
+        device_count: u8,
+        led_count: u16,
+    ) -> ZoneConfig {
+        ZoneConfig {
+            id: id.to_string(),
+            controller_id: if kind == ZoneKind::Gpu { "nvapi" } else { "aura-usb" }.to_string(),
+            hw_channel,
+            name: name.to_string(),
+            kind,
+            enabled: true,
+            device_count,
+            led_count,
+            max_leds: led_count.max(32),
+            parallel_units: kind != ZoneKind::Gpu,
+            effect: EffectConfig::default(),
+            layout: None,
+        }
+    }
 
     fn sample_real_rig_config() -> AppConfig {
         let mut cfg = AppConfig::default();
         cfg.zones = vec![
-            ZoneConfig {
-                id: "argb-1".to_string(),
-                controller_id: "aura-usb".to_string(),
-                hw_channel: 1,
-                name: "ARGB 2".to_string(),
-                kind: ZoneKind::CaseFan,
-                enabled: true,
-                device_count: 1,
-                led_count: 20,
-                max_leds: 120,
-                parallel_units: true,
-                effect: EffectConfig::default(),
-                layout: None,
-            },
-            ZoneConfig {
-                id: "argb-2".to_string(),
-                controller_id: "aura-usb".to_string(),
-                hw_channel: 2,
-                name: "ARGB 3".to_string(),
-                kind: ZoneKind::CaseFan,
-                enabled: true,
-                device_count: 5,
-                led_count: 20,
-                max_leds: 120,
-                parallel_units: true,
-                effect: EffectConfig::default(),
-                layout: None,
-            },
-            ZoneConfig {
-                id: "gpu-0".to_string(),
-                controller_id: "nvapi".to_string(),
-                hw_channel: 0,
-                name: "RTX 5070 Ti".to_string(),
-                kind: ZoneKind::Gpu,
-                enabled: true,
-                device_count: 1,
-                led_count: 1,
-                max_leds: 1,
-                parallel_units: false,
-                effect: EffectConfig::default(),
-                layout: None,
-            },
+            test_zone("argb-1", 1, "ARGB 2", ZoneKind::CaseFan, 1, 20),
+            test_zone("argb-2", 2, "ARGB 3", ZoneKind::CaseFan, 5, 20),
+            test_zone("gpu-0", 0, "RTX 5070 Ti", ZoneKind::Gpu, 1, 1),
         ];
+        cfg
+    }
+
+    fn sample_full_rig_config() -> AppConfig {
+        let mut cfg = sample_real_rig_config();
+        cfg.zones.extend([
+            test_zone("aio-0", 3, "AIO Pump", ZoneKind::AioPump, 1, 16),
+            test_zone("ram-0", 4, "DDR5", ZoneKind::Ram, 4, 8),
+            test_zone("mb-0", 5, "Motherboard", ZoneKind::Motherboard, 1, 12),
+            test_zone("strip-0", 6, "Neon Strip", ZoneKind::LedStrip, 1, 24),
+        ]);
         cfg
     }
 
@@ -5938,34 +5277,20 @@ mod tests {
         for &props in &test_props {
             let h = stage_height_for_props(props);
             let half = chassis_half_extents(props);
-            for &w in &[420.0_f32, 720.0, 920.0, 1280.0] {
+            for &w in &[300.0_f32, 420.0, 720.0, 920.0, 1280.0] {
                 let cam = OrbitCamera::fit(w, h, half, DEFAULT_YAW, DEFAULT_PITCH);
                 let placements = compute_zone_placements_3d(&cam, &cfg, None);
                 assert_eq!(placements.len(), 3);
 
                 let big_fan = placements.iter().find(|p| p.zone_id == "argb-2").unwrap();
-                assert_eq!(
-                    big_fan.render_mode,
-                    RenderPlacementMode::FanAutoSplitTopSide
-                );
+                assert_eq!(big_fan.render_mode, RenderPlacementMode::FanAutoSplitTopSide);
                 assert_eq!(big_fan.fan_units.len(), 5);
                 assert_eq!(big_fan.hit_boxes.len(), 2);
 
                 // Verify rear, horizontal deck, and right side-wall 120mm fans share identical physical 3D radius
-                let rear_fan = placements.iter().find(|p| p.zone_id == "argb-1").unwrap();
-                let rear_r = rear_fan.fan_units[0].world_r;
-                let deck_r = big_fan
-                    .fan_units
-                    .iter()
-                    .find(|u| u.group == 0)
-                    .unwrap()
-                    .world_r;
-                let side_r = big_fan
-                    .fan_units
-                    .iter()
-                    .find(|u| u.group == 1)
-                    .unwrap()
-                    .world_r;
+                let rear_r = placements.iter().find(|p| p.zone_id == "argb-1").unwrap().fan_units[0].world_r;
+                let deck_r = big_fan.fan_units.iter().find(|u| u.group == 0).unwrap().world_r;
+                let side_r = big_fan.fan_units.iter().find(|u| u.group == 1).unwrap().world_r;
                 assert!(
                     (deck_r - side_r).abs() < 0.005 && (rear_r - side_r).abs() < 0.005,
                     "120mm 3D world radii diverged at w={w} props={props:?}: rear={rear_r} deck={deck_r} side={side_r}"
@@ -5979,50 +5304,28 @@ mod tests {
                 }
 
                 let gpu = placements.iter().find(|p| p.zone_id == "gpu-0").unwrap();
-                let hit = hit_test_placements_3d(&cam, &placements, gpu.cx, gpu.cy);
+                let (gpu_cx, gpu_cy) = cam.project_xy(gpu.world_center);
+                let hit = hit_test_placements_3d(&cam, &placements, gpu_cx, gpu_cy);
                 assert_eq!(hit.map(|p| p.zone_id.as_str()), Some("gpu-0"));
                 assert!(hit_test_placements_3d(&cam, &placements, 4.0, 4.0).is_none());
 
                 let grips = chassis_resize_grip_points(&cam);
-                assert_eq!(
-                    hit_test_resize_edge(&cam, grips[1].1.0, grips[1].1.1),
-                    Some(ResizeEdge::Left)
-                );
-                assert_eq!(
-                    hit_test_resize_edge(&cam, grips[2].1.0, grips[2].1.1),
-                    Some(ResizeEdge::Right)
-                );
-                assert_eq!(
-                    hit_test_resize_edge(&cam, grips[3].1.0, grips[3].1.1),
-                    Some(ResizeEdge::Bottom)
-                );
+                assert_eq!(hit_test_resize_edge(&cam, grips[1].1.0, grips[1].1.1), Some(ResizeEdge::Left));
+                assert_eq!(hit_test_resize_edge(&cam, grips[2].1.0, grips[2].1.1), Some(ResizeEdge::Right));
+                assert_eq!(hit_test_resize_edge(&cam, grips[3].1.0, grips[3].1.1), Some(ResizeEdge::Bottom));
             }
         }
 
         let props = ChassisProportions::MID_TOWER;
         let h = stage_height_for_props(props);
-        let cam = OrbitCamera::fit(
-            860.0,
-            h,
-            chassis_half_extents(props),
-            DEFAULT_YAW,
-            DEFAULT_PITCH,
-        );
+        let cam = OrbitCamera::fit(860.0, h, chassis_half_extents(props), DEFAULT_YAW, DEFAULT_PITCH);
         for &mount in ChassisMount::FAN_MOUNTS {
             cfg.zones[1].layout = Some(ChassisSlotLayout::clamped(0.5, 0.5, mount));
-            cfg.zones[2].layout =
-                Some(ChassisSlotLayout::clamped(0.45, 0.62, ChassisMount::GpuVertical));
-            let placements = compute_zone_placements_3d(&cam, &cfg, None);
-            for pl in &placements {
+            cfg.zones[2].layout = Some(ChassisSlotLayout::clamped(0.45, 0.62, ChassisMount::GpuVertical));
+            for pl in &compute_zone_placements_3d(&cam, &cfg, None) {
                 for b in &pl.hit_boxes {
-                    assert!(
-                        b.x >= 0.0 && b.x + b.w <= 860.0,
-                        "mount {mount:?} X overflow: {b:?}"
-                    );
-                    assert!(
-                        b.y >= 0.0 && b.y + b.h <= h,
-                        "mount {mount:?} Y overflow: {b:?}"
-                    );
+                    assert!(b.x >= 0.0 && b.x + b.w <= 860.0, "mount {mount:?} X overflow: {b:?}");
+                    assert!(b.y >= 0.0 && b.y + b.h <= h, "mount {mount:?} Y overflow: {b:?}");
                 }
             }
         }
@@ -6042,7 +5345,8 @@ mod tests {
                 let placements = compute_zone_placements_3d(&cam, &cfg, None);
                 assert_eq!(placements.len(), 3);
                 for pl in &placements {
-                    assert!(pl.cx.is_finite() && pl.cy.is_finite() && pl.depth > 0.2);
+                    let (cx, cy) = cam.project_xy(pl.world_center);
+                    assert!(cx.is_finite() && cy.is_finite() && pl.depth > 0.2);
                     for b in &pl.hit_boxes {
                         assert!(b.x >= 0.0 && b.x + b.w <= 860.0, "yaw={yaw_deg} pitch={pitch}: {b:?}");
                         assert!(b.y >= 0.0 && b.y + b.h <= h, "yaw={yaw_deg} pitch={pitch}: {b:?}");
@@ -6055,19 +5359,89 @@ mod tests {
         let cam_front = OrbitCamera::fit(860.0, h, half, DEFAULT_YAW, DEFAULT_PITCH);
         let pl_front = compute_zone_placements_3d(&cam_front, &cfg, None);
         let gpu_front = pl_front.iter().find(|p| p.zone_id == "gpu-0").unwrap();
+        let (gx_f, gy_f) = cam_front.project_xy(gpu_front.world_center);
         assert_eq!(
-            hit_test_placements_3d(&cam_front, &pl_front, gpu_front.cx, gpu_front.cy)
-                .map(|p| p.zone_id.as_str()),
+            hit_test_placements_3d(&cam_front, &pl_front, gx_f, gy_f).map(|p| p.zone_id.as_str()),
             Some("gpu-0")
         );
 
         let cam_back = OrbitCamera::fit(860.0, h, half, PI, 0.15);
         let pl_back = compute_zone_placements_3d(&cam_back, &cfg, None);
         let gpu_back = pl_back.iter().find(|p| p.zone_id == "gpu-0").unwrap();
+        let (gx_b, gy_b) = cam_back.project_xy(gpu_back.world_center);
         assert!(
-            hit_test_placements_3d(&cam_back, &pl_back, gpu_back.cx, gpu_back.cy).is_none(),
+            hit_test_placements_3d(&cam_back, &pl_back, gx_b, gy_b).is_none(),
             "rear steel dual-chamber panel should occlude clicks from 180-deg behind"
         );
+    }
+
+    #[test]
+    fn edit_layout_drag_anchor_has_zero_jump_for_all_zone_types() {
+        let cfg = sample_full_rig_config();
+        let props = ChassisProportions::MID_TOWER;
+        let h = stage_height_for_props(props);
+        let half = chassis_half_extents(props);
+        for &(yaw, pitch) in &[(DEFAULT_YAW, DEFAULT_PITCH), (0.0, 0.10), (-0.25, 0.35)] {
+            let cam = OrbitCamera::fit(920.0, h, half, yaw, pitch);
+            for pl in &compute_zone_placements_3d(&cam, &cfg, None) {
+                let (anchor_sx, anchor_sy) = cam.norm_to_screen(pl.nx, pl.ny);
+                let (cx, cy) = cam.project_xy(pl.world_center);
+                // Pressing anywhere on the component and computing offset against anchor_sx/sy yields 0 jump
+                let (mx, my) = (cx + 7.0, cy - 5.0);
+                let (off_x, off_y) = (mx - anchor_sx, my - anchor_sy);
+                let (rx, ry) = cam.screen_to_norm(mx - off_x, my - off_y);
+                assert!(
+                    (rx - pl.nx).abs() < 1e-4 && (ry - pl.ny).abs() < 1e-4,
+                    "drag jump detected for {}: ({}, {}) -> ({rx}, {ry})",
+                    pl.zone_id,
+                    pl.nx,
+                    pl.ny
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn opaque_panels_occlude_interior_hits_and_resize_grips_hide_behind() {
+        let props = ChassisProportions::MID_TOWER;
+        let h = stage_height_for_props(props);
+        let half = chassis_half_extents(props);
+        let deck_y = shroud_deck_y(half);
+
+        // Front PSU shroud fascia & underside bottom steel plate must occlude interior clicks
+        let cam_front = OrbitCamera::fit(860.0, h, half, DEFAULT_YAW, DEFAULT_PITCH);
+        let shroud_pt = cam_front.project_xy(Vec3::new(0.0, (-half.y + deck_y) * 0.5, half.z));
+        assert!(is_occluded_by_opaque_exterior_wall(&cam_front, shroud_pt.0, shroud_pt.1));
+
+        let cam_below = OrbitCamera::fit(860.0, h, half, DEFAULT_YAW, MIN_PITCH);
+        let bottom_pt = cam_below.project_xy(Vec3::new(0.0, -half.y, 0.0));
+        assert!(is_occluded_by_opaque_exterior_wall(&cam_below, bottom_pt.0, bottom_pt.1));
+
+        // Resize grips are active near front (including straight-on in edit mode) and hidden behind
+        assert!(can_use_resize_handles(DEFAULT_YAW, DEFAULT_PITCH, false));
+        assert!(can_use_resize_handles(0.0, 0.15, true));
+        assert!(!can_use_resize_handles(PI, DEFAULT_PITCH, true));
+        assert!(!can_use_resize_handles(-FRAC_PI_2, DEFAULT_PITCH, true));
+    }
+
+    #[test]
+    fn collapsed_ambient_ribbon_renders_dual_zone_and_off_states() {
+        let mut cfg = sample_real_rig_config();
+        cfg.sync_all = false;
+        cfg.global_effect.mode = EffectMode::Off;
+        cfg.zones[0].effect.mode = EffectMode::Static;
+        cfg.zones[0].effect.primary = Rgb::new(0, 229, 255);
+        cfg.zones[2].effect.mode = EffectMode::Breathing;
+        cfg.zones[2].effect.primary = Rgb::new(255, 80, 20);
+        for &is_dark in &[false, true] {
+            let _ = draw_collapsed_ambient_ribbon(240.0, RIBBON_H, &cfg, is_dark);
+        }
+        // Single active zone and all-off states render cleanly without panicking
+        cfg.zones[0].enabled = false;
+        cfg.zones[1].enabled = false;
+        let _ = draw_collapsed_ambient_ribbon(240.0, RIBBON_H, &cfg, true);
+        cfg.zones[2].effect.mode = EffectMode::Off;
+        let _ = draw_collapsed_ambient_ribbon(240.0, RIBBON_H, &cfg, false);
     }
 
     #[test]
@@ -6081,65 +5455,8 @@ mod tests {
         assert!(rgb_luminance(dark.fan_frame_top) < 0x30);
         assert!(rgb_luminance(dark.gpu_shroud) < 0x30);
 
-        // Exercise the complete 3D rendering pipeline across Light & Dark themes and multiple angles
-        let mut cfg = sample_real_rig_config();
-        cfg.zones.push(ZoneConfig {
-            id: "aio-0".to_string(),
-            controller_id: "aura-usb".to_string(),
-            hw_channel: 3,
-            name: "AIO Pump".to_string(),
-            kind: ZoneKind::AioPump,
-            enabled: true,
-            device_count: 1,
-            led_count: 16,
-            max_leds: 60,
-            parallel_units: true,
-            effect: EffectConfig::default(),
-            layout: None,
-        });
-        cfg.zones.push(ZoneConfig {
-            id: "ram-0".to_string(),
-            controller_id: "aura-usb".to_string(),
-            hw_channel: 4,
-            name: "DDR5".to_string(),
-            kind: ZoneKind::Ram,
-            enabled: true,
-            device_count: 4,
-            led_count: 8,
-            max_leds: 32,
-            parallel_units: true,
-            effect: EffectConfig::default(),
-            layout: None,
-        });
-        cfg.zones.push(ZoneConfig {
-            id: "mb-0".to_string(),
-            controller_id: "aura-usb".to_string(),
-            hw_channel: 5,
-            name: "Motherboard".to_string(),
-            kind: ZoneKind::Motherboard,
-            enabled: true,
-            device_count: 1,
-            led_count: 12,
-            max_leds: 32,
-            parallel_units: true,
-            effect: EffectConfig::default(),
-            layout: None,
-        });
-        cfg.zones.push(ZoneConfig {
-            id: "strip-0".to_string(),
-            controller_id: "aura-usb".to_string(),
-            hw_channel: 6,
-            name: "Neon Strip".to_string(),
-            kind: ZoneKind::LedStrip,
-            enabled: true,
-            device_count: 1,
-            led_count: 24,
-            max_leds: 60,
-            parallel_units: true,
-            effect: EffectConfig::default(),
-            layout: None,
-        });
-
+        // Exercise the complete 3D rendering pipeline across Light & Dark themes and key orbit angles
+        let cfg = sample_full_rig_config();
         let frame = LiveFrameSnapshot {
             frame_seq: 42,
             anim_time: 1.5,
@@ -6157,6 +5474,8 @@ mod tests {
             for &(yaw, pitch) in &[
                 (DEFAULT_YAW, DEFAULT_PITCH),
                 (DEFAULT_YAW, -0.45),
+                (FRAC_PI_2, 0.0),
+                (-FRAC_PI_2, DEFAULT_PITCH),
                 (PI * 0.85, 0.30),
                 (-0.75, 0.70),
             ] {

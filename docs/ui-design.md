@@ -1,6 +1,6 @@
 # UI/UX Design System & 3D Chassis Rendering Spec
 
-Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive Light/Dark surfaces, animated sidebar transitions, and a `< 1.5 ms/frame` interactive 3D aquarium PC chassis preview.
+Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive Light/Dark surfaces, animated 5-page sidebar transitions, and a `< 1.5 ms/frame` interactive pure-Rust 3D perspective orbit PC chassis preview (Snow-White build in Light Mode, Obsidian build in Dark Mode).
 
 ---
 
@@ -66,7 +66,7 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 
 - **Default Modern Stack (`FontPreset::ModernSans`)**: Places `"Segoe UI Variable Text"`, `"Inter"`, `"HarmonyOS Sans SC"`, `"MiSans"`, and `"Noto Sans SC"` ahead of legacy fallbacks. `src/lib.rs` updates NSH's global `FONT_SANS` token reactively via `set_tokens(...)` (cloning existing tokens inside `untracked(...)` to avoid feedback loops), allowing `nsh-platform-windows` to build a native DirectWrite `IDWriteFontFallback` chain instead of falling back to `Microsoft YaHei UI`.
 - **5 Curated Built-In Presets**: `ModernSans` (default, marked with an emerald `Recommended` pill), `NotoSans`, `TechGeometric` (`Bahnschrift` / DIN-style numerals), `DevMono` (`Cascadia Code` / `Cascadia Mono`), and `EditorialSerif` (`Noto Serif SC` + `Georgia`). In `settings_page.rs::typography_card()`, each preset card renders its title and description using its own `.font_family(fonts::preset_font_stack(preset))` stack so all five styles can be compared visually side-by-side.
-- **Global Text Size Scale (`FontScalePreset`)**: `Compact` (`92%`), `Standard` (`100%`, default), `Comfortable` (`108%`), and `Large` (`115%`), applied live across the entire tree via `set_font_scale(Some(scale.factor()))`.
+- **Global Text Size Scale (`font_scale_pct` + `FontScalePreset`)**: Continuous **`80%`–`135%` slider** (`FONT_SCALE_MIN_PCT = 80`, `FONT_SCALE_MAX_PCT = 135`, step `1%`) paired with 4 quick preset pills (`Compact` `92%`, `Standard` `100%` [default], `Comfortable` `108%`, `Large` `115%`), applied live across the entire tree via `set_font_scale(Some(store::font_scale_factor()))`.
 - **Live Typography Specimen Preview**: A surface preview strip at the top of the Typography card renders a localized headline and tabular telemetry body string (`AIO_PUMP 1,692 RPM · 46.5°C · #00F0FF`) in the currently active global font and scale.
 - **Custom System Fonts & Local File Import**:
   - **System Font Picker**: `fonts::list_installed_system_fonts()` enumerates Windows DirectWrite families once into a `OnceLock` cache, excludes vertical `@`-prefixed, symbol, icon, novelty, and legacy bitmap-era faces, and pins curated modern/CJK/developer fonts to the top. The collapsible picker provides live case-insensitive search (capped at 60 chips inside a `210pt` `scroll()` view), rendering each chip in its own real typeface.
@@ -80,12 +80,12 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 
 ### Window Chrome & Unified 40pt Titlebar (`src/lib.rs`, `src/ui/titlebar.rs`)
 
-- **Desktop Window**: Default `1240×820`, minimum `760×540`, `TitleBarStyle::Hidden`, `height = 40.0pt`, `TitleBarControls::System` (retains native Windows 11 rounded corners, shadow, resize borders, Aero Snap / Snap Layouts, and Segoe Fluent caption buttons).
+- **Desktop Window**: Default `1240×820`, minimum `760×540`, centered on the primary display work area (`WindowPosition::Center`), `TitleBarStyle::Hidden`, `height = 40.0pt`, `TitleBarControls::System` (retains native Windows 11 rounded corners, shadow, resize borders, Aero Snap / Snap Layouts, and Segoe Fluent caption buttons).
 - **Titlebar Anatomy (`40.0pt` tall, `border_b_1`)**:
   1. **Left Brand Lockup** (width tracks sidebar `220px <-> 64px` with `pl(9.0)`):
      - Fixed `46px` emblem slot (centered at `x = 32px`, aligning vertically with sidebar icons) renders `app_logo_image(24.0)` from compile-time embedded `assets/logo.png` (`256×256`, RFC 4648 Base64 cached in `OnceLock` `DATA_URI`).
      - `BrandName` (`text_sm`, `FontWeight::MEDIUM`) smoothly fades opacity (`180 ms`, ease-out) when collapsing to `64px`.
-  2. **Center-Left Active Page Heading**: Current route label (`NavLightingStudio` / `NavPresets` / `NavDevicesFans` / `NavSettings`) in `text_sm` medium (`500`).
+  2. **Center-Left Active Page Heading**: Current route label (`NavLightingStudio` / `NavPresets` / `NavDevicesFans` / `NavSettings` / `NavAbout`) in `text_sm` medium (`500`).
   3. **Right Quick Controls** (`.window_drag(false)`, placed immediately left of Win11 caption buttons):
      - **`active_mode_pill()`**: `h(26pt)`, `max_w(220pt)`, `rounded_full`, clicks navigate to `AppPage::Presets`. Displays active preset/mode icon (`13pt`) + live `7pt` primary color dot + localized active preset name or effect mode name (or `PreviewLightsOff` when powered off).
      - **`master_power_pill()`**: `h(26pt)`, `rounded_full`, toggles `store::toggle_power()`. Displays power icon (`13pt`) + `BtnMasterPower` + `6pt` status dot (`accent_emerald` when on, `text_muted` when off).
@@ -97,7 +97,7 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
   - **`update`** (width resize): `LayoutCurve::EaseInEaseOut`, **`240.0 ms`**
   - **`create`** (incoming footer controls): `LayoutCurve::EaseOut`, `LayoutProperty::Opacity`, **`210.0 ms`**, `delay_ms: 45.0`
   - **`delete`** (outgoing footer controls): `LayoutCurve::EaseIn`, `LayoutProperty::Opacity`, **`140.0 ms`**, `delay_ms: 0.0`
-- **Navigation Items (`h(42.0)`, `rounded(9.0)`)**:
+- **Navigation Items (5 pages: `Studio`, `Presets`, `Devices`, `Settings`, `About`; `h(42.0)`, `rounded(9.0)`)**:
   - Active left indicator bar: `3×18px` pill in `accent_cyan`, `200 ms` opacity transition.
   - Fixed `46px` icon column (`17pt` SVG, dead-centered inside `64 - 16 = 48px` collapsed button).
   - Major-category typography: **`text_sm`** + `FontWeight::MEDIUM`, `180 ms` opacity fade on collapse.
@@ -117,7 +117,7 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 | `src/ui/studio_page.rs` | Effect Modes Grid (`14` modes) | `< 640pt` -> `2` cols; `< 880pt` -> `3` cols; `>= 880pt` -> `4` cols |
 | `src/ui/studio_page.rs` | Inline Tuning Tutorial card | `< 680pt` -> `1` col; `>= 680pt` -> `2` cols |
 | `src/ui/studio_page.rs` | Color Studio + Motion & Tuning deck | `< 780pt` -> `1` col (stacked); `>= 780pt` -> `2` cols (side-by-side) |
-| `src/ui/presets_page.rs` | Curated 86-Preset Gallery (`responsive_preset_cols`) | `< 560pt` -> `2` cols; `< 840pt` -> `3` cols; `< 1260pt` -> `4` cols; `>= 1260pt` -> `5` cols |
+| `src/ui/presets_page.rs` | Curated 128-Preset Gallery (`responsive_preset_cols`) | `< 560pt` -> `2` cols; `< 840pt` -> `3` cols; `< 1260pt` -> `4` cols; `>= 1260pt` -> `5` cols |
 | `src/ui/presets_page.rs` | Setup Recipes Grid (`8` recipes) | `< 700pt` -> `1` col; `>= 700pt` -> `2` cols |
 | `src/ui/presets_page.rs` | Parameter Tips Grid (`5` tips) | `< 620pt` -> `1` col; `< 940pt` -> `2` cols; `>= 940pt` -> `3` cols |
 | `src/ui/devices_page.rs` | GPU KPI Metric Tiles (Temp / Load / Power / VRAM) | `< 640pt` -> `2` cols (`2×2`); `>= 640pt` -> `4` cols |
@@ -126,17 +126,19 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 | `src/ui/devices_page.rs` | CPU & Memory Telemetry Cards | `< 680pt` -> `1` col; `>= 680pt` -> `2` cols |
 | `src/ui/settings_page.rs` | Typography Curated Font Preset Cards (`5` presets) | `< 460pt` -> `1` col; `< 740pt` -> `2` cols; `>= 740pt` -> `3` cols |
 | `src/ui/settings_page.rs` | Typography System Font Picker Grid (inside `210pt` scroll) | `< 500pt` -> `1` col; `< 760pt` -> `2` cols; `>= 760pt` -> `3` cols |
-| `src/ui/settings_page.rs` | About Showcase Core Highlights Grid (`4` tiles) | `< 620pt` -> `1` col; `>= 620pt` -> `2` cols |
+| `src/ui/about_page.rs` | Core Capabilities Grid (`6` cards, `capabilities_grid_cols`) | `< 580pt` -> `1` col; `< 860pt` -> `2` cols; `>= 860pt` -> `3` cols |
+| `src/ui/about_page.rs` | Hardware Compatibility Matrix (`4` tiles, `compatibility_grid_cols`) | `< 640pt` -> `1` col; `>= 640pt` -> `2` cols |
+| `src/ui/about_page.rs` | Bottom Project Details & Shortcuts Row (`bottom_details_grid_cols`) | `< 740pt` -> `1` col; `>= 740pt` -> `2` cols |
 
 ---
 
 ## 3. Direct2D Canvas Performance Law (`< 1.5 ms/frame`)
 
 1. **Strictly `SourceOver` Fast Path**:
-   - All `canvas()` painters (`preview.rs`, `studio_page.rs`, `presets_page.rs`) MUST render exclusively using vector polygons, rounded rects, arcs, ellipses, and linear/radial `CanvasGradient`s under default `SourceOver` compositing.
+   - All `canvas()` painters (`preview.rs`, `studio_page.rs`, `presets_page.rs`, `devices_page.rs`) MUST render exclusively using vector polygons, rounded rects, arcs, ellipses, and linear/radial `CanvasGradient`s under default `SourceOver` compositing.
    - **FORBIDDEN inside `canvas()`**: `Composite::Lighter` (additive blending) and `.shadow()` (Gaussian blur filter). On Windows 11 Direct2D, either causes multi-millisecond GPU stalls and DWM frame drops.
 2. **On-Demand Canvas Redraw Discipline**:
-   - `presets_page.rs`, `devices_page.rs`, `settings_page.rs`, and `draw_collapsed_ambient_ribbon()` (`preview.rs`) MUST NEVER read `s.frame` (`LiveFrameSnapshot`).
+   - `presets_page.rs`, `devices_page.rs`, `settings_page.rs`, `about_page.rs`, and `draw_collapsed_ambient_ribbon()` (`preview.rs`) MUST NEVER read `s.frame` (`LiveFrameSnapshot`).
    - `store::refresh_frame_if_needed()` early-returns unless `main_open && page == AppPage::Studio && !preview_collapsed && needs_animation()`.
    - When the window hides to tray, `app_shell` unmounts and automatically cancels all `set_interval` UI timers.
 3. **Anti-Stall Collapsible Canvas Pattern**:
@@ -158,8 +160,8 @@ The chassis stage runs a pure-Rust native Direct2D 3D perspective engine (zero W
 - **`OrbitCamera::fit(stage_w, stage_h, half_extents, yaw, pitch)`**:
   - Default hero view: `DEFAULT_YAW = 0.42 rad` (`+24°`), `DEFAULT_PITCH = 0.23 rad` (`+13°`).
   - Full unconstrained `360°` yaw and clamped `pitch ∈ [-0.65, +1.05] rad` (`-37°..+60°`).
-  - Auto-frames all 8 chassis corners plus extruded feet across all widths (`420..1280pt`) and all `ChassisProportions` (`COMPACT`, `MID_TOWER`, `WIDE_SHOWCASE`) with zero zoom-pumping during horizontal turntable spins.
-  - **`project_plane_affine(center, u_axis, v_axis, local_r, world_r)`** computes the exact 2D Jacobian affine matrix `[a, b, c, d, 0, 0]` so 120mm fans, AIO rings, and the GPU `GEFORCE RTX` badge conform seamlessly to any 3D face orientation.
+  - Auto-frames all 8 chassis corners plus extruded feet across widths (`260..1280pt`) and all `ChassisProportions` (`COMPACT`, `MID_TOWER`, `WIDE_SHOWCASE`) with zero zoom-pumping during horizontal turntable spins.
+  - **`project_plane_affine`** / **`project_plane_upright`** (`|det| >= 0.03` grazing-angle guard + orientation normalization) compute the exact 2D Jacobian affine matrix `[a, b, c, d, 0, 0]` so 120mm fans, AIO rings, and the GPU `GEFORCE RTX` badge conform seamlessly to any 3D face orientation (falling back to 3D edge-on geometry at grazing angles).
   - **`shade_rgb(base_hex, normal, is_dark)`** applies 3-point studio Lambertian directional lighting (top-front-right key, cool left fill, rear-top rim) so faces smoothly shift tone while orbiting.
 - **Automatic Dual-Theme Material System (`materials_for(is_dark)`)**:
   - **Light Mode (`is_dark == false`)**: Pure **Snow-White Panoramic Build** (`0xFFFFFF` / `0xF8FAFC` / `0xE2E8F0` powder-coated white chassis, silver-white ATX motherboard & VRM armor, pearl-white fan frames & frosted translucent blades, white RTX GPU shroud & silver backplate, white sleeved cables & AIO tubes) staged against a soft architectural cool-gray cyclorama (`0xEBF0F7` → `0xDCE4F0`) with `enhance_led_for_theme()` boosting pastel/white LED contrast on white frames.
@@ -176,14 +178,14 @@ For a typical 6-fan + GPU rig (e.g., 1 rear exhaust fan + 5-fan splitter/hub ban
 - **1 Rear Exhaust Fan** (`device_count <= 2`, slot 0): mounted flush on `-hx` interior wall.
 - **5-Fan Auto-Split Bank** (`device_count >= 4`, slot 0): splits into **3 horizontal bottom-deck fans** on the PSU shroud deck + **2 right front-wall vertical intake fans** flush on `+hx`, all sharing unified physical 3D world radius (`~0.195`) with 25mm depth collars and double-sided/edge-on rendering.
 - **Full 6-Face 3D RTX GPU** (`ZoneKind::Gpu`, slot 0): back-face culled extruded prism with top backplate vents, 3 underside spinning axial fans (visible when pitching down), sculpted front shroud with luminous ARGB lightbar + affine-projected `GEFORCE RTX` badge + 3D braided 12V-2x6 cable, right heatsink fins, and left PCIe bracket (toggleable to `GpuVertical` in layout edit footer).
-- **Opaque Exterior/Interior Wall Flipping**: Orbiting behind the motherboard wall (`-Z`) or rear I/O wall (`-X`) smoothly transitions from interior views to detailed exterior steel panels (dual-chamber vertical mesh vents, motherboard I/O cutout, rear exhaust grill, PCIe brackets) that properly occlude internal components; near-facing tempered glass panels (`+Z`, `+X`) render last with diagonal specular sheen and a chamfered pillarless seam.
+- **Opaque Exterior/Interior Wall Flipping**: Orbiting behind the motherboard wall (`-Z`), rear I/O wall (`-X`), bottom plate (`-Y`), or PSU shroud fascia smoothly transitions from interior views to detailed exterior steel panels that occlude internal components; near-facing tempered glass panels (`+Z`, `+X`) render last with diagonal specular sheen and a chamfered pillarless seam.
 
 ### Pointer Interaction: 360° Orbit, Component Click, Camera HUD & Edit Layout
 
-`interactive_chassis_stage` wraps `interactive_chassis_canvas` with a floating frosted bottom-right `camera_controls_hud` (Auto-Orbit 33 ms gated turntable toggle — off by default — plus Reset View button and live degree readout while dragging):
+`interactive_chassis_stage` wraps `interactive_chassis_canvas` with a floating frosted bottom-right `camera_controls_hud` (memoized `33 ms` Auto-Orbit turntable toggle — off by default, automatically paused when minimized to tray, collapsed, or off-Studio — plus Reset View button and live degree readout while dragging):
 
-1. **Priority 1 — Direct Chassis Edge / Corner Resize** (active in Edit Layout mode or near default hero view):
-   - Dragging left, right, bottom, or bottom-right resize grips updates `live_props` at full frame rate and commits via `store::set_chassis_proportions()`.
+1. **Priority 1 — Direct Chassis Edge / Corner Resize** (active when `can_use_resize_handles` is true — near hero view, never inverted from behind):
+   - 3D projected segment hit-testing (`dist_to_segment`) on left, right, bottom, or bottom-right resize grips updates `live_props` at full frame rate and commits via `store::set_chassis_proportions()`.
 2. **Priority 2 — 3D Orbit Drag vs. Component Click**:
    - In normal mode, pressing and dragging `>= 4.0pt` orbits `yaw` (`360°`) and `pitch` (`-37°..+60°`) smoothly (`Cursor::Grab` -> `Cursor::Grabbing`), automatically pausing Auto-Orbit.
    - Short clicks (`< 4.0pt` movement) run exact front-to-back 3D projected polygon hit-testing (`point_in_polygon`) to select `EditTarget::Zone(zone_id)` from any angle, or `EditTarget::Global` on empty space.
@@ -228,16 +230,20 @@ stateDiagram-v2
 - Triggers `store::refresh_devices()` and switches icon wrapper via `when(store::is_refreshing, ...)` between `.animate_spin()` (border tinted `accent_cyan`) and `.animate_none()`.
 - Backed by a `450 ms` minimum spin floor (`MIN_REFRESH_SPIN_DURATION`) so fast reconnects still give clear visual feedback without flickering.
 
-### Devices Cooling Cards & Settings -> About Open-Source Showcase
+### Devices Cooling Cards, Custom Preset Rename, Hotkey Recorder & Dedicated About Page
 
-- **AIO Pump, PWM Duty & Idle Headers (`src/ui/devices_page.rs`)**:
+- **AIO Pump, PWM Duty, Idle Headers & `20°C..100°C` Curve Plots (`src/ui/devices_page.rs`)**:
   - `mb_fan_tile()` distinguishes pump headers (`AIO_PUMP`, `W_PUMP+`) with `ICON_AIO_PUMP`, a compact cyan `TelemetryPumpBadge` pill, and a cyan-to-violet bar (`ICON_FAN` and emerald-to-cyan for fans). When `MotherboardFanTelemetry.duty_pct` is present, it displays an adaptive `{pct}%` pill beside `{rpm} RPM` and drives the bar directly from PWM duty % (falling back to RPM ratio when absent).
   - Underneath the active fan grid (or standalone when all detected headers sit at 0 RPM), `idle_fan_headers_strip()` lists `TelemetrySnapshot.idle_fan_headers` as compact muted `{hdr} · 0 RPM` pills (`bg_surface()` + `border_subtle()`).
-  - `bios_fan_curves_section()` renders merged WMI + SuperIO profiles, switches its header badge to `BiosFanSuperIoBadge` whenever hardware curves (`header_id >= 100`) are present, uses `ICON_AIO_PUMP` / `ICON_FAN`, and attaches a live `{rpm} RPM` (or `{rpm} RPM · {pct}%`) pill in each curve card's metadata row when a matching active header is spinning.
-- **Settings -> About Open-Source Showcase (`src/ui/settings_page.rs::about_card`)**:
-  - Hero header with `48pt` embedded emblem, version + Open-Source pills, tagline, and quick action buttons (`GitHub`, `Releases`, `Issues`) powered by `store::open_external_url()`.
-  - Responsive 2-column (`1-col` `< 620pt`) 4-tile core highlights grid covering Pure Rust engine, ARGB + GPU sync, 3D aquarium preview, and Anti-Cheat safe user-mode architecture.
-  - Structured project info table with author link (`@Awoodwhale`), clickable repository link paired with a 1-click Copy URL button (`store::copy_repo_url()`), runtime stack summary, and live telemetry mode indicator (User-Mode vs PawnIO).
+  - `bios_fan_curves_section()` renders merged WMI + 10-point Nuvoton SuperIO SmartFan IV profiles, switches its header badge to `BiosFanSuperIoBadge` whenever hardware curves (`header_id >= 100`) are present, uses `ICON_AIO_PUMP` / `ICON_FAN`, attaches a live `{rpm} RPM` (or `{rpm} RPM · {pct}%`) pill when a matching active header is spinning, and draws a `72px` pure `SourceOver` Direct2D plot across the full `20°C..100°C` x `0%..100%` domain (extending flat boundary fill horizontally while keeping node markers and point chips strictly on real BIOS control points).
+- **Custom Preset Inline Rename (`src/ui/presets_page.rs`)**:
+  - User-created custom preset cards (`!preset.is_builtin()`) expose an inline pencil edit button alongside Delete. Clicking enters inline rename mode with an auto-focused `input()` (`max_length = 48` / `MAX_CUSTOM_PRESET_NAME_LEN`, `select_text_on_focus`), confirm checkmark (`Enter`), and cancel button (`Escape`), delegating to `store::rename_preset()`. Built-in presets are non-editable.
+- **Interactive Global Hotkey Recorder (`src/ui/settings_page.rs::global_hotkey_row`)**:
+  - Placed in **Settings -> General** (`KeyCapture::All` while `store::is_hotkey_recording()` is true, `KeyCapture::None` otherwise; cleans up recording state on unmount). Clicking focuses the keycap pill and pauses the active OS hotkey; pressing any modifier + key (or standalone `F1`–`F24`) validates and saves immediately via `capture_hotkey_from_key_event()` + `store::set_global_hotkey()`, `Esc` cancels, `Backspace`/`Delete` clears and disables, and dedicated Clear / Reset (`Ctrl + Alt + L`) buttons appear when applicable. OS registration conflicts highlight the keycap and hint in `accent_amber`.
+- **Dedicated About Page (`src/ui/about_page.rs`, 5th Sidebar Route `AppPage::About`)**:
+  - Hero showcase card (`max_w(940pt)`) with a `64pt` framed emblem (`54pt` `assets/logo.png`), compile-time `v<CARGO_PKG_VERSION>`, MIT License badge, `Rust + Direct2D` badge, live architecture pill (`User-Mode` vs `PawnIO`), and quick action buttons (`GitHub`, `Releases`, `Issues`, `Copy URL`) powered by `store::open_external_url()` / `store::copy_repo_url()`.
+  - Responsive 6-card Core Capabilities grid (`1 / 2 / 3` cols) and 4-tile Hardware Compatibility Matrix (`1 / 2` cols).
+  - Responsive 2-column bottom row pairing the Project Details table (author `woodwhale (@Awoodwhale)`, repo `Awoodwhale/aura-studio`, MIT license, `Rust 2024 · NSH · Direct2D`, version, `%APPDATA%\AuraStudio\config.json`) with the Shortcuts & Community card displaying the **live dynamic global hotkey chip** (`store::global_hotkey_display()`), 3D orbit tip, and Preview Sandbox tip.
 
 ### 4-Language Localization Rules (`src/i18n.rs` & `src/engine/presets_catalog.rs`)
 

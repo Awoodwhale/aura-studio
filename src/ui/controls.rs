@@ -1,10 +1,11 @@
-//! Reusable Light & Dark adaptive SaaS UI controls shared across Studio, Presets, Devices, and Settings.
+//! Reusable Light & Dark adaptive SaaS UI controls shared across Studio, Presets, Devices, Settings, and About.
 
-use nsh_base::{ButtonElement, SliderValue, TooltipElement, button, slider, switch, tooltip};
+use nsh_base::{ButtonElement, SliderValue, SwitchElement, TooltipElement, button, slider, switch, tooltip};
 use nsh_core::prelude::*;
 
 use crate::i18n::{TextKey, tr};
 use crate::store;
+use crate::telemetry::PawnIoInstallStage;
 use crate::ui::icons::{ICON_REFRESH, svg_icon_adaptive};
 use crate::ui::theme;
 
@@ -80,17 +81,33 @@ pub fn styled_switch(
     value: impl Fn() -> bool + 'static,
     on_change: impl Fn(bool) + 'static,
 ) -> impl IntoElement {
-    switch()
-        .checked(value)
-        .on_change(move |v: &bool| on_change(*v))
+    toggle_switch(38.0, value, on_change)
         .w_full()
-        .cursor_pointer()
         .flex_row_reverse()
         .items_center()
         .justify_between()
         .gap_3()
-        .track_style(|s| {
-            s.w(px(38.0))
+        .child(
+            text(label)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::text_primary()),
+        )
+}
+
+/// Adaptive styled pill toggle switch (`track_w` controls width and thumb travel).
+pub(crate) fn toggle_switch(
+    track_w: f32,
+    value: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> SwitchElement {
+    let travel = (track_w - 20.0).max(0.0);
+    switch()
+        .checked(value)
+        .on_change(move |v: &bool| on_change(*v))
+        .cursor_pointer()
+        .track_style(move |s| {
+            s.w(px(track_w))
                 .h(px(20.0))
                 .p(px(2.0))
                 .rounded_full()
@@ -102,21 +119,15 @@ pub fn styled_switch(
                         .border_color(theme::accent_cyan())
                 })
         })
-        .thumb_style(|s| {
+        .thumb_style(move |s| {
             s.size(px(14.0))
                 .rounded_full()
                 .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
-                .checked(|c| c.translate_x(px(18.0)))
+                .checked(move |c| c.translate_x(px(travel)))
         })
-        .child(
-            text(label)
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::text_primary()),
-        )
 }
 
-/// Precision SaaS horizontal slider with reactive label, tabular readout, and accent track fill.
+/// Precision SaaS horizontal slider with reactive label, tabular readout, and adaptive accent fill.
 #[allow(clippy::too_many_arguments)]
 pub fn labeled_slider(
     label: impl Fn() -> &'static str + 'static,
@@ -124,12 +135,10 @@ pub fn labeled_slider(
     min: f64,
     max: f64,
     step: f64,
-    accent_hex: u32,
+    accent: AdaptiveColor,
     value: impl Fn() -> f64 + 'static,
     on_change: impl Fn(f64) + 'static,
 ) -> impl IntoElement {
-    let accent = rgb(accent_hex);
-
     view()
         .w_full()
         .gap_1p5()
@@ -180,55 +189,6 @@ pub fn labeled_slider(
                         .border_2()
                         .border_color(accent)
                 }),
-        )
-}
-
-/// Compact semantic pill status badge (`fg_hex` text on soft tint pill with subtle accent hairline).
-pub fn status_badge(
-    label: impl Fn() -> String + 'static,
-    fg_hex: u32,
-    bg_hex: u32,
-) -> impl IntoElement {
-    let fg_r = ((fg_hex >> 16) & 0xFF) as u8;
-    let fg_g = ((fg_hex >> 8) & 0xFF) as u8;
-    let fg_b = (fg_hex & 0xFF) as u8;
-
-    let adaptive_fg = match fg_hex {
-        theme::ACCENT_CYAN => theme::accent_cyan(),
-        theme::ACCENT_VIOLET => theme::accent_violet(),
-        theme::ACCENT_EMERALD => theme::accent_emerald(),
-        theme::ACCENT_AMBER => theme::accent_amber(),
-        theme::ACCENT_DANGER => theme::accent_danger(),
-        theme::TEXT_SECONDARY => theme::text_secondary(),
-        theme::TEXT_MUTED => theme::text_muted(),
-        _ => theme::solid(rgb(fg_hex)),
-    };
-
-    let adaptive_bg = match bg_hex {
-        theme::ACCENT_CYAN_DIM => theme::accent_cyan_dim(),
-        theme::ACCENT_VIOLET_DIM => theme::accent_violet_dim(),
-        theme::ACCENT_EMERALD_DIM => theme::accent_emerald_dim(),
-        theme::ACCENT_WARN_DIM => theme::accent_warn_dim(),
-        theme::ACCENT_DANGER_DIM => theme::accent_danger_dim(),
-        theme::BG_SURFACE => theme::bg_surface(),
-        theme::BG_ELEVATED => theme::bg_elevated(),
-        _ => theme::solid(rgb(bg_hex)),
-    };
-
-    view()
-        .px_2p5()
-        .py_0p5()
-        .rounded_full()
-        .bg(adaptive_bg)
-        .border_1()
-        .border_color(theme::rgba_u8(fg_r, fg_g, fg_b, 85))
-        .items_center()
-        .justify_center()
-        .child(
-            text(label)
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(adaptive_fg),
         )
 }
 
@@ -474,4 +434,66 @@ pub(crate) fn track_width(sig: Signal<f32>, min_w: f32) -> impl Fn(&Bounds<Point
             sig.set(w);
         }
     }
+}
+
+/// Subtle 1pt horizontal card section hairline divider.
+pub(crate) fn divider() -> View {
+    view().w_full().h(px(1.0)).bg(theme::border_subtle())
+}
+
+/// Shared animated download/install progress bar for PawnIO driver & module setup.
+pub(crate) fn pawnio_progress_bar(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement {
+    view()
+        .w_full()
+        .h(px(6.0))
+        .rounded_full()
+        .bg(theme::bg_track())
+        .overflow_hidden()
+        .child(
+            view()
+                .h_full()
+                .rounded_full()
+                .bg(theme::accent_cyan())
+                .w(move || {
+                    let pct = match stage_sig.get() {
+                        PawnIoInstallStage::DownloadingDriver(p)
+                        | PawnIoInstallStage::DownloadingModules(p) => {
+                            if let Some(pct) = p.effective_percent() {
+                                pct as f32
+                            } else if p.downloaded_bytes > 0 {
+                                let kb = p.downloaded_bytes as f32 / 1024.0;
+                                (10.0 + 75.0 * (kb / (kb + 1024.0))).clamp(8.0, 88.0)
+                            } else {
+                                0.0
+                            }
+                        }
+                        PawnIoInstallStage::InstallingDriver | PawnIoInstallStage::Uninstalling => {
+                            100.0
+                        }
+                        PawnIoInstallStage::Idle | PawnIoInstallStage::Failed(_) => 0.0,
+                    };
+                    percentage(pct.clamp(4.0, 100.0) / 100.0)
+                })
+                .transition_all()
+                .duration(140.0_f32)
+                .ease_out(),
+        )
+}
+
+/// Shared primary CTA button to install or retry PawnIO setup asynchronously.
+pub(crate) fn pawnio_install_action_button(
+    stage_sig: Memo<PawnIoInstallStage>,
+) -> impl IntoElement {
+    action_button(
+        move || {
+            let key = if matches!(stage_sig.get(), PawnIoInstallStage::Failed(_)) {
+                TextKey::BtnRetryInstall
+            } else {
+                TextKey::BtnInstallPawnIo
+            };
+            tr(store::lang(), key)
+        },
+        true,
+        store::install_pawnio_async,
+    )
 }

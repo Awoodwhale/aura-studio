@@ -15,7 +15,7 @@
 
 use std::f32::consts::TAU;
 
-use nsh_base::{button, input, switch};
+use nsh_base::{button, input};
 use nsh_core::canvas::{CanvasGradient, CanvasTextAlign, CanvasTextBaseline, LineCap, LineJoin};
 use nsh_core::prelude::*;
 
@@ -29,7 +29,8 @@ use crate::telemetry::{
     PawnIoState,
 };
 use crate::ui::controls::{
-    action_button, card, labeled_slider, refresh_devices_button, section_title, track_width,
+    card, labeled_slider, pawnio_install_action_button, pawnio_progress_bar, pill_badge,
+    refresh_devices_button, section_title, toggle_switch, track_width,
 };
 use crate::ui::icons::{
     self, ICON_AIO_PUMP, ICON_ARROW_RIGHT, ICON_CHEVRON_DOWN, ICON_CHEVRON_UP, ICON_CPU,
@@ -247,7 +248,7 @@ fn gpu_telemetry_card() -> impl IntoElement {
                                     .gap_2()
                                     .child(svg_icon_adaptive(ICON_FAN, 14.0, theme::text_muted()))
                                     .child(
-                                        text(move || fan_prefix(store::lang(), 0))
+                                        text(move || i18n::gpu_fan_index_label(store::lang(), 0))
                                             .text_xs()
                                             .text_color(theme::text_muted()),
                                     ),
@@ -314,28 +315,9 @@ fn gpu_temp_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
             .tabular_nums()
             .text_color(move || thermal_color_adaptive(gpu_sig.get().temp_c.map(|t| t as f32))),
         )
-        .child(
-            view()
-                .w_full()
-                .h(px(4.0))
-                .rounded_full()
-                .bg(theme::bg_track())
-                .overflow_hidden()
-                .child(
-                    view()
-                        .h_full()
-                        .rounded_full()
-                        .bg(move || thermal_color_adaptive(gpu_sig.get().temp_c.map(|t| t as f32)))
-                        .style_with(move |s| {
-                            let frac = gpu_sig
-                                .get()
-                                .temp_c
-                                .map(|t| (t as f32 / 100.0).clamp(0.0, 1.0))
-                                .unwrap_or(0.0);
-                            s.w(relative(frac))
-                        }),
-                ),
-        )
+        .child(thermal_progress_bar(move || {
+            gpu_sig.get().temp_c.map(|t| t as f32)
+        }))
 }
 
 fn gpu_load_tile(gpu_sig: Memo<GpuTelemetry>) -> impl IntoElement {
@@ -514,7 +496,9 @@ fn gpu_fan_row(fan_sig: ReadSignal<GpuFanTelemetry>) -> impl IntoElement {
                             }
                         }))
                         .child(
-                            text(move || fan_prefix(store::lang(), fan_sig.get().index))
+                            text(move || {
+                                i18n::gpu_fan_index_label(store::lang(), fan_sig.get().index)
+                            })
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::text_primary()),
@@ -697,7 +681,7 @@ fn motherboard_fans_card() -> impl IntoElement {
                             .items_center()
                             .gap_2()
                             .flex_shrink_0()
-                            .child(adaptive_pill(
+                            .child(pill_badge(
                                 move || {
                                     let src = source_sig.get().unwrap_or_default();
                                     format!(
@@ -708,7 +692,7 @@ fn motherboard_fans_card() -> impl IntoElement {
                                 theme::accent_emerald(),
                                 theme::accent_emerald_dim(),
                                 theme::border_default(),
-                            ))
+                            ).px_2p5())
                             .child(when(
                                 move || !fans_sig.get().is_empty(),
                                 move || {
@@ -848,7 +832,7 @@ fn motherboard_fans_card() -> impl IntoElement {
                                                             .download_progress()
                                                             .is_some()
                                                     },
-                                                    move || pawnio_download_bar(stage_sig),
+                                                    move || pawnio_progress_bar(stage_sig),
                                                 ))
                                         })
                                         .otherwise(move || {
@@ -857,24 +841,12 @@ fn motherboard_fans_card() -> impl IntoElement {
                                                     let lang = store::lang();
                                                     match stage_sig.get() {
                                                         PawnIoInstallStage::Failed(err) => err,
-                                                        _ => match pawnio_state_sig.get() {
-                                                            PawnIoState::DriverNotInstalled => tr(
-                                                                lang,
-                                                                TextKey::TelemetryPawnIoDriverMissingHint,
-                                                            )
-                                                            .to_string(),
-                                                            PawnIoState::ModulesMissing => tr(
-                                                                lang,
-                                                                TextKey::TelemetryPawnIoModulesMissingHint,
-                                                            )
-                                                            .to_string(),
-                                                            PawnIoState::Error(_) => tr(
-                                                                lang,
-                                                                TextKey::TelemetryPawnIoErrorHint,
-                                                            )
-                                                            .to_string(),
-                                                            _ => String::new(),
-                                                        },
+                                                        _ => pawnio_state_hint(
+                                                            lang,
+                                                            &pawnio_state_sig.get(),
+                                                        )
+                                                        .unwrap_or("")
+                                                        .to_string(),
                                                     }
                                                 })
                                                 .text_xs()
@@ -883,18 +855,9 @@ fn motherboard_fans_card() -> impl IntoElement {
                                         }),
                                     )
                                     .child(when(can_auto_install, move || {
-                                        view().flex_shrink_0().child(action_button(
-                                            move || {
-                                                let key = if is_failed() {
-                                                    TextKey::BtnRetryInstall
-                                                } else {
-                                                    TextKey::BtnInstallPawnIo
-                                                };
-                                                tr(store::lang(), key)
-                                            },
-                                            true,
-                                            || store::install_pawnio_async(),
-                                        ))
+                                        view()
+                                            .flex_shrink_0()
+                                            .child(pawnio_install_action_button(stage_sig))
                                     }))
                             },
                         ))
@@ -1047,28 +1010,14 @@ fn motherboard_fans_card() -> impl IntoElement {
                                                 }
                                                 PawnIoInstallStage::Failed(err) => err,
                                                 _ if store::pawnio_enabled() => {
-                                                    match pawnio_state_sig.get() {
-                                                        PawnIoState::DriverNotInstalled => tr(
-                                                            lang,
-                                                            TextKey::TelemetryPawnIoDriverMissingHint,
-                                                        )
-                                                        .to_string(),
-                                                        PawnIoState::ModulesMissing => tr(
-                                                            lang,
-                                                            TextKey::TelemetryPawnIoModulesMissingHint,
-                                                        )
-                                                        .to_string(),
-                                                        PawnIoState::Error(_) => tr(
-                                                            lang,
-                                                            TextKey::TelemetryPawnIoErrorHint,
-                                                        )
-                                                        .to_string(),
-                                                        _ => tr(
-                                                            lang,
-                                                            TextKey::TelemetryMbFansMissingBody,
-                                                        )
-                                                        .to_string(),
-                                                    }
+                                                    pawnio_state_hint(lang, &pawnio_state_sig.get())
+                                                        .unwrap_or_else(|| {
+                                                            tr(
+                                                                lang,
+                                                                TextKey::TelemetryMbFansMissingBody,
+                                                            )
+                                                        })
+                                                        .to_string()
                                                 }
                                                 _ => tr(lang, TextKey::TelemetryMbFansMissingBody)
                                                     .to_string(),
@@ -1104,24 +1053,15 @@ fn motherboard_fans_card() -> impl IntoElement {
                                                         .text_color(theme::accent_cyan())
                                                     },
                                                 ))
-                                                .child(pawnio_download_bar(stage_sig))
+                                                .child(pawnio_progress_bar(stage_sig))
                                         },
                                     )),
                             ),
                     )
                     .child(when(can_auto_install, move || {
-                        view().flex_shrink_0().child(action_button(
-                            move || {
-                                let key = if is_failed() {
-                                    TextKey::BtnRetryInstall
-                                } else {
-                                    TextKey::BtnInstallPawnIo
-                                };
-                                tr(store::lang(), key)
-                            },
-                            true,
-                            || store::install_pawnio_async(),
-                        ))
+                        view()
+                            .flex_shrink_0()
+                            .child(pawnio_install_action_button(stage_sig))
                     }))
             }),
         )
@@ -1170,42 +1110,13 @@ fn idle_fan_headers_strip(idle_headers_sig: Memo<Vec<String>>) -> impl IntoEleme
         )
 }
 
-fn pawnio_download_bar(stage_sig: Memo<PawnIoInstallStage>) -> impl IntoElement {
-    view()
-        .w_full()
-        .h(px(6.0))
-        .rounded_full()
-        .bg(theme::bg_track())
-        .overflow_hidden()
-        .child(
-            view()
-                .h_full()
-                .rounded_full()
-                .bg(theme::accent_cyan())
-                .w(move || {
-                    let pct = match stage_sig.get() {
-                        PawnIoInstallStage::DownloadingDriver(p)
-                        | PawnIoInstallStage::DownloadingModules(p) => {
-                            if let Some(pct) = p.effective_percent() {
-                                pct as f32
-                            } else if p.downloaded_bytes > 0 {
-                                let kb = p.downloaded_bytes as f32 / 1024.0;
-                                (10.0 + 75.0 * (kb / (kb + 1024.0))).clamp(8.0, 88.0)
-                            } else {
-                                0.0
-                            }
-                        }
-                        PawnIoInstallStage::InstallingDriver | PawnIoInstallStage::Uninstalling => {
-                            100.0
-                        }
-                        PawnIoInstallStage::Idle | PawnIoInstallStage::Failed(_) => 0.0,
-                    };
-                    percentage(pct.clamp(4.0, 100.0) / 100.0)
-                })
-                .transition_all()
-                .duration(140.0_f32)
-                .ease_out(),
-        )
+fn pawnio_state_hint(lang: ResolvedLang, state: &PawnIoState) -> Option<&'static str> {
+    match state {
+        PawnIoState::DriverNotInstalled => Some(tr(lang, TextKey::TelemetryPawnIoDriverMissingHint)),
+        PawnIoState::ModulesMissing => Some(tr(lang, TextKey::TelemetryPawnIoModulesMissingHint)),
+        PawnIoState::Error(_) => Some(tr(lang, TextKey::TelemetryPawnIoErrorHint)),
+        _ => None,
+    }
 }
 
 fn bios_fan_curves_section(
@@ -1239,7 +1150,7 @@ fn bios_fan_curves_section(
                                 .text_color(theme::text_secondary()),
                         ),
                 )
-                .child(adaptive_pill(
+                .child(pill_badge(
                     move || {
                         let has_superio =
                             bios_profiles_sig.get().iter().any(|p| p.header_id >= 100);
@@ -1253,7 +1164,7 @@ fn bios_fan_curves_section(
                     theme::accent_cyan(),
                     theme::accent_cyan_dim(),
                     theme::border_subtle(),
-                )),
+                ).px_2p5()),
         )
         .child(
             view()
@@ -1498,8 +1409,15 @@ fn bios_fan_profile_card(
                             .flex_wrap()
                             .gap_1()
                             .child(each(
-                                move || profile_sig.get().curve_points,
-                                |pt| ((pt.temp_c as u16) << 8) | (pt.duty_pct as u16),
+                                move || {
+                                    profile_sig
+                                        .get()
+                                        .curve_points
+                                        .into_iter()
+                                        .enumerate()
+                                        .collect::<Vec<_>>()
+                                },
+                                |(idx, pt)| (*idx, pt.temp_c, pt.duty_pct),
                                 |pt_sig, _| {
                                     view()
                                         .px_1p5()
@@ -1510,7 +1428,7 @@ fn bios_fan_profile_card(
                                         .border_color(theme::border_subtle())
                                         .child(
                                             text(move || {
-                                                let pt = pt_sig.get();
+                                                let (_, pt) = pt_sig.get();
                                                 format!("{}°C → {}%", pt.temp_c, pt.duty_pct)
                                             })
                                             .text_xs()
@@ -2074,12 +1992,12 @@ fn cpu_memory_card() -> impl IntoElement {
                                         .text_color(theme::text_secondary()),
                                 ),
                         )
-                        .child(adaptive_pill(
-                            move || cpu_cores_label(store::lang(), telem_sig.get().cpu_cores),
+                        .child(pill_badge(
+                            move || i18n::cpu_threads_fmt(store::lang(), telem_sig.get().cpu_cores),
                             theme::accent_violet(),
                             theme::accent_violet_dim(),
                             theme::border_default(),
-                        )),
+                        ).px_2p5()),
                 )
                 .child(
                     text(move || {
@@ -2179,30 +2097,7 @@ fn cpu_memory_card() -> impl IntoElement {
                                         }),
                                     ),
                             )
-                            .child(
-                                view()
-                                    .w_full()
-                                    .h(px(4.0))
-                                    .rounded_full()
-                                    .bg(theme::bg_track())
-                                    .overflow_hidden()
-                                    .child(
-                                        view()
-                                            .h_full()
-                                            .rounded_full()
-                                            .bg(move || {
-                                                thermal_color_adaptive(telem_sig.get().cpu_temp_c)
-                                            })
-                                            .style_with(move |s| {
-                                                let frac = telem_sig
-                                                    .get()
-                                                    .cpu_temp_c
-                                                    .map(|t| (t / 100.0).clamp(0.0, 1.0))
-                                                    .unwrap_or(0.0);
-                                                s.w(relative(frac))
-                                            }),
-                                    ),
-                            )
+                            .child(thermal_progress_bar(move || telem_sig.get().cpu_temp_c))
                     },
                 )),
         )
@@ -2235,12 +2130,12 @@ fn cpu_memory_card() -> impl IntoElement {
                                         .text_color(theme::text_secondary()),
                                 ),
                         )
-                        .child(adaptive_pill(
+                        .child(pill_badge(
                             move || format!("{}%", telem_sig.get().ram_load_pct),
                             theme::accent_emerald(),
                             theme::accent_emerald_dim(),
                             theme::border_default(),
-                        )),
+                        ).px_2p5()),
                 )
                 .child(
                     text(move || {
@@ -2447,12 +2342,12 @@ fn controller_header_card(
                                         .flex_row()
                                         .items_center()
                                         .gap_2()
-                                        .child(adaptive_pill(
+                                        .child(pill_badge(
                                             move || entry_sig.get().1.vendor,
                                             theme::text_secondary(),
                                             theme::bg_elevated(),
                                             theme::border_subtle(),
-                                        ))
+                                        ).px_2p5())
                                         .child(
                                             text(move || {
                                                 let lang = store::lang();
@@ -2487,7 +2382,7 @@ fn controller_header_card(
                             when(
                                 move || entry_sig.get().1.is_virtual,
                                 || {
-                                    adaptive_pill(
+                                    pill_badge(
                                         move || {
                                             tr(store::lang(), TextKey::BadgeVirtualDemo).to_string()
                                         },
@@ -2495,13 +2390,14 @@ fn controller_header_card(
                                         theme::accent_violet_dim(),
                                         theme::accent_violet(),
                                     )
+                                    .px_2p5()
                                 },
                             )
                             .otherwise(move || {
                                 when(
                                     move || entry_sig.get().1.connected,
                                     || {
-                                        adaptive_pill(
+                                        pill_badge(
                                             move || {
                                                 tr(store::lang(), TextKey::StatusReady).to_string()
                                             },
@@ -2509,10 +2405,11 @@ fn controller_header_card(
                                             theme::accent_emerald_dim(),
                                             theme::accent_emerald(),
                                         )
+                                        .px_2p5()
                                     },
                                 )
                                 .otherwise(|| {
-                                    adaptive_pill(
+                                    pill_badge(
                                         move || {
                                             tr(store::lang(), TextKey::StatusDisconnected)
                                                 .to_string()
@@ -2521,6 +2418,7 @@ fn controller_header_card(
                                         theme::accent_warn_dim(),
                                         theme::accent_amber(),
                                     )
+                                    .px_2p5()
                                 })
                             }),
                         ),
@@ -2752,32 +2650,10 @@ fn compact_zone_switch(
     value: impl Fn() -> bool + 'static,
     on_change: impl Fn(bool) + 'static,
 ) -> impl IntoElement {
-    switch()
-        .checked(value)
-        .on_change(move |v: &bool| on_change(*v))
-        .cursor_pointer()
+    toggle_switch(36.0, value, on_change)
         .flex_row_reverse()
         .items_center()
         .gap_2()
-        .track_style(|s| {
-            s.w(px(36.0))
-                .h(px(20.0))
-                .p(px(2.0))
-                .rounded_full()
-                .bg(theme::bg_track())
-                .border_1()
-                .border_color(theme::border_default())
-                .checked(|c| {
-                    c.bg(theme::accent_cyan())
-                        .border_color(theme::accent_cyan())
-                })
-        })
-        .thumb_style(|s| {
-            s.size(px(14.0))
-                .rounded_full()
-                .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
-                .checked(|c| c.translate_x(px(16.0)))
-        })
         .child(
             text(label)
                 .text_xs()
@@ -3043,7 +2919,7 @@ fn zone_calibration_accordion(
                                         1.0,
                                         max_leds as f64,
                                         1.0,
-                                        theme::ACCENT_CYAN,
+                                        theme::accent_cyan(),
                                         move || zone_sig.get().led_count as f64,
                                         move |val| {
                                             let count =
@@ -3088,7 +2964,7 @@ fn zone_calibration_accordion(
                                 0.0,
                                 8.0,
                                 1.0,
-                                theme::ACCENT_VIOLET,
+                                theme::accent_violet(),
                                 move || zone_sig.get().device_count as f64,
                                 move |val| {
                                     let count = val.round().clamp(0.0, 8.0) as u8;
@@ -3118,26 +2994,24 @@ fn metric_tile_shell() -> View {
         .gap_2()
 }
 
-fn adaptive_pill(
-    label: impl Fn() -> String + 'static,
-    fg: AdaptiveColor,
-    bg: AdaptiveColor,
-    border: AdaptiveColor,
-) -> impl IntoElement {
+fn thermal_progress_bar(temp_fn: impl Fn() -> Option<f32> + Copy + 'static) -> impl IntoElement {
     view()
-        .px_2p5()
-        .py_0p5()
+        .w_full()
+        .h(px(4.0))
         .rounded_full()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .items_center()
-        .justify_center()
+        .bg(theme::bg_track())
+        .overflow_hidden()
         .child(
-            text(label)
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg),
+            view()
+                .h_full()
+                .rounded_full()
+                .bg(move || thermal_color_adaptive(temp_fn()))
+                .style_with(move |s| {
+                    let frac = temp_fn()
+                        .map(|t| (t / 100.0).clamp(0.0, 1.0))
+                        .unwrap_or(0.0);
+                    s.w(relative(frac))
+                }),
         )
 }
 
@@ -3182,27 +3056,6 @@ fn vendor_badge_colors(vendor: &str) -> (AdaptiveColor, AdaptiveColor) {
         (theme::accent_cyan(), theme::accent_cyan_dim())
     } else {
         (theme::text_secondary(), theme::bg_elevated())
-    }
-}
-
-fn fan_prefix(lang: ResolvedLang, index: u32) -> String {
-    match lang {
-        ResolvedLang::ZhCn => format!("风扇 #{}", index + 1),
-        ResolvedLang::EnUs => format!("Fan {}", index + 1),
-        ResolvedLang::ZhTw => format!("風扇 #{}", index + 1),
-        ResolvedLang::JaJp => format!("ファン #{}", index + 1),
-    }
-}
-
-fn cpu_cores_label(lang: ResolvedLang, cores: u32) -> String {
-    if cores == 0 {
-        return "--".to_string();
-    }
-    match lang {
-        ResolvedLang::ZhCn => format!("{cores} 线程"),
-        ResolvedLang::EnUs => format!("{cores} Threads"),
-        ResolvedLang::ZhTw => format!("{cores} 執行緒"),
-        ResolvedLang::JaJp => format!("{cores} スレッド"),
     }
 }
 

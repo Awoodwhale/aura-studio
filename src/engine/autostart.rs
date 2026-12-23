@@ -63,11 +63,11 @@ pub fn set_autostart_enabled(enabled: bool) -> Result<(), String> {
             &mut hkey,
         )
         .ok()
-        .map_err(|e| format!("打开注册表 Run 键失败: {e}"))?;
+        .map_err(|e| format!("Failed to open HKCU Run registry key: {e}"))?;
 
         let result = if enabled {
             let exe = std::env::current_exe()
-                .map_err(|e| format!("获取当前程序路径失败: {e}"))?;
+                .map_err(|e| format!("Failed to resolve current executable path: {e}"))?;
             let cmd = format!("\"{}\" --minimized", exe.display());
             let wide_cmd = to_wide(&cmd);
             let bytes = std::slice::from_raw_parts(
@@ -76,7 +76,7 @@ pub fn set_autostart_enabled(enabled: bool) -> Result<(), String> {
             );
             RegSetValueExW(hkey, PCWSTR(value.as_ptr()), Some(0), REG_SZ, Some(bytes))
                 .ok()
-                .map_err(|e| format!("写入开机自启项失败: {e}"))
+                .map_err(|e| format!("Failed to write startup registry value: {e}"))
         } else {
             let _ = RegDeleteValueW(hkey, PCWSTR(value.as_ptr()));
             Ok(())

@@ -358,8 +358,16 @@ impl ChassisProportions {
 
     pub fn clamped(width: f32, height: f32) -> Self {
         Self {
-            width: width.clamp(0.58, 1.35),
-            height: height.clamp(0.78, 1.32),
+            width: if width.is_finite() {
+                width.clamp(0.58, 1.35)
+            } else {
+                default_chassis_width()
+            },
+            height: if height.is_finite() {
+                height.clamp(0.78, 1.32)
+            } else {
+                default_chassis_height()
+            },
         }
     }
 }
@@ -378,8 +386,16 @@ pub struct ChassisSlotLayout {
 impl ChassisSlotLayout {
     pub fn clamped(x: f32, y: f32, mount: ChassisMount) -> Self {
         Self {
-            x: x.clamp(0.08, 0.92),
-            y: y.clamp(0.10, 0.90),
+            x: if x.is_finite() {
+                x.clamp(0.08, 0.92)
+            } else {
+                0.50
+            },
+            y: if y.is_finite() {
+                y.clamp(0.10, 0.90)
+            } else {
+                0.50
+            },
             mount,
         }
     }
@@ -509,7 +525,7 @@ pub enum HotkeyCaptureOutcome {
     Cancel,
     /// Bare Backspace / Delete — clear and disable the global shortcut.
     Clear,
-    /// Key requires a modifier (Ctrl / Alt / Shift / Win) unless it is F1–F12.
+    /// Key requires a modifier (Ctrl / Alt / Shift / Win) unless it is F1–F24.
     NeedsModifier,
     /// Valid canonical NSH keystroke ready to persist and register (e.g. `"ctrl+shift+k"`).
     Captured(String),
@@ -544,7 +560,7 @@ fn canonical_key_token(key: nsh_core::desktop::Key) -> String {
 ///
 /// - Empty / whitespace returns `Ok("")` (global hotkey disabled).
 /// - Non-empty strings must parse via [`nsh_core::desktop::Shortcut::parse`] and include at least
-///   one modifier (`ctrl`/`alt`/`shift`/`win`) or be an `F1`–`F12` function key.
+///   one modifier (`ctrl`/`alt`/`shift`/`win`) or be an `F1`–`F24` function key.
 pub fn normalize_global_hotkey(raw: &str) -> Result<String, &'static str> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -553,7 +569,7 @@ pub fn normalize_global_hotkey(raw: &str) -> Result<String, &'static str> {
     let sc = nsh_core::desktop::Shortcut::parse(trimmed, false)
         .map_err(|_| "invalid shortcut syntax")?;
     let has_mod = sc.ctrl || sc.alt || sc.shift || sc.meta;
-    let is_fn_key = matches!(sc.key, nsh_core::desktop::Key::F(1..=12));
+    let is_fn_key = matches!(sc.key, nsh_core::desktop::Key::F(1..=24));
     if !has_mod && !is_fn_key {
         return Err("modifier required");
     }
@@ -621,7 +637,7 @@ fn dom_code_to_key_token(code: &str) -> Option<String> {
     }
     if let Some(rest) = code.strip_prefix('F') {
         if let Ok(n) = rest.parse::<u8>() {
-            if (1..=12).contains(&n) {
+            if (1..=24).contains(&n) {
                 return Some(format!("f{n}"));
             }
         }
@@ -666,12 +682,35 @@ fn dom_key_to_key_token(key: &str) -> Option<String> {
     if trimmed == " " {
         return Some("space".to_string());
     }
-    if trimmed == "+" {
-        return Some("plus".to_string());
-    }
     if trimmed.len() == 1 {
-        let b = trimmed.as_bytes()[0];
-        if b.is_ascii_graphic() {
+        let c = trimmed.as_bytes()[0] as char;
+        if let Some(unshifted) = match c {
+            '~' => Some("`"),
+            '!' => Some("1"),
+            '@' => Some("2"),
+            '#' => Some("3"),
+            '$' => Some("4"),
+            '%' => Some("5"),
+            '^' => Some("6"),
+            '&' => Some("7"),
+            '*' => Some("8"),
+            '(' => Some("9"),
+            ')' => Some("0"),
+            '_' => Some("minus"),
+            '+' => Some("plus"),
+            '{' => Some("["),
+            '}' => Some("]"),
+            '|' => Some("\\"),
+            ':' => Some(";"),
+            '"' => Some("'"),
+            '<' => Some(","),
+            '>' => Some("."),
+            '?' => Some("/"),
+            _ => None,
+        } {
+            return Some(unshifted.to_string());
+        }
+        if c.is_ascii_graphic() {
             return Some(trimmed.to_ascii_lowercase());
         }
         return None;
@@ -679,7 +718,7 @@ fn dom_key_to_key_token(key: &str) -> Option<String> {
     let lower = trimmed.to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix('f') {
         if let Ok(n) = rest.parse::<u8>() {
-            if (1..=12).contains(&n) {
+            if (1..=24).contains(&n) {
                 return Some(format!("f{n}"));
             }
         }
@@ -771,7 +810,8 @@ pub fn capture_hotkey_from_key_event(
 
     match normalize_global_hotkey(&candidate) {
         Ok(canonical) if !canonical.is_empty() => HotkeyCaptureOutcome::Captured(canonical),
-        _ => HotkeyCaptureOutcome::NeedsModifier,
+        Err("modifier required") => HotkeyCaptureOutcome::NeedsModifier,
+        _ => HotkeyCaptureOutcome::IgnoreModifierOnly,
     }
 }
 
@@ -1094,18 +1134,36 @@ impl AppConfig {
             cfg.last_gpu_preset_id = cfg.active_gpu_preset_id.clone();
         }
 
+        // Normalize global hotkey (invalid/bare non-Fn keys fall back to default; empty stays disabled),
+        // and clamp numeric UI scaling & 3D chassis bounds against hand-edited or corrupted JSON.
+        cfg.global_hotkey = match normalize_global_hotkey(&cfg.global_hotkey) {
+            Ok(canonical) => canonical,
+            Err(_) => default_global_hotkey(),
+        };
+        cfg.font_scale_pct = cfg
+            .font_scale_pct
+            .map(|p| p.clamp(FONT_SCALE_MIN_PCT, FONT_SCALE_MAX_PCT));
+        cfg.chassis_proportions =
+            ChassisProportions::clamped(cfg.chassis_proportions.width, cfg.chassis_proportions.height);
+
         // Heal any corrupted mojibake names & enforce GPU kind on physical/demo GPU zones
         for zone in &mut cfg.zones {
             zone.name = Self::sanitize_zone_name(&zone.id, zone.hw_channel, &zone.name);
             if zone.id.starts_with("gpu-") || zone.id == "demo-gpu-rgb" {
                 zone.kind = ZoneKind::Gpu;
             }
+            zone.layout = zone
+                .layout
+                .map(|l| ChassisSlotLayout::clamped(l.x, l.y, l.mount));
         }
         for prof in &mut cfg.saved_zone_profiles {
             prof.name = Self::sanitize_zone_name(&prof.id, prof.hw_channel, &prof.name);
             if prof.id.starts_with("gpu-") || prof.id == "demo-gpu-rgb" {
                 prof.kind = ZoneKind::Gpu;
             }
+            prof.layout = prof
+                .layout
+                .map(|l| ChassisSlotLayout::clamped(l.x, l.y, l.mount));
         }
 
         Ok(cfg)
@@ -1199,8 +1257,8 @@ impl AppConfig {
                         kind: ZoneKind::Gpu,
                         enabled: true,
                         device_count: 1,
-                        led_count: 1,
-                        max_leds: 1,
+                        led_count: cap_default_leds,
+                        max_leds: cap_max_leds,
                         parallel_units: false,
                         effect: self.global_effect.clone(),
                         layout: None,
@@ -1473,11 +1531,17 @@ mod tests {
             })
         );
 
-        // Bounds clamping sanity
+        // Bounds clamping & NaN safety
         let clamped = ChassisSlotLayout::clamped(-0.5, 2.0, ChassisMount::GpuVertical);
         assert_eq!(clamped.x, 0.08);
         assert_eq!(clamped.y, 0.90);
         assert_eq!(clamped.mount, ChassisMount::GpuVertical);
+
+        let nan_layout = ChassisSlotLayout::clamped(f32::NAN, f32::INFINITY, ChassisMount::Auto);
+        assert_eq!(nan_layout.x, 0.50);
+        assert_eq!(nan_layout.y, 0.50);
+        let nan_props = ChassisProportions::clamped(f32::NAN, f32::NEG_INFINITY);
+        assert_eq!(nan_props, ChassisProportions::default());
     }
 
     #[test]
@@ -1650,6 +1714,23 @@ mod tests {
             capture_hotkey_from_key_event("F11", "F11", false, false, false, false),
             HotkeyCaptureOutcome::Captured("f11".to_string())
         );
+        assert_eq!(
+            capture_hotkey_from_key_event("F13", "F13", false, false, false, false),
+            HotkeyCaptureOutcome::Captured("f13".to_string())
+        );
+        assert_eq!(
+            capture_hotkey_from_key_event("=", "Equal", true, false, false, false),
+            HotkeyCaptureOutcome::Captured("ctrl+=".to_string())
+        );
+        assert_eq!(
+            capture_hotkey_from_key_event("-", "Minus", true, false, false, false),
+            HotkeyCaptureOutcome::Captured("ctrl+-".to_string())
+        );
+        // Shifted logical key fallback when DOM code is unavailable resolves to base key
+        assert_eq!(
+            capture_hotkey_from_key_event("!", "", true, false, true, false),
+            HotkeyCaptureOutcome::Captured("ctrl+shift+1".to_string())
+        );
 
         // Legacy JSON missing `global_hotkey` defaults cleanly to `ctrl+alt+l`.
         let legacy_json = serde_json::json!({
@@ -1662,8 +1743,21 @@ mod tests {
         let from_legacy = AppConfig::from_json_str(&legacy_json).unwrap();
         assert_eq!(from_legacy.global_hotkey, "ctrl+alt+l");
 
-        // Disabled empty hotkey round-trips cleanly.
+        // Hand-edited unnormalized hotkeys normalize on load; invalid bare keys fall back safely.
         let mut custom_cfg = AppConfig::default();
+        custom_cfg.global_hotkey = "  Shift+Ctrl+F9 ".to_string();
+        custom_cfg.font_scale_pct = Some(250);
+        let normalized =
+            AppConfig::from_json_str(&serde_json::to_string(&custom_cfg).unwrap()).unwrap();
+        assert_eq!(normalized.global_hotkey, "ctrl+shift+f9");
+        assert_eq!(normalized.font_scale_pct, Some(FONT_SCALE_MAX_PCT));
+
+        custom_cfg.global_hotkey = "l".to_string();
+        let recovered =
+            AppConfig::from_json_str(&serde_json::to_string(&custom_cfg).unwrap()).unwrap();
+        assert_eq!(recovered.global_hotkey, DEFAULT_GLOBAL_HOTKEY);
+
+        // Disabled empty hotkey round-trips cleanly.
         custom_cfg.global_hotkey = String::new();
         let loaded =
             AppConfig::from_json_str(&serde_json::to_string(&custom_cfg).unwrap()).unwrap();

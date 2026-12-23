@@ -24,7 +24,7 @@ use crate::engine::effects::{RenderContext, render_effect, sample_palette3};
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store::{self, AppPage, EditTarget, PresetsSubView};
 use crate::ui::controls::{
-    TogglePalette, card, labeled_slider, section_title, styled_switch, styled_tooltip,
+    TogglePalette, card, divider, labeled_slider, section_title, styled_switch, styled_tooltip,
     toggle_button, track_width,
 };
 use crate::ui::icons::{
@@ -67,13 +67,6 @@ pub fn studio_page() -> impl IntoElement {
 // ===========================================================================
 // 1. Zone Scope Selector Bar + Active Preset Linkage + Quick Preview Toggle
 // ===========================================================================
-
-fn format_colon_label(lang: ResolvedLang, prefix: &str, value: &str) -> String {
-    match lang {
-        ResolvedLang::EnUs => format!("{prefix}: {value}"),
-        ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => format!("{prefix}：{value}"),
-    }
-}
 
 fn active_preset_label(lang: ResolvedLang, cfg: &AppConfig, target: &EditTarget) -> Option<String> {
     let target_is_gpu = match target {
@@ -310,7 +303,7 @@ fn active_preset_pill() -> impl IntoElement {
                 let cfg = store::effective_studio_config();
                 let tgt = store::state().with(|s| s.target.get());
                 match active_preset_label(lang, &cfg, &tgt) {
-                    Some(name) => format_colon_label(lang, tr(lang, TextKey::LabelCurrentPreset), &name),
+                    Some(name) => i18n::colon_pair(lang, tr(lang, TextKey::LabelCurrentPreset), &name),
                     None => tr(lang, TextKey::BtnBrowsePresets).to_string(),
                 }
             })
@@ -733,6 +726,16 @@ fn effect_mode_tile(mode: EffectMode) -> impl IntoElement {
 
     button()
         .on_press(move || {
+            let cur = store::current_effect_untracked();
+            let master_power = store::state().with(|s| {
+                s.draft_config
+                    .get_untracked()
+                    .unwrap_or_else(|| s.config.get_untracked())
+                    .master_power
+            });
+            if cur.mode == mode && (mode == EffectMode::Off || master_power) {
+                return;
+            }
             store::mutate_active_effect(|e| {
                 e.mode = mode;
             });
@@ -1118,6 +1121,15 @@ fn active_slot_rgb() -> Rgb {
 
 fn set_active_slot_rgb(color: Rgb) {
     let slot = store::state().with(|s| s.color_slot.get_untracked());
+    let cur = store::current_effect_untracked();
+    let existing = match slot {
+        0 => cur.primary,
+        1 => cur.secondary,
+        _ => cur.tertiary,
+    };
+    if existing == color {
+        return;
+    }
     store::mutate_active_effect(|e| match slot {
         0 => e.primary = color,
         1 => e.secondary = color,
@@ -1183,7 +1195,7 @@ fn reset_preset_default_pill() -> impl IntoElement {
         let lang = store::lang();
         let base = tr(lang, TextKey::TooltipResetPreset);
         match reset_target_preset_label(lang) {
-            Some(name) => format_colon_label(lang, base, &name),
+            Some(name) => i18n::colon_pair(lang, base, &name),
             None => base.to_string(),
         }
     }))
@@ -1619,7 +1631,7 @@ fn effect_pct_slider(
     min: u8,
     max: u8,
     step: f64,
-    accent_hex: u32,
+    accent: AdaptiveColor,
     get: fn(&EffectConfig) -> u8,
     set: fn(&mut EffectConfig, u8),
 ) -> impl IntoElement {
@@ -1629,10 +1641,13 @@ fn effect_pct_slider(
         min as f64,
         max as f64,
         step,
-        accent_hex,
+        accent,
         move || get(&store::current_effect()) as f64,
         move |v| {
             let clamped = v.round().clamp(min as f64, max as f64) as u8;
+            if get(&store::current_effect_untracked()) == clamped {
+                return;
+            }
             store::mutate_active_effect(|e| set(e, clamped));
         },
     )
@@ -1711,21 +1726,42 @@ fn motion_tuning_card() -> impl IntoElement {
                         let w = strip_w.get().max(160.0);
                         let eff = store::current_effect();
                         let cfg = store::effective_studio_config();
-                        let (frame, telem) =
-                            store::state().with(|s| (s.frame.get(), s.telemetry.get()));
                         let is_dark = nsh_core::prelude::dark();
-                        let ctx = RenderContext {
-                            time_s: frame.anim_time as f64,
-                            zone_index: 0,
-                            temp_c: telem.gpu.as_ref().and_then(|g| g.temp_c).map(|t| t as f32),
-                            cpu_load_pct: telem.cpu_usage_pct,
-                            audio_peak: frame.audio_peak,
-                        };
-                        let leds = if cfg.master_power {
-                            render_effect(&eff, 24, &ctx)
+                        if !cfg.master_power || eff.mode == EffectMode::Off {
+                            return draw_live_motion_strip(
+                                w,
+                                36.0,
+                                &[],
+                                is_dark,
+                                cfg.master_power,
+                                eff.mode,
+                            );
+                        }
+                        let (time_s, audio_peak) = if eff.mode == EffectMode::Static {
+                            (0.0, 0.0)
                         } else {
-                            vec![[0, 0, 0]; 24]
+                            store::state().with(|s| {
+                                let frame = s.frame.get();
+                                (frame.anim_time as f64, frame.audio_peak)
+                            })
                         };
+                        let (temp_c, cpu_load_pct) = if eff.mode == EffectMode::TemperatureSync {
+                            let telem = store::state().with(|s| s.telemetry.get());
+                            (
+                                telem.gpu.as_ref().and_then(|g| g.temp_c).map(|t| t as f32),
+                                telem.cpu_usage_pct,
+                            )
+                        } else {
+                            (None, 0.0)
+                        };
+                        let ctx = RenderContext {
+                            time_s,
+                            zone_index: 0,
+                            temp_c,
+                            cpu_load_pct,
+                            audio_peak,
+                        };
+                        let leds = render_effect(&eff, 24, &ctx);
                         draw_live_motion_strip(w, 36.0, &leds, is_dark, cfg.master_power, eff.mode)
                     })
                     .w_full()
@@ -1742,7 +1778,7 @@ fn motion_tuning_card() -> impl IntoElement {
                     0,
                     100,
                     1.0,
-                    theme::ACCENT_CYAN,
+                    theme::accent_cyan(),
                     |e| e.brightness,
                     |e, v| e.brightness = v,
                 ))
@@ -1751,7 +1787,7 @@ fn motion_tuning_card() -> impl IntoElement {
                     1,
                     100,
                     1.0,
-                    theme::ACCENT_VIOLET,
+                    theme::accent_violet(),
                     |e| e.speed,
                     |e, v| e.speed = v,
                 ))
@@ -1760,7 +1796,7 @@ fn motion_tuning_card() -> impl IntoElement {
                     20,
                     200,
                     5.0,
-                    theme::ACCENT_CYAN,
+                    theme::accent_cyan(),
                     |e| e.scale,
                     |e, v| e.scale = v,
                 ))
@@ -1769,7 +1805,7 @@ fn motion_tuning_card() -> impl IntoElement {
                     0,
                     100,
                     1.0,
-                    theme::ACCENT_PINK,
+                    theme::accent_pink(),
                     |e| e.zone_phase,
                     |e, v| e.zone_phase = v,
                 ))
@@ -1778,12 +1814,12 @@ fn motion_tuning_card() -> impl IntoElement {
                     0,
                     100,
                     1.0,
-                    theme::ACCENT_EMERALD,
+                    theme::accent_emerald(),
                     |e| e.smoothness,
                     |e, v| e.smoothness = v,
                 )),
         )
-        .child(view().w_full().h(px(1.0)).bg(theme::border_subtle()))
+        .child(divider())
         .child(styled_switch(
             move || tr(store::lang(), TextKey::SwitchReverse),
             move || store::current_effect().reverse,
@@ -2000,6 +2036,9 @@ fn temperature_sync_panel() -> impl IntoElement {
     let source_pill = |src: TempSource, key: TextKey| {
         let selected = move || store::current_effect().temp_source == src;
         toggle_button(28.0, 7.0, TogglePalette::cyan_card(), selected, move || {
+            if store::current_effect_untracked().temp_source == src {
+                return;
+            }
             store::mutate_active_effect(|e| e.temp_source = src);
         })
         .flex_1()
@@ -2081,10 +2120,13 @@ fn temperature_sync_panel() -> impl IntoElement {
             20.0,
             65.0,
             1.0,
-            theme::ACCENT_CYAN,
+            theme::accent_cyan(),
             move || store::current_effect().cool_c as f64,
             |v| {
                 let cool = v.round().clamp(20.0, 65.0) as u8;
+                if store::current_effect_untracked().cool_c == cool {
+                    return;
+                }
                 store::mutate_active_effect(|e| {
                     e.cool_c = cool;
                     if e.hot_c <= cool.saturating_add(4) {
@@ -2099,10 +2141,13 @@ fn temperature_sync_panel() -> impl IntoElement {
             45.0,
             100.0,
             1.0,
-            theme::ACCENT_DANGER,
+            theme::accent_danger(),
             move || store::current_effect().hot_c as f64,
             |v| {
                 let hot = v.round().clamp(45.0, 100.0) as u8;
+                if store::current_effect_untracked().hot_c == hot {
+                    return;
+                }
                 store::mutate_active_effect(|e| {
                     e.hot_c = hot;
                     if e.cool_c >= hot.saturating_sub(4) {
@@ -2164,7 +2209,7 @@ fn audio_reactive_panel() -> impl IntoElement {
             20,
             200,
             5.0,
-            theme::ACCENT_PINK,
+            theme::accent_pink(),
             |e| e.audio_sensitivity,
             |e, v| e.audio_sensitivity = v,
         ))

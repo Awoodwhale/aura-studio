@@ -146,6 +146,41 @@ struct EngineState {
     save_dirty_since: Option<Instant>,
 }
 
+/// Sanitize a user-supplied custom preset name (strips control characters, clamps length, trims).
+fn sanitize_custom_preset_name(raw: &str) -> String {
+    let clean: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_CUSTOM_PRESET_NAME_LEN)
+        .collect();
+    clean.trim().to_string()
+}
+
+/// Apply an effect strictly to `ZoneKind::Gpu` zones without disturbing case fans.
+fn apply_gpu_only_effect(cfg: &mut AppConfig, preset_id: String, gpu_eff: config::EffectConfig) {
+    // Snapshot current synced global effect into all zones before entering per-zone mode
+    // so case fans keep their exact current lighting untouched.
+    if cfg.sync_all {
+        let snapshot = cfg.global_effect.clone();
+        for z in &mut cfg.zones {
+            z.effect = snapshot.clone();
+        }
+        cfg.sync_all = false;
+    }
+    for z in &mut cfg.zones {
+        if z.kind == crate::hal::ZoneKind::Gpu {
+            z.effect = gpu_eff.clone();
+            if gpu_eff.mode != EffectMode::Off {
+                z.enabled = true;
+                cfg.master_power = true;
+            }
+        }
+    }
+    cfg.active_gpu_preset_id = Some(preset_id.clone());
+    cfg.last_gpu_preset_id = Some(preset_id);
+}
+
 /// Maximum character length allowed for custom preset names.
 pub const MAX_CUSTOM_PRESET_NAME_LEN: usize = 48;
 
@@ -475,11 +510,9 @@ impl AuraEngine {
     }
 
     pub fn set_pawnio_enabled(&self, enabled: bool) -> AppConfig {
-        let updated = self.update_config(|cfg| {
+        self.update_config(|cfg| {
             cfg.pawnio_enabled = enabled;
-        });
-        TelemetryService::global().set_pawnio_enabled(enabled);
-        updated
+        })
     }
 
     pub fn set_preview_collapsed(&self, collapsed: bool) -> AppConfig {
@@ -514,27 +547,8 @@ impl AuraEngine {
             if let Some(p) = cfg.presets.iter().find(|p| p.id == preset_id).cloned() {
                 let has_gpu = cfg.zones.iter().any(|z| z.kind == crate::hal::ZoneKind::Gpu);
                 if p.gpu_only && has_gpu {
-                    // Snapshot current synced global effect into all zones before entering per-zone mode
-                    // so case fans keep their exact current lighting untouched.
-                    if cfg.sync_all {
-                        let snapshot = cfg.global_effect.clone();
-                        for z in &mut cfg.zones {
-                            z.effect = snapshot.clone();
-                        }
-                        cfg.sync_all = false;
-                    }
                     let gpu_eff = p.gpu_effect.clone().unwrap_or_else(|| p.global_effect.clone());
-                    for z in &mut cfg.zones {
-                        if z.kind == crate::hal::ZoneKind::Gpu {
-                            z.effect = gpu_eff.clone();
-                            if gpu_eff.mode != EffectMode::Off {
-                                z.enabled = true;
-                                cfg.master_power = true;
-                            }
-                        }
-                    }
-                    cfg.active_gpu_preset_id = Some(p.id.clone());
-                    cfg.last_gpu_preset_id = Some(p.id);
+                    apply_gpu_only_effect(cfg, p.id, gpu_eff);
                     return;
                 }
 
@@ -542,7 +556,7 @@ impl AuraEngine {
                     || p.gpu_effect
                         .as_ref()
                         .is_some_and(|g| g.mode != EffectMode::Off);
-                cfg.sync_all = p.sync_all && p.gpu_effect.is_none();
+                cfg.sync_all = (p.sync_all || p.gpu_only) && p.gpu_effect.is_none();
                 cfg.global_effect = p.global_effect.clone();
                 if cfg.sync_all {
                     for z in &mut cfg.zones {
@@ -578,24 +592,7 @@ impl AuraEngine {
                 let has_gpu = cfg.zones.iter().any(|z| z.kind == crate::hal::ZoneKind::Gpu);
                 let gpu_eff = p.gpu_effect.clone().unwrap_or_else(|| p.global_effect.clone());
                 if has_gpu {
-                    if cfg.sync_all {
-                        let snapshot = cfg.global_effect.clone();
-                        for z in &mut cfg.zones {
-                            z.effect = snapshot.clone();
-                        }
-                        cfg.sync_all = false;
-                    }
-                    for z in &mut cfg.zones {
-                        if z.kind == crate::hal::ZoneKind::Gpu {
-                            z.effect = gpu_eff.clone();
-                            if gpu_eff.mode != EffectMode::Off {
-                                z.enabled = true;
-                                cfg.master_power = true;
-                            }
-                        }
-                    }
-                    cfg.active_gpu_preset_id = Some(p.id.clone());
-                    cfg.last_gpu_preset_id = Some(p.id);
+                    apply_gpu_only_effect(cfg, p.id, gpu_eff);
                 } else {
                     cfg.master_power = gpu_eff.mode != EffectMode::Off;
                     cfg.sync_all = true;
@@ -686,17 +683,11 @@ impl AuraEngine {
     }
 
     pub fn save_custom_preset(&self, name: String, vibe_tags: Vec<String>) -> AppConfig {
-        let clean: String = name
-            .trim()
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(MAX_CUSTOM_PRESET_NAME_LEN)
-            .collect();
-        let trimmed = clean.trim();
-        let label = if trimmed.is_empty() {
+        let cleaned = sanitize_custom_preset_name(&name);
+        let label = if cleaned.is_empty() {
             "Custom Preset".to_string()
         } else {
-            trimmed.to_string()
+            cleaned
         };
         let mut tags: Vec<String> = vibe_tags
             .into_iter()
@@ -708,13 +699,17 @@ impl AuraEngine {
         }
 
         self.update_config(|cfg| {
-            let id = format!(
-                "custom-{}",
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis())
-                    .unwrap_or(0)
-            );
+            let mut seq = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            let id = loop {
+                let candidate = format!("custom-{seq}");
+                if !cfg.presets.iter().any(|p| p.id == candidate) {
+                    break candidate;
+                }
+                seq = seq.saturating_add(1);
+            };
             let zone_effects: Vec<(String, config::EffectConfig)> = cfg
                 .zones
                 .iter()
@@ -741,7 +736,11 @@ impl AuraEngine {
 
     pub fn delete_preset(&self, preset_id: &str) -> AppConfig {
         self.update_config(|cfg| {
-            cfg.presets.retain(|p| p.id != preset_id);
+            let before = cfg.presets.len();
+            cfg.presets.retain(|p| p.id != preset_id || p.is_builtin());
+            if cfg.presets.len() == before {
+                return;
+            }
             if cfg.active_preset_id.as_deref() == Some(preset_id) {
                 cfg.active_preset_id = None;
             }
@@ -759,13 +758,7 @@ impl AuraEngine {
 
     /// Rename a user-created custom preset in-place while preserving its ID and lighting state.
     pub fn rename_preset(&self, preset_id: &str, new_name: &str) -> RenamePresetOutcome {
-        let clean: String = new_name
-            .trim()
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(MAX_CUSTOM_PRESET_NAME_LEN)
-            .collect();
-        let clean = clean.trim().to_string();
+        let clean = sanitize_custom_preset_name(new_name);
         if clean.is_empty() {
             return RenamePresetOutcome::EmptyName;
         }
@@ -961,9 +954,12 @@ impl AuraEngine {
                                 .iter()
                                 .map(|mc| mc.driver.topology())
                                 .collect();
-                            let mut st = engine.state.lock().unwrap();
-                            st.config.reconcile_with_topologies(&topo_refs);
-                            cfg = st.config.clone();
+                            {
+                                let mut st = engine.state.lock().unwrap();
+                                st.config.reconcile_with_topologies(&topo_refs);
+                                st.save_dirty_since = None;
+                                cfg = st.config.clone();
+                            }
                             let _ = cfg.save();
                         }
 
@@ -1146,7 +1142,9 @@ impl AuraEngine {
                     }
 
                     if any_write_failed {
-                        last_reconnect_try = Instant::now() - Duration::from_secs(1);
+                        let now = Instant::now();
+                        last_reconnect_try =
+                            now.checked_sub(Duration::from_secs(1)).unwrap_or(now);
                     }
 
                     {
@@ -1399,6 +1397,24 @@ mod tests {
         let saved = engine.save_custom_preset("My Test Rig".to_string(), vec![]);
         let custom_id = saved.active_preset_id.clone().expect("custom id saved");
         assert_eq!(saved.last_preset_id.as_deref(), Some(custom_id.as_str()));
+
+        // Consecutive saves in the same millisecond must generate strictly unique IDs
+        let saved_second = engine.save_custom_preset("Second Rig".to_string(), vec![]);
+        let second_id = saved_second
+            .active_preset_id
+            .clone()
+            .expect("second custom id saved");
+        assert_ne!(custom_id, second_id);
+
+        // Built-in presets cannot be deleted
+        let builtin_before = saved_second.presets.len();
+        let after_builtin_del = engine.delete_preset("aurora-borealis");
+        assert_eq!(after_builtin_del.presets.len(), builtin_before);
+        assert!(after_builtin_del.presets.iter().any(|p| p.id == "aurora-borealis"));
+        let _ = engine.delete_preset(&second_id);
+
+        // Re-activate first custom preset to verify rename + delete pointer cleanup
+        let _ = engine.apply_preset(&custom_id);
 
         // Reject empty / whitespace-only rename
         assert!(matches!(

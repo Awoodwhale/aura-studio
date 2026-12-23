@@ -365,16 +365,6 @@ pub enum TextKey {
     LabelSweetSpot,
     ScenarioAll,
     ScenarioCustom,
-    VibeAll,
-    VibeCyberpunk,
-    VibeNordic,
-    VibeCozy,
-    VibeVaporwave,
-    VibeStealth,
-    VibeNature,
-    VibeReactive,
-    VibeMinimal,
-    VibeCustom,
     PresetsTitle,
     PresetsSubtitle,
     PlaceholderNewPreset,
@@ -431,7 +421,6 @@ pub enum TextKey {
     SettingsGroupGeneral,
     SettingsGroupRendering,
     SettingsGroupDiagnostics,
-    SettingsGroupAbout,
     LabelAppTheme,
     ThemeSystem,
     ThemeDark,
@@ -496,7 +485,6 @@ pub enum TextKey {
     AboutLabelRepository,
     AboutLabelLicense,
     AboutLabelRuntime,
-    AboutLabelTelemetry,
     AboutLabelConfigPath,
     AboutArchUserMode,
     AboutArchPawnIo,
@@ -729,16 +717,6 @@ impl TextKey {
         TextKey::LabelSweetSpot,
         TextKey::ScenarioAll,
         TextKey::ScenarioCustom,
-        TextKey::VibeAll,
-        TextKey::VibeCyberpunk,
-        TextKey::VibeNordic,
-        TextKey::VibeCozy,
-        TextKey::VibeVaporwave,
-        TextKey::VibeStealth,
-        TextKey::VibeNature,
-        TextKey::VibeReactive,
-        TextKey::VibeMinimal,
-        TextKey::VibeCustom,
         TextKey::PresetsTitle,
         TextKey::PresetsSubtitle,
         TextKey::PlaceholderNewPreset,
@@ -791,7 +769,6 @@ impl TextKey {
         TextKey::SettingsGroupGeneral,
         TextKey::SettingsGroupRendering,
         TextKey::SettingsGroupDiagnostics,
-        TextKey::SettingsGroupAbout,
         TextKey::LabelAppTheme,
         TextKey::ThemeSystem,
         TextKey::ThemeDark,
@@ -856,7 +833,6 @@ impl TextKey {
         TextKey::AboutLabelRepository,
         TextKey::AboutLabelLicense,
         TextKey::AboutLabelRuntime,
-        TextKey::AboutLabelTelemetry,
         TextKey::AboutLabelConfigPath,
         TextKey::AboutArchUserMode,
         TextKey::AboutArchPawnIo,
@@ -1414,56 +1390,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, ScenarioCustom) => "自訂",
         (JaJp, ScenarioCustom) => "カスタム",
 
-        (ZhCn, VibeAll) => "全部风格",
-        (EnUs, VibeAll) => "All",
-        (ZhTw, VibeAll) => "全部風格",
-        (JaJp, VibeAll) => "すべて",
-
-        (ZhCn, VibeCyberpunk) => "赛博朋克",
-        (EnUs, VibeCyberpunk) => "Cyberpunk",
-        (ZhTw, VibeCyberpunk) => "賽博龐克",
-        (JaJp, VibeCyberpunk) => "サイバーパンク",
-
-        (ZhCn, VibeNordic) => "北欧极简",
-        (EnUs, VibeNordic) => "Nordic",
-        (ZhTw, VibeNordic) => "北歐極簡",
-        (JaJp, VibeNordic) => "ノルディック",
-
-        (ZhCn, VibeCozy) => "温馨书桌",
-        (EnUs, VibeCozy) => "Cozy Desk",
-        (ZhTw, VibeCozy) => "溫馨書桌",
-        (JaJp, VibeCozy) => "コージーデスク",
-
-        (ZhCn, VibeVaporwave) => "蒸汽波",
-        (EnUs, VibeVaporwave) => "Vaporwave",
-        (ZhTw, VibeVaporwave) => "蒸汽波",
-        (JaJp, VibeVaporwave) => "ヴェイパー",
-
-        (ZhCn, VibeStealth) => "暗夜隐匿",
-        (EnUs, VibeStealth) => "Stealth",
-        (ZhTw, VibeStealth) => "暗夜隱匿",
-        (JaJp, VibeStealth) => "ステルス",
-
-        (ZhCn, VibeNature) => "自然生态",
-        (EnUs, VibeNature) => "Nature",
-        (ZhTw, VibeNature) => "自然生態",
-        (JaJp, VibeNature) => "ネイチャー",
-
-        (ZhCn, VibeReactive) => "智能联动",
-        (EnUs, VibeReactive) => "Reactive",
-        (ZhTw, VibeReactive) => "智慧聯動",
-        (JaJp, VibeReactive) => "リアクティブ",
-
-        (ZhCn, VibeMinimal) => "极简纯粹",
-        (EnUs, VibeMinimal) => "Minimal",
-        (ZhTw, VibeMinimal) => "極簡純粹",
-        (JaJp, VibeMinimal) => "ミニマル",
-
-        (ZhCn, VibeCustom) => "自定义",
-        (EnUs, VibeCustom) => "Custom",
-        (ZhTw, VibeCustom) => "自訂",
-        (JaJp, VibeCustom) => "カスタム",
-
         (ZhCn, PresetsTitle) => "精选灯效预设",
         (EnUs, PresetsTitle) => "Preset Gallery",
         (ZhTw, PresetsTitle) => "精選燈效預設",
@@ -1731,11 +1657,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, SettingsGroupDiagnostics) => "Hardware Diagnostics & Guard",
         (ZhTw, SettingsGroupDiagnostics) => "硬體診斷與衝突防護",
         (JaJp, SettingsGroupDiagnostics) => "ハードウェア診断・競合ガード",
-
-        (ZhCn, SettingsGroupAbout) => "关于 Aura Studio",
-        (EnUs, SettingsGroupAbout) => "About Aura Studio",
-        (ZhTw, SettingsGroupAbout) => "關於 Aura Studio",
-        (JaJp, SettingsGroupAbout) => "Aura Studio について",
 
         (ZhCn, LabelAppTheme) => "外观主题",
         (EnUs, LabelAppTheme) => "Appearance",
@@ -2097,11 +2018,6 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (EnUs, AboutLabelRuntime) => "Runtime",
         (ZhTw, AboutLabelRuntime) => "技術堆疊",
         (JaJp, AboutLabelRuntime) => "ランタイム",
-
-        (ZhCn, AboutLabelTelemetry) => "安全架构",
-        (EnUs, AboutLabelTelemetry) => "Architecture",
-        (ZhTw, AboutLabelTelemetry) => "安全架構",
-        (JaJp, AboutLabelTelemetry) => "アーキテクチャ",
 
         (ZhCn, AboutLabelConfigPath) => "配置文件",
         (EnUs, AboutLabelConfigPath) => "Config Path",
@@ -3175,76 +3091,6 @@ pub const fn effect_mode_label(lang: ResolvedLang, mode: EffectMode) -> &'static
     }
 }
 
-/// Alias for [`effect_mode_label`] preserving v1 call-site ergonomics.
-pub const fn effect_label(lang: ResolvedLang, mode: EffectMode) -> &'static str {
-    effect_mode_label(lang, mode)
-}
-
-/// Localized display name for an effect mode by string ID (`snake_case`, `kebab-case`,
-/// or `PascalCase`, e.g. `"aurora_silk"`, `"aurora-silk"`, `"AuroraSilk"`).
-pub fn effect_mode_name(lang: ResolvedLang, mode_id: &str) -> &'static str {
-    let mode = if mode_id.eq_ignore_ascii_case("static") {
-        EffectMode::Static
-    } else if mode_id.eq_ignore_ascii_case("breathing") {
-        EffectMode::Breathing
-    } else if mode_id.eq_ignore_ascii_case("color_cycle")
-        || mode_id.eq_ignore_ascii_case("color-cycle")
-        || mode_id.eq_ignore_ascii_case("colorcycle")
-    {
-        EffectMode::ColorCycle
-    } else if mode_id.eq_ignore_ascii_case("off") {
-        EffectMode::Off
-    } else if mode_id.eq_ignore_ascii_case("aurora_silk")
-        || mode_id.eq_ignore_ascii_case("aurora-silk")
-        || mode_id.eq_ignore_ascii_case("aurorasilk")
-    {
-        EffectMode::AuroraSilk
-    } else if mode_id.eq_ignore_ascii_case("gradient_flow")
-        || mode_id.eq_ignore_ascii_case("gradient-flow")
-        || mode_id.eq_ignore_ascii_case("gradientflow")
-    {
-        EffectMode::GradientFlow
-    } else if mode_id.eq_ignore_ascii_case("plasma_flow")
-        || mode_id.eq_ignore_ascii_case("plasma-flow")
-        || mode_id.eq_ignore_ascii_case("plasmaflow")
-    {
-        EffectMode::PlasmaFlow
-    } else if mode_id.eq_ignore_ascii_case("starlight") {
-        EffectMode::Starlight
-    } else if mode_id.eq_ignore_ascii_case("rainbow_wave")
-        || mode_id.eq_ignore_ascii_case("rainbow-wave")
-        || mode_id.eq_ignore_ascii_case("rainbowwave")
-    {
-        EffectMode::RainbowWave
-    } else if mode_id.eq_ignore_ascii_case("neon_pulse")
-        || mode_id.eq_ignore_ascii_case("neon-pulse")
-        || mode_id.eq_ignore_ascii_case("neonpulse")
-    {
-        EffectMode::NeonPulse
-    } else if mode_id.eq_ignore_ascii_case("comet") {
-        EffectMode::Comet
-    } else if mode_id.eq_ignore_ascii_case("cyber_fire")
-        || mode_id.eq_ignore_ascii_case("cyber-fire")
-        || mode_id.eq_ignore_ascii_case("cyberfire")
-    {
-        EffectMode::CyberFire
-    } else if mode_id.eq_ignore_ascii_case("temperature_sync")
-        || mode_id.eq_ignore_ascii_case("temperature-sync")
-        || mode_id.eq_ignore_ascii_case("temperaturesync")
-        || mode_id.eq_ignore_ascii_case("thermal_sync")
-    {
-        EffectMode::TemperatureSync
-    } else if mode_id.eq_ignore_ascii_case("audio_reactive")
-        || mode_id.eq_ignore_ascii_case("audio-reactive")
-        || mode_id.eq_ignore_ascii_case("audioreactive")
-    {
-        EffectMode::AudioReactive
-    } else {
-        EffectMode::Static
-    };
-    effect_mode_label(lang, mode)
-}
-
 /// Localized label for an effect category string (`"all"`, `"essential"`, `"ambient"`,
 /// `"dynamic"`, `"reactive"`).
 pub fn effect_category_label(lang: ResolvedLang, category_id: &str) -> &'static str {
@@ -3263,43 +3109,8 @@ pub fn effect_category_label(lang: ResolvedLang, category_id: &str) -> &'static 
 }
 
 // ---------------------------------------------------------------------------
-// Vibe Tags, Built-In Presets & Zone Kinds
+// Built-In Presets & Zone Kinds
 // ---------------------------------------------------------------------------
-
-/// Localized label for a preset gallery vibe tag (`"All"`, `"Cyberpunk"`, `"Nordic"`,
-/// `"Cozy Desk"`, `"Vaporwave"`, `"Stealth"`, `"Nature"`, `"Reactive"`, `"Minimal"`,
-/// `"Custom"` — case- and separator-insensitive).
-pub fn vibe_tag_label(lang: ResolvedLang, tag: &str) -> &'static str {
-    let trimmed = tag.trim();
-    let key = if trimmed.eq_ignore_ascii_case("all") {
-        TextKey::VibeAll
-    } else if trimmed.eq_ignore_ascii_case("cyberpunk") {
-        TextKey::VibeCyberpunk
-    } else if trimmed.eq_ignore_ascii_case("nordic") {
-        TextKey::VibeNordic
-    } else if trimmed.eq_ignore_ascii_case("cozy")
-        || trimmed.eq_ignore_ascii_case("cozy desk")
-        || trimmed.eq_ignore_ascii_case("cozy-desk")
-        || trimmed.eq_ignore_ascii_case("cozy_desk")
-    {
-        TextKey::VibeCozy
-    } else if trimmed.eq_ignore_ascii_case("vaporwave") {
-        TextKey::VibeVaporwave
-    } else if trimmed.eq_ignore_ascii_case("stealth") {
-        TextKey::VibeStealth
-    } else if trimmed.eq_ignore_ascii_case("nature") {
-        TextKey::VibeNature
-    } else if trimmed.eq_ignore_ascii_case("reactive") {
-        TextKey::VibeReactive
-    } else if trimmed.eq_ignore_ascii_case("minimal") {
-        TextKey::VibeMinimal
-    } else if trimmed.eq_ignore_ascii_case("gpu") {
-        TextKey::ZoneKindGpu
-    } else {
-        TextKey::VibeCustom
-    };
-    tr(lang, key)
-}
 
 /// Localized label for a `ZoneKind` identifier (`"case_fan"` / `"CaseFan"`, `"led_strip"`,
 /// `"aio_pump"`, `"motherboard"`, `"ram"`, `"gpu"`, `"custom"`).
@@ -3339,19 +3150,6 @@ pub fn zone_kind_label(lang: ResolvedLang, kind_id: &str) -> &'static str {
         TextKey::ZoneKindCustom
     };
     tr(lang, key)
-}
-
-/// Localized label for a thermal source identifier (`"gpu"` vs `"cpu_load"` / `"CpuLoad"`).
-pub fn temp_source_label(lang: ResolvedLang, source_id: &str) -> &'static str {
-    if source_id.eq_ignore_ascii_case("cpu")
-        || source_id.eq_ignore_ascii_case("cpu_load")
-        || source_id.eq_ignore_ascii_case("cpu-load")
-        || source_id.eq_ignore_ascii_case("cpuload")
-    {
-        tr(lang, TextKey::TempSourceCpuLoad)
-    } else {
-        tr(lang, TextKey::TempSourceGpu)
-    }
 }
 
 /// Localized display name for all built-in preset IDs (plus legacy v1 ID fallback),
@@ -3475,18 +3273,39 @@ pub const fn swatch_name(lang: ResolvedLang, idx: usize) -> &'static str {
 // Dynamic formatting helpers
 // ---------------------------------------------------------------------------
 
-/// Format a tray menu preset entry: e.g. `"预设：极地极光"` / `"Preset: Aurora Borealis"`.
-pub fn tray_preset_fmt(lang: ResolvedLang, preset_id: &str, fallback: &str) -> String {
-    let name = preset_name(lang, preset_id, fallback);
+/// Format a localized `prefix: value` label using ASCII colon for English and full-width
+/// colon for CJK / Japanese locales.
+pub fn colon_pair(lang: ResolvedLang, prefix: &str, value: &str) -> String {
     match lang {
-        ResolvedLang::ZhCn => format!("预设：{name}"),
-        ResolvedLang::EnUs => format!("Preset: {name}"),
-        ResolvedLang::ZhTw => format!("預設：{name}"),
-        ResolvedLang::JaJp => format!("プリセット：{name}"),
+        ResolvedLang::EnUs => format!("{prefix}: {value}"),
+        ResolvedLang::ZhCn | ResolvedLang::ZhTw | ResolvedLang::JaJp => format!("{prefix}：{value}"),
     }
 }
 
-/// Format LED count readout: e.g. `"20 颗"` / `"20 LEDs"` / `"20 個"`.
+/// Format a localized 1-based GPU fan index label (e.g., `"Fan 1"`).
+pub fn gpu_fan_index_label(lang: ResolvedLang, index: u32) -> String {
+    match lang {
+        ResolvedLang::ZhCn => format!("风扇 #{}", index + 1),
+        ResolvedLang::EnUs => format!("Fan {}", index + 1),
+        ResolvedLang::ZhTw => format!("風扇 #{}", index + 1),
+        ResolvedLang::JaJp => format!("ファン #{}", index + 1),
+    }
+}
+
+/// Format logical CPU thread count (e.g., `"16 Threads"`, or `"--"` when unavailable).
+pub fn cpu_threads_fmt(lang: ResolvedLang, cores: u32) -> String {
+    if cores == 0 {
+        return "--".to_string();
+    }
+    match lang {
+        ResolvedLang::ZhCn => format!("{cores} 线程"),
+        ResolvedLang::EnUs => format!("{cores} Threads"),
+        ResolvedLang::ZhTw => format!("{cores} 執行緒"),
+        ResolvedLang::JaJp => format!("{cores} スレッド"),
+    }
+}
+
+/// Format LED count readout (e.g., `"20 LEDs"`).
 pub fn led_count_fmt(lang: ResolvedLang, count: u16) -> String {
     match lang {
         ResolvedLang::ZhCn => format!("{count} 颗"),
@@ -3502,7 +3321,7 @@ pub fn led_count_fmt(lang: ResolvedLang, count: u16) -> String {
     }
 }
 
-/// Format visual unit / fan count readout: e.g. `"5 把"` / `"5 Fans"` / `"5 基"`.
+/// Format visual unit / fan count readout (e.g., `"5 Fans"`).
 pub fn fan_count_fmt(lang: ResolvedLang, count: u8) -> String {
     match lang {
         ResolvedLang::ZhCn => format!("{count} 把"),
@@ -3532,7 +3351,7 @@ pub fn zone_summary_fmt(lang: ResolvedLang, active_zones: usize, total_leds: usi
     }
 }
 
-/// Format active zone editing scope label: e.g. `"当前作用域：Rear Fan"`.
+/// Format active zone editing scope label (e.g., `"Scope: Rear Fan"`).
 pub fn editing_zone_fmt(lang: ResolvedLang, zone_name: &str) -> String {
     match lang {
         ResolvedLang::ZhCn => format!("当前作用域：{zone_name}"),
@@ -3542,28 +3361,7 @@ pub fn editing_zone_fmt(lang: ResolvedLang, zone_name: &str) -> String {
     }
 }
 
-/// Format a GPU fan telemetry line: e.g. `"风扇 #1 · 37% · 881 RPM"`.
-pub fn gpu_fan_fmt(
-    lang: ResolvedLang,
-    index: u32,
-    duty_pct: Option<u32>,
-    rpm: Option<u32>,
-) -> String {
-    let prefix = match lang {
-        ResolvedLang::ZhCn => format!("风扇 #{}", index + 1),
-        ResolvedLang::EnUs => format!("Fan #{}", index + 1),
-        ResolvedLang::ZhTw => format!("風扇 #{}", index + 1),
-        ResolvedLang::JaJp => format!("ファン #{}", index + 1),
-    };
-    match (duty_pct, rpm) {
-        (Some(pct), Some(r)) => format!("{prefix} · {pct}% · {r} RPM"),
-        (Some(pct), None) => format!("{prefix} · {pct}%"),
-        (None, Some(r)) => format!("{prefix} · {r} RPM"),
-        (None, None) => format!("{prefix} · --"),
-    }
-}
-
-/// Format multi-controller readiness badge: e.g. `"2/2 台设备已就绪"` / `"2/2 Devices Ready"`.
+/// Format multi-controller readiness badge (e.g., `"2/2 Devices Ready"`).
 pub fn multi_device_ready_fmt(lang: ResolvedLang, connected: usize, total: usize) -> String {
     match lang {
         ResolvedLang::ZhCn => format!("{connected}/{total} 台设备已就绪"),
@@ -3642,19 +3440,6 @@ mod tests {
         "night-off",
     ];
 
-    const VIBE_TAGS: &[&str] = &[
-        "All",
-        "Cyberpunk",
-        "Nordic",
-        "Cozy Desk",
-        "Vaporwave",
-        "Stealth",
-        "Nature",
-        "Reactive",
-        "Minimal",
-        "Custom",
-    ];
-
     const ZONE_KINDS: &[&str] = &[
         "CaseFan",
         "LedStrip",
@@ -3720,23 +3505,7 @@ mod tests {
     }
 
     #[test]
-    fn all_14_effect_modes_and_ids_localized_in_all_languages() {
-        let mode_ids = [
-            "static",
-            "breathing",
-            "color_cycle",
-            "off",
-            "aurora_silk",
-            "gradient_flow",
-            "plasma_flow",
-            "starlight",
-            "rainbow_wave",
-            "neon_pulse",
-            "comet",
-            "cyber_fire",
-            "temperature_sync",
-            "audio_reactive",
-        ];
+    fn all_14_effect_modes_localized_in_all_languages() {
         for &lang in ResolvedLang::ALL {
             for &mode in EffectMode::ALL {
                 let s = effect_mode_label(lang, mode);
@@ -3744,21 +3513,12 @@ mod tests {
                     !s.trim().is_empty(),
                     "Empty effect label for ({lang:?}, {mode:?})"
                 );
-                assert_eq!(s, effect_label(lang, mode));
-                assert_eq!(s, effect_mode_name(lang, mode.id()));
-            }
-            for id in mode_ids {
-                let s = effect_mode_name(lang, id);
-                assert!(
-                    !s.trim().is_empty(),
-                    "Empty effect_mode_name for ({lang:?}, {id})"
-                );
             }
         }
     }
 
     #[test]
-    fn all_128_presets_vibe_tags_zone_kinds_and_swatches_localized() {
+    fn all_128_presets_zone_kinds_and_swatches_localized() {
         assert_eq!(BUILTIN_PRESET_IDS.len(), 128);
         let presets = builtin_presets();
         assert_eq!(presets.len(), 128);
@@ -3791,9 +3551,6 @@ mod tests {
             }
             assert_eq!(preset_name(lang, "custom-1234", "My Preset"), "My Preset");
 
-            for &tag in VIBE_TAGS {
-                assert!(!vibe_tag_label(lang, tag).trim().is_empty());
-            }
             for &kind in ZONE_KINDS {
                 assert!(!zone_kind_label(lang, kind).trim().is_empty());
             }
@@ -3852,19 +3609,19 @@ mod tests {
 
     #[test]
     fn dynamic_formatters_non_empty_in_all_languages() {
+        assert_eq!(colon_pair(ResolvedLang::EnUs, "Preset", "Aurora"), "Preset: Aurora");
+        assert_eq!(colon_pair(ResolvedLang::ZhCn, "预设", "极光"), "预设：极光");
         for &lang in ResolvedLang::ALL {
             assert!(led_count_fmt(lang, 20).contains("20"));
             assert!(fan_count_fmt(lang, 5).contains("5"));
             assert!(zone_summary_fmt(lang, 3, 64).contains("64"));
             assert!(editing_zone_fmt(lang, "Case Fans").contains("Case Fans"));
-            assert!(gpu_fan_fmt(lang, 0, Some(37), Some(881)).contains("881"));
-            assert!(gpu_fan_fmt(lang, 1, Some(40), None).contains("40%"));
-            assert!(!tray_preset_fmt(lang, "aurora-borealis", "Aurora").is_empty());
+            assert!(gpu_fan_index_label(lang, 0).contains('1'));
+            assert!(cpu_threads_fmt(lang, 16).contains("16"));
+            assert_eq!(cpu_threads_fmt(lang, 0), "--");
             assert!(!language_switched_fmt(lang, Language::Auto).is_empty());
             assert!(!language_switched_fmt(lang, Language::JaJp).is_empty());
             assert!(!effect_category_label(lang, "ambient").is_empty());
-            assert!(!temp_source_label(lang, "gpu").is_empty());
-            assert!(!temp_source_label(lang, "cpu_load").is_empty());
             assert!(multi_device_ready_fmt(lang, 2, 2).contains("2/2"));
             assert!(multi_device_ready_fmt(lang, 1, 1).contains("1/1"));
         }
@@ -4066,7 +3823,6 @@ mod tests {
             TextKey::AboutLabelRepository,
             TextKey::AboutLabelLicense,
             TextKey::AboutLabelRuntime,
-            TextKey::AboutLabelTelemetry,
             TextKey::AboutLabelConfigPath,
             TextKey::AboutArchUserMode,
             TextKey::AboutArchPawnIo,

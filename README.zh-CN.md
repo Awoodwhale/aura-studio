@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/UI-Direct2D_Native-06B6D4?style=flat-square" alt="Direct2D Native" />
   <img src="https://img.shields.io/badge/Default-Pure_User--Mode-10B981?style=flat-square" alt="默认纯用户态" />
   <img src="https://img.shields.io/badge/Anti--Cheat-Safe_by_Default-22C55E?style=flat-square" alt="默认反作弊安全" />
-  <img src="https://img.shields.io/badge/Presets-86_Built--in-8B5CF6?style=flat-square" alt="86 套内置预设" />
+  <img src="https://img.shields.io/badge/Presets-128_Built--in-8B5CF6?style=flat-square" alt="128 套内置预设" />
   <img src="https://img.shields.io/badge/UI_Languages-4-EC4899?style=flat-square" alt="4 种界面语言" />
 </p>
 
@@ -44,7 +44,7 @@
 
 <img src="docs/screenshots/studio-dark.png" alt="Aura Studio 深色模式 — 灯光编辑页" width="100%" />
 
-<sub><em>原生 Direct2D 桌面界面（深色模式）：3D 交互机箱预览与 14 种灯效模式。</em></sub>
+<sub><em>原生 Direct2D 桌面界面（深色模式）：360° 3D 环绕机箱预览与 14 种灯效模式。</em></sub>
 
 </div>
 
@@ -62,8 +62,8 @@
 | **体积与后台开销** | 数百 MB 到数 GB，常驻 7–10 个服务、遥测与计划任务 | **单文件独立运行**，收进托盘后自动停止界面重绘与遥测轮询 |
 | **内核驱动与反作弊** | 普遍自带 `WinRing0` / `AsIO3` 等 Ring-0 驱动，容易触发反作弊拦截或蓝屏 | **默认 100% 纯用户态**（`pawnio_enabled = false`），不加载内核驱动，兼容 ACE / Vanguard / FACEIT / EAC / BattlEye |
 | **界面框架与响应** | 多为 WebView / Electron 套壳，开窗慢、内存占用高、调色掉帧 | **原生 Rust + Direct2D**，秒开窗口；收起预览或切走页面即停止画布重绘 |
-| **多设备节拍同步** | 主板风扇与显卡各自计时，呼吸和脉冲相位经常越跑越歪 | **统一 30 FPS 时钟基准**，86 套内置预设出厂对齐风扇与显卡相位 |
-| **调光操作** | 对着「通道 1 / 通道 2」盲调，改乱了不好退回 | **3D 机箱直点选中** + **仅试看预览沙盒** + **一键还原预设默认** |
+| **多设备节拍同步** | 主板风扇与显卡各自计时，呼吸和脉冲相位经常越跑越歪 | **统一 30 FPS 时钟基准**，128 套内置预设出厂对齐风扇与显卡相位 |
+| **调光操作** | 对着「通道 1 / 通道 2」盲调，改乱了不好退回 | **360° 3D 环绕机箱直点** + **仅试看预览沙盒** + **一键还原预设默认** |
 | **跨硬件控制** | 主板、显卡各装一套软件，后台服务互相抢控导致灯珠闪烁 | **同一控制台管理华硕主板 ARGB 与支持的 NVIDIA RTX 显卡**，内置无硬件演示模式 |
 
 ---
@@ -73,28 +73,28 @@
 
 ### 深色 / 浅色双主题（灯光编辑）
 
-采用 Windows 11 原生无边框标题栏，支持 **深色 / 浅色 / 跟随系统** 即时切换；左侧导航栏可收起为 `64px` 图标条，小窗口下也不会挤乱布局。
+采用主屏居中启动的 Windows 11 原生无边框窗口（`40pt` 标题栏），支持 **深色 / 浅色 / 跟随系统** 即时切换，左侧导航栏可收起为 `64px` 图标条。纯 Rust 3D 环绕机箱会根据主题自动切换外观：**深色模式呈现曜石黑装机，浅色模式切换为纯白海景房装机**。
 
 <table>
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/studio-dark.png" alt="Aura Studio 深色模式 — 灯光编辑" width="100%" /><br />
-      <sub><strong>深色模式（Dark）</strong> · 夜间低眩光，实时 3D 机箱预览与 14 种灯效模式</sub>
+      <sub><strong>深色模式（Dark）</strong> · 夜间低眩光，曜石黑 3D 环绕机箱预览与 14 种灯效模式</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/studio-light.png" alt="Aura Studio 浅色模式 — 灯光编辑" width="100%" /><br />
-      <sub><strong>浅色模式（Light）</strong> · 清爽高对比浅色表面，适配白天办公桌面</sub>
+      <sub><strong>浅色模式（Light）</strong> · 清爽高对比浅色表面，纯白海景房 3D 机箱预览</sub>
     </td>
   </tr>
 </table>
 
-### 预设画廊（86 套内置方案 & 调光指南）
+### 预设画廊（128 套内置方案 & 调光指南）
 
-内置 **86 套** 预设，覆盖 **显卡专属（32 套）**、电竞、办公、观影、桌面氛围、隐匿、联动 7 个分类，并附带 **「调光指南」**（8 套实测搭配 + 5 条调参建议）。所有呼吸、脉冲、彗星、星尘、声波类预设出厂全部锁齐相位。
+内置 **128 套** 预设，包含 **78 套整机 / 风扇 / 双区撞色方案** 与 **50 套显卡专属 RTX 方案**（覆盖 7 大场景分类），并附带 **「调光指南」**（8 套实测搭配 + 5 条调参建议）。所有呼吸、脉冲、彗星、星尘、声波类预设出厂锁齐相位，自定义预设支持 **卡片内就地重命名**。
 
 <div align="center">
   <img src="docs/screenshots/presets.png" alt="Aura Studio 预设画廊" width="100%" /><br />
-  <sub><strong>预设页</strong> · 色板实时预览、分类筛选、显卡单独应用与自定义预设保存</sub>
+  <sub><strong>预设页</strong> · 色板实时预览、分类筛选、显卡单独应用与自定义预设保存 / 就地重命名</sub>
 </div>
 
 ### 设备遥测、水冷泵速与 BIOS 调速曲线
@@ -107,22 +107,22 @@
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/devices-curves.png" alt="Aura Studio 只读 BIOS 风扇调速曲线" width="100%" /><br />
-      <sub><strong>只读 BIOS 调速曲线</strong> · 直接呈现硬件 SmartFan IV 与华硕 BIOS Q-Fan 温控曲线及实时 CPU 温度标线</sub>
+      <sub><strong>只读 BIOS 调速曲线</strong> · 完整 10 点 Nuvoton SmartFan IV 与华硕 BIOS Q-Fan <code>20°C–100°C</code> 温控曲线及实时 CPU 温度标线</sub>
     </td>
   </tr>
 </table>
 
-### 字体排版、设置与关于
+### 字体排版、设置与独立关于页
 
 <table>
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings.png" alt="Aura Studio 字体排版与应用设置" width="100%" /><br />
-      <sub><strong>常规偏好与字体排版</strong> · 主题与 4 种语言、托盘行为、5 套精选字体与实时预览、全局字号缩放以及本地字体导入</sub>
+      <sub><strong>常规偏好与字体排版</strong> · 主题与 4 种语言、可自定义全局快捷键录制器、5 套精选字体、<code>80%–135%</code> 连续字号滑块及本地字体导入</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/settings-about.png" alt="Aura Studio 硬件诊断与关于页" width="100%" /><br />
-      <sub><strong>硬件诊断与关于</strong> · 控制器底层诊断、华硕冲突防护以及开源项目信息、作者主页与仓库快捷入口</sub>
+      <sub><strong>硬件诊断与独立关于页</strong> · 控制器底层诊断、华硕冲突防护，以及侧边栏第 5 页独立「关于」开源项目展示</sub>
     </td>
   </tr>
 </table>
@@ -132,19 +132,19 @@
 <a id="features"></a>
 ## 主要功能
 
-- **3D 交互机箱预览**
-  - 直接点选 3D 机箱中的风扇、水冷头、灯带或显卡即可选中对应区域，不必对着「通道 1 / 通道 2」猜位置。
+- **纯 Rust 360° 3D 环绕机箱预览**
+  - 原生 Direct2D 透视 3D 机箱舞台：支持 **360° 水平旋转** 与俯仰视角自由拖拽，右下角悬浮 HUD 提供 **自动环绕（Auto-Orbit）** 与 **重置视角**；跟随浅色 / 深色主题自动切换 **纯白海景房** 与 **曜石黑** 两套材质。
+  - 在任意视角下直接点击机箱中的风扇、水冷头、灯带或显卡即可选中对应区域，不必对着「通道 1 / 通道 2」猜位置。
   - 开启 **「编辑机箱布局」** 后可直接拖拽组件还原真实装机位置，自由切换风扇位（顶部冷排、侧面/底部/前面板进风、后置排风）以及显卡横装 / 竖装。
-  - 拖拽机箱边缘可自由调节长宽比，也提供 **紧凑机箱** / **标准中塔** / **宽体海景房** 三档快捷比例；所有机箱风扇统一按 120mm 物理比例绘制。
-  - 收起预览、切到其他页面或处于常亮 / 熄灯状态时自动停止高频重绘，不白耗显卡。
+  - 拖拽机箱边缘可自由调节长宽比，也提供 **紧凑机箱** / **标准中塔** / **宽体海景房** 三档快捷比例；收起预览、切到其他页面或处于常亮 / 熄灯状态时自动停止高频重绘。
 
-- **14 种灯效 + 86 套锁齐相位的预设**
+- **14 种灯效 + 128 套锁齐相位的预设**
   - **14 种灯效**：
     - *基础*：纯色常亮、呼吸渐变、全彩循环、关闭灯光
     - *氛围*：极光丝绸、流光渐变、液态等离子、深空星尘
     - *动感*：彩虹波浪、霓虹脉冲、彗星追逐、赛博余烬
     - *联动*：**温控光谱**（随显卡温度或 CPU 负载变色）、**声波律动**（通过 Windows WASAPI 响应系统音频峰值）
-  - **86 套内置预设**：涵盖整机同步、风扇/显卡双区撞色与 32 套 **显卡专属** 方案；点选显卡专属预设默认只改显卡灯条不动机箱风扇，也可以一键同步全机。
+  - **128 套内置预设**：含 **78 套整机 / 风扇 / 双区撞色方案** 与 **50 套显卡专属 RTX 方案**；点选显卡专属预设默认只改显卡灯条不动机箱风扇，也可以一键同步全机。自定义预设支持保存、**卡片内就地重命名**与删除。
 
 - **色彩工作室、试看沙盒与一键还原**
   - 支持主色 / 副色 / 点缀色三段配色、2D HSB 拾色板、色相条、Hex 色值输入、12 个常用色块和实时波形条。
@@ -154,13 +154,13 @@
 
 - **默认纯用户态、BIOS Q-Fan 只读曲线与一键可选 PawnIO**
   - 默认关闭 PawnIO（`pawnio_enabled = false`），全程只走 Windows 自带 `HidUsb.sys`、NVIDIA 官方 `nvapi64.dll` / `nvml.dll`、DXGI / AMD ADL2、WASAPI、只读 HWiNFO64 共享内存 / LHM WMI 与只读华硕 BIOS WMI（系统自带 `wmiacpi.sys`），**不安装也不加载任何 Ring-0 内核驱动**，兼容腾讯 ACE、Riot Vanguard、FACEIT、EAC、BattlEye。
-  - 在支持的华硕主板上，**设备信息** 页免管理员即可自动展示 **只读 BIOS Q-Fan 风扇曲线**（各接口 PWM/DC/AUTO 模式、调速档位、温控源、最低转速限及温度-占空比曲线图，全程零写入，仅在启动和手动刷新时读取）；开启可选 PawnIO 后还会融合 Nuvoton SuperIO SmartFan IV 硬件曲线、准确识别华硕 `AIO_PUMP` 水泵接口与实时 PWM 占空比，并将已配置但停转的 `0 RPM` 接口收纳为紧凑空载栏。
+  - 在支持的华硕主板上，**设备信息** 页免管理员即可自动展示 **只读 BIOS Q-Fan 风扇曲线**（各接口 PWM/DC/AUTO 模式、调速档位、温控源、最低转速限及 `20°C–100°C` Direct2D 温度-占空比曲线图，全程零写入，仅在启动和手动刷新时读取）；开启可选 PawnIO 后还会融合完整的 **10 点 Nuvoton `NCT6701D` SmartFan IV** 硬件曲线、准确识别华硕 `AIO_PUMP` 水泵接口与实时 PWM 占空比，并将已配置但停转的 `0 RPM` 接口收纳为紧凑空载栏。
   - 如果你不想常驻 HWiNFO64，又想直接查看 CPU 温度与主板/机箱风扇转速，在 **应用设置 → PawnIO** 打开开关（或点击 **自动安装 PawnIO**）即可：Aura Studio 会带 **实时下载进度条**（显示百分比、已下载大小与下载速度）自动下载官方签名版 `PawnIO_setup.exe` 及 `.bin` 模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`），自动校验 Authenticode 签名并经由标准 Windows UAC 确认完成安装。不用时，在设置里点 **卸载驱动** 即可一键清理干净。
 
-- **顺手的原生桌面细节与自定义字体**
-  - **深色 / 浅色 / 跟随系统** 主题、**简体中文 / 繁體中文 / English / 日本語** 4 种界面语言（默认跟随 Windows 语言），以及全新设计的 **应用设置 → 关于** 开源项目展示页（直达 GitHub、Releases 与 Issues）。
-  - 默认采用 **Segoe UI Variable + Noto Sans SC** 现代排版（优化 DirectWrite 中文 Medium 字重清晰度），提供 **5 套内置字体预设**、全局字号缩放（`92%`–`115%`）、可搜索的本机字体选择器，并支持导入本地 `.ttf` / `.otf` 字体文件。
-  - 全局快捷键 **`Ctrl + Alt + L`**，全屏游戏或任意窗口下都能一键开关全机灯光。
+- **顺手的原生桌面细节、自定义快捷键与字体排版**
+  - **深色 / 浅色 / 跟随系统** 主题、**简体中文 / 繁體中文 / English / 日本語** 4 种界面语言（默认跟随 Windows 语言）、主屏工作区居中启动，以及侧边栏第 5 页 **独立「关于」页面**（集中展示核心特性、硬件兼容矩阵与 GitHub / Releases / Issues 快捷入口）。
+  - 默认采用 **Segoe UI Variable + Noto Sans SC** 现代排版（优化 DirectWrite 中文 Medium 字重清晰度），提供 **5 套内置字体预设**、**`80%–135%` 连续全局字号滑块**与 4 档快捷比例（`92%` / `100%` / `108%` / `115%`）、可搜索的本机字体选择器，并支持导入本地 `.ttf` / `.otf` 字体文件。
+  - **可自定义全局灯光开关快捷键**（默认 **`Ctrl + Alt + L`**）：在 **应用设置 → 常规** 点击按键盒即可直接录制新的组合键或 `F1–F24`，支持即时系统热键重绑定、冲突提示，并同步显示在托盘右键菜单与关于页。
   - 原生 Win32 系统托盘：支持关闭时隐藏到托盘、开机静默启动（`--minimized`）、托盘右键快捷切预设；休眠唤醒、USB 重连自动恢复灯光，Explorer 重启不丢托盘图标。
 
 ---
@@ -174,7 +174,7 @@
 | **显卡 RGB 控光** | **NVIDIA RTX 显卡**：耕升 / 影驰 / 同德 `0x51` 与同德 / 耕升 `0x49` I2C 协议（实测耕升 RTX 5070 Ti `10B0:205C`）。 | 纯用户态动态加载 `nvapi64.dll` 走 100 kHz I2C；写入前强制核对 PCI ID 与只读 MCU 寄存器指纹，只写实时 RAM，绝不擦写显卡 Flash。 |
 | **显卡实时遥测** | **NVIDIA**（温度、负载、功耗、显存、独立风扇转速与停转识别）<br>**AMD Radeon / Intel**（通过 DXGI 读取基础信息，AMD 通过 ADL2 读取温度、负载与转速） | 纯用户态 `nvml.dll`（免管理员权限），非 N 卡自动回退至 Windows DXGI + 动态 `atiadlxx.dll`。 |
 | **CPU 温度与机箱风扇** | 主板 CPU 散热风扇、水泵、机箱风扇转速与 CPU 封装温度 | **默认（纯用户态）**：**HWiNFO64 共享内存**（`< 0.05 ms`，无反作弊冲突）或 **LibreHardwareMonitor / OpenHardwareMonitor WMI**。<br>**可选直读（设置 → PawnIO）**：打开开关即可带实时进度条自动下载、校验签名并安装官方签名 **PawnIO** 驱动（`PawnIO_setup.exe`）与 `.bin` 模块（`AMDFamily17.bin`、`IntelMSR.bin`、`LpcIO.bin`），无需常驻 HWiNFO64，设置内支持一键 **卸载驱动**。 |
-| **BIOS Q-Fan 曲线（只读）** | 支持的华硕主板（`CPU_FAN`、`CHA_FAN1–4`、`AIO_PUMP`、`W_PUMP+` 等） | 纯用户态只读 WMI（通过系统自带 `wmiacpi.sys` 免管理员查询 `root\wmi\ASUSManagement`，零写入）；开启 PawnIO 后自动融合只读 Nuvoton SuperIO SmartFan IV 硬件曲线、精确水泵映射与实时 PWM 占空比。 |
+| **BIOS Q-Fan 曲线（只读）** | 支持的华硕主板（`CPU_FAN`、`CHA_FAN1–4`、`AIO_PUMP`、`W_PUMP+` 等） | 纯用户态只读 WMI（通过系统自带 `wmiacpi.sys` 免管理员查询 `root\wmi\ASUSManagement`，零写入）；开启 PawnIO 后自动融合完整 10 点 Nuvoton `NCT6701D` SuperIO SmartFan IV 硬件曲线、精确水泵映射与实时 PWM 占空比。 |
 | **无硬件体验** | 任意 64 位 Windows 10 / 11 电脑 | 内置 **虚拟演示模式**（3 路虚拟主板 ARGB + 1 张虚拟 RTX 5070 Ti），无兼容硬件时自动进入，也可在设置中手动开关。 |
 
 ---
@@ -300,7 +300,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode Re
 <summary><strong>4. 配置文件存在哪里？重装系统怎么备份？</strong></summary>
 <br />
 
-所有配置（灯效参数、自定义预设、3D 机箱比例与布局、灯珠数量、主题、字体排版、语言和 `pawnio_enabled` 开关）都存在这一个 JSON 文件里：
+所有配置（灯效参数、自定义预设、3D 机箱比例与布局、灯珠数量、主题、字体与字号缩放、自定义全局快捷键、语言和 `pawnio_enabled` 开关）都存在这一个 JSON 文件里：
 
 ```text
 %APPDATA%\AuraStudio\config.json
@@ -328,13 +328,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\switch_from_asus.ps1 -Mode Re
 ```mermaid
 flowchart LR
     subgraph UI["原生桌面层 (Windows User-Mode)"]
-        NSH["NSH Direct2D UI (3D 机箱与 4 页面)"]
-        TRAY["Win32 系统托盘 + Ctrl+Alt+L"]
+        NSH["NSH Direct2D UI (3D 环绕机箱与 5 页面)"]
+        TRAY["Win32 系统托盘 + 全局快捷键"]
     end
 
     subgraph CORE["状态与灯光核心"]
         STORE["AppStore Signals (实时同步与试看沙盒)"]
-        ENGINE["AuraEngine (30 FPS / Gamma 2.2 / 86 预设)"]
+        ENGINE["AuraEngine (30 FPS / Gamma 2.2 / 128 预设)"]
     end
 
     subgraph HAL["硬件抽象层 (用户态 HAL)"]
@@ -397,14 +397,14 @@ aura-studio/
 │   └── switch_from_asus.ps1         # 100% 可逆的华硕服务与计划任务切换脚本
 ├── src/
 │   ├── main.rs                      # Windows GUI 入口（无控制台黑框）
-│   ├── lib.rs                       # 应用根组件、托盘命令分发、Ctrl+Alt+L、单实例唤醒
-│   ├── store.rs                     # 响应式 AppStore、试看沙盒、预设还原基线与异步刷新
+│   ├── lib.rs                       # 应用根组件、托盘分发、可自定义全局快捷键、主屏居中窗口、单实例唤醒
+│   ├── store.rs                     # 响应式 AppStore（26 信号）、试看沙盒、预设还原/重命名、连续字号、异步刷新
 │   ├── i18n.rs                      # 4 种界面语言词库（EN / 简中 / 繁中 / 日语）与系统语言检测
-│   ├── tray_win32.rs                # 独立 Win32 托盘线程、预设菜单、休眠唤醒与 USB 重连监听
+│   ├── tray_win32.rs                # 独立 Win32 托盘线程、动态快捷键菜单、预设菜单、休眠唤醒与 USB 重连监听
 │   ├── hal/                         # ASUS Aura USB HID、NVIDIA NVAPI I2C、虚拟演示控制器
-│   ├── engine/                      # 30 FPS 灯光引擎、14 种灯效、Gamma 2.2 LUT、86 套预设、冲突防护
-│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/内存、HWiNFO64 SM2、LHM WMI、华硕 BIOS Q-Fan WMI、WASAPI、可选 PawnIO 与自动安装器
-│   └── ui/                          # 无边框标题栏、可收缩侧边栏、3D 机箱画布与 4 个主页面
+│   ├── engine/                      # 30 FPS 灯光引擎、14 种灯效、Gamma 2.2 LUT、128 套预设、冲突防护
+│   ├── telemetry/                   # NVML/ADL2/DXGI、CPU/内存、HWiNFO64 SM2、LHM WMI、华硕 BIOS Q-Fan WMI、WASAPI、可选 PawnIO（含 10 点 SmartFan IV）
+│   └── ui/                          # 无边框标题栏、可收缩侧边栏、纯 Rust 3D 环绕机箱（preview + preview_3d）与 5 个主页面（含独立关于页）
 ├── build.rs                         # 嵌入 Windows 图标与 PE 版本信息
 ├── Cargo.toml                       # Rust 2024 项目清单
 ├── README.md                        # 英文主 README
