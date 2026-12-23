@@ -135,7 +135,7 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 1. **Strictly `SourceOver` Fast Path**:
    - All `canvas()` painters (`preview.rs`, `studio_page.rs`, `presets_page.rs`) MUST render exclusively using vector polygons, rounded rects, arcs, ellipses, and linear/radial `CanvasGradient`s under default `SourceOver` compositing.
    - **FORBIDDEN inside `canvas()`**: `Composite::Lighter` (additive blending) and `.shadow()` (Gaussian blur filter). On Windows 11 Direct2D, either causes multi-millisecond GPU stalls and DWM frame drops.
-2. **Zero-Idle GPU Redraw Discipline**:
+2. **On-Demand Canvas Redraw Discipline**:
    - `presets_page.rs`, `devices_page.rs`, `settings_page.rs`, and `draw_collapsed_ambient_ribbon()` (`preview.rs`) MUST NEVER read `s.frame` (`LiveFrameSnapshot`).
    - `store::refresh_frame_if_needed()` early-returns unless `main_open && page == AppPage::Studio && !preview_collapsed && needs_animation()`.
    - When the window hides to tray, `app_shell` unmounts and automatically cancels all `set_interval` UI timers.
@@ -180,7 +180,7 @@ For a typical 6-fan + GPU rig (e.g., 1 rear exhaust fan + 5-fan splitter/hub ban
 
 ### Pointer Interaction: 360° Orbit, Component Click, Camera HUD & Edit Layout
 
-`interactive_chassis_stage` wraps `interactive_chassis_canvas` with a floating frosted bottom-right `camera_controls_hud` (Auto-Orbit 33 ms gated turntable toggle — off by default for 0% idle CPU/GPU — plus Reset View button and live degree readout while dragging):
+`interactive_chassis_stage` wraps `interactive_chassis_canvas` with a floating frosted bottom-right `camera_controls_hud` (Auto-Orbit 33 ms gated turntable toggle — off by default — plus Reset View button and live degree readout while dragging):
 
 1. **Priority 1 — Direct Chassis Edge / Corner Resize** (active in Edit Layout mode or near default hero view):
    - Dragging left, right, bottom, or bottom-right resize grips updates `live_props` at full frame rate and commits via `store::set_chassis_proportions()`.

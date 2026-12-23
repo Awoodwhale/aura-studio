@@ -11,8 +11,8 @@ use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store::{self, AppPage};
 use crate::ui::controls::styled_tooltip;
 use crate::ui::icons::{
-    self, ICON_DEVICES, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_PRESETS, ICON_SETTINGS,
-    ICON_STUDIO, ICON_SUN,
+    self, ICON_DEVICES, ICON_INFO, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN, ICON_PRESETS,
+    ICON_SETTINGS, ICON_STUDIO, ICON_SUN,
 };
 use crate::ui::theme;
 
@@ -87,6 +87,12 @@ pub fn nav_sidebar() -> impl IntoElement {
                     ICON_SETTINGS,
                     TextKey::NavSettings,
                     true,
+                ))
+                .child(nav_item(
+                    AppPage::About,
+                    ICON_INFO,
+                    TextKey::NavAbout,
+                    false,
                 )),
         )
         .child(sidebar_footer())

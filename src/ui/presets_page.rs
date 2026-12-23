@@ -1,4 +1,4 @@
-//! Curated 86-Preset Gallery & Interactive Lighting Configuration Guide page.
+//! Curated 128-Preset Gallery & Interactive Lighting Configuration Guide page.
 //!
 //! Architecture & performance:
 //! - Native NSH responsive CSS Grid with keyed `each()` rows and lazy viewport culling.

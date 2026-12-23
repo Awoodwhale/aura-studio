@@ -140,6 +140,7 @@ fn page_title_section() -> impl IntoElement {
                     AppPage::Presets => TextKey::NavPresets,
                     AppPage::Devices => TextKey::NavDevicesFans,
                     AppPage::Settings => TextKey::NavSettings,
+                    AppPage::About => TextKey::NavAbout,
                 };
                 tr(lang, key)
             })

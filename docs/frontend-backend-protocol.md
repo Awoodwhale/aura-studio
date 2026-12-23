@@ -306,7 +306,7 @@ Defined in `src/engine/config.rs`, saved via `serde_json::to_string_pretty` with
 | `gamma_correction` | `bool` | `true` | Enables hardware-only `GAMMA_22_LUT` perceptual curve. |
 | `demo_mode` | `bool` | `false` | Forces `[VirtualDemoController, VirtualDemoGpuController]`. |
 | `pawnio_enabled` | `bool` | `false` | Opt-in toggle for official signed PawnIO hardware telemetry (`src/telemetry/pawnio.rs`, `pawnio_installer.rs`). When `false`, Aura Studio never downloads, installs, loads `PawnIOLib.dll`, or touches `\\.\PawnIO`. Turning ON triggers automatic download, Authenticode verification, and UAC-confirmed install if driver or `.bin` modules are missing. |
-| `preview_collapsed` | `bool` | `false` | Collapses 3D preview into 44pt zero-GPU ambient ribbon. |
+| `preview_collapsed` | `bool` | `false` | Collapses 3D preview into 44pt ambient ribbon. |
 | `sidebar_collapsed` | `bool` | `false` | Collapses left rail (`220px <-> 64px`). |
 | `chassis_proportions` | `ChassisProportions` | `{ width: 0.64, height: 0.88 }` | User-resized 3D chassis proportions (`width ∈ [0.58, 1.35]`, `height ∈ [0.78, 1.32]`). |
 | `saved_zone_profiles` | `Vec<ZoneConfig>` | `[]` (`skip_serializing_if = "Vec::is_empty"`) | Persistent cache of user zone settings across controller swaps & Demo Mode toggles. |

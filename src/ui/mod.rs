@@ -1,6 +1,7 @@
 //! Adaptive Light/Dark SaaS UI shell, 4-page navigation router, smart gated timers,
 //! dismissible conflict banner, and floating toast overlay.
 
+pub mod about_page;
 pub mod controls;
 pub mod devices_page;
 pub mod fonts;
@@ -117,6 +118,9 @@ pub fn app_shell() -> impl IntoElement {
                                             }
                                             AppPage::Settings => {
                                                 settings_page::settings_page().into_element()
+                                            }
+                                            AppPage::About => {
+                                                about_page::about_page().into_element()
                                             }
                                         })
                                     })),

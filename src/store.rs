@@ -1,7 +1,7 @@
 //! Reactive NSH UI state synchronized with `AuraEngine`, `TelemetryService`, i18n, and ASUS guard.
 //!
 //! Splits low-frequency controller/telemetry snapshots from high-frequency 30 FPS LED frames
-//! so collapsed previews, non-Studio pages, and static/off effects cause zero idle GPU redraws.
+//! so collapsed previews, non-Studio pages, and static/off effects skip unnecessary canvas redraws.
 
 use std::path::Path;
 use std::sync::mpsc;
@@ -13,7 +13,8 @@ use crate::engine::asus_guard::{self, AsusConflictStatus};
 use crate::engine::autostart;
 use crate::engine::config::{
     AppConfig, AppTheme, ChassisProportions, ChassisSlotLayout, CloseBehavior, EffectCategory,
-    EffectConfig, EffectMode, FontPreset, FontScalePreset, Preset, ZoneConfig,
+    EffectConfig, EffectMode, FONT_SCALE_MAX_PCT, FONT_SCALE_MIN_PCT, FontPreset, FontScalePreset,
+    Preset, ZoneConfig,
 };
 use crate::engine::effects::{RenderContext, render_effect};
 use crate::engine::{AuraEngine, ControllerStatus, DeviceStatusSnapshot, LiveFrameSnapshot};
@@ -24,13 +25,14 @@ use crate::telemetry::pawnio_installer::{
 use crate::telemetry::{PawnIoState, TelemetryService, TelemetrySnapshot};
 use crate::ui::fonts;
 
-/// Primary 4-section SaaS desktop navigation pages.
+/// Primary 5-section SaaS desktop navigation pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppPage {
     Studio,
     Presets,
     Devices,
     Settings,
+    About,
 }
 
 /// Sub-view inside the Presets page: curated theme gallery or interactive lighting guide.
@@ -199,7 +201,7 @@ pub fn set_page(next: AppPage) {
                 TelemetryService::global().refresh_now();
                 refresh_status_and_telemetry();
             }
-            AppPage::Presets | AppPage::Settings => {}
+            AppPage::Presets | AppPage::Settings | AppPage::About => {}
         }
     }
 }
@@ -261,6 +263,16 @@ pub fn font_scale() -> FontScalePreset {
     state().with(|s| s.config.get().font_scale)
 }
 
+/// Reactive read of the effective global UI text scale percentage (`80..=135`).
+pub fn font_scale_pct() -> u16 {
+    state().with(|s| s.config.get().effective_font_scale_pct())
+}
+
+/// Reactive read of the effective global UI text scale multiplier (`0.80..=1.35`).
+pub fn font_scale_factor() -> f32 {
+    state().with(|s| s.config.get().effective_font_scale_factor())
+}
+
 /// Reactive read of the active custom font family name, if any.
 pub fn custom_font_family() -> Option<String> {
     state().with(|s| s.config.get().custom_font_family)
@@ -311,6 +323,24 @@ pub fn set_font_preset(preset: FontPreset) {
 pub fn set_font_scale(scale: FontScalePreset) {
     let cfg = AuraEngine::global().update_config(|c| {
         c.font_scale = scale;
+        c.font_scale_pct = Some(scale.percent());
+    });
+    state().with(|s| {
+        s.config.set(cfg);
+    });
+}
+
+/// Persist and activate any continuous global UI text scale percentage (`80%..=135%`).
+pub fn set_font_scale_pct(pct: u16) {
+    let clamped = pct.clamp(FONT_SCALE_MIN_PCT, FONT_SCALE_MAX_PCT);
+    if state().with(|s| s.config.get_untracked().effective_font_scale_pct()) == clamped {
+        return;
+    }
+    let cfg = AuraEngine::global().update_config(|c| {
+        c.font_scale_pct = Some(clamped);
+        if let Some(preset) = FontScalePreset::from_percent(clamped) {
+            c.font_scale = preset;
+        }
     });
     state().with(|s| {
         s.config.set(cfg);
@@ -345,6 +375,7 @@ pub fn reset_font_defaults() {
     let cfg = AuraEngine::global().update_config(|c| {
         c.font_preset = FontPreset::ModernSans;
         c.font_scale = FontScalePreset::Standard;
+        c.font_scale_pct = None;
         c.custom_font_family = None;
         c.custom_font_path = None;
     });

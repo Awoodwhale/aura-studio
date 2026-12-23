@@ -1,8 +1,8 @@
-﻿//! Curated preset catalog (86 built-in scenes: 20 core classics, 6 whole-rig & dual-zone
-//! fan+GPU scenes, 24+8 GPU-exclusive lightbar scenes, 22 community classics, and 6 dual-zone
-//! contrasts) and interactive lighting guide (8 setup recipes + 5 parameter tips).
+﻿//! Curated preset catalog (128 built-in scenes: 78 whole-rig, case-fan & dual-zone showcase
+//! scenes and 50 GPU-exclusive RTX lightbar scenes) and interactive lighting guide (8 setup
+//! recipes + 5 parameter tips).
 //!
-//! All 50 original built-in preset IDs (including the 12 legacy IDs) are preserved in exact
+//! All 86 prior built-in preset IDs (including the 12 legacy v2 IDs) are preserved in exact
 //! order with identical palettes and motion defaults so existing `config.json` files stay
 //! 100% compatible. All user-facing copy is localized in `zh-CN`, `en-US`, `zh-TW`, and `ja-JP`.
 
@@ -498,10 +498,10 @@ macro_rules! define_presets {
         rec:  ($r_zh:expr, $r_en:expr, $r_tw:expr, $r_ja:expr);
         tip:  ($t_zh:expr, $t_en:expr, $t_tw:expr, $t_ja:expr);
     )*) => {
-        /// All 86 built-in curated preset IDs in canonical display order.
+        /// All 128 built-in curated preset IDs in canonical display order.
         pub const BUILTIN_PRESET_IDS: &[&str] = &[$($id,)*];
 
-        /// All 86 curated designer presets.
+        /// All 128 curated designer presets.
         pub const PRESET_CATALOG: &[PresetMeta] = &[$(
             PresetMeta {
                 id: $id,
@@ -965,6 +965,186 @@ define_presets! {
         name: ("极简白金", "Porcelain & Gold Dual", "極簡白金", "ポーセリン＆ゴールド");
         rec: ("高定白金工业设计美学，风扇 48% 冰瓷纯白常亮配显卡香槟流金缓息", "Haute-minimalist build—48% pure porcelain white static fans with champagne-gold GPU glow", "高訂白金工業設計美學，風扇 48% 冰瓷純白恆亮配顯示卡香檳流金緩息", "洗練された白×金の造形美。48% の純白単色ファンにシャンパンゴールドの GPU が静かに息づきます");
         tip: ("专为白色/银铝创作者主机调校：风扇静态柔和衬托，显卡香槟金低调点睛", "Crafted for white and silver creator builds—serene static fans accented by warm gold GPU", "專為白色/銀鋁創作者主機調校：風扇靜態柔和襯托，顯示卡香檳金低調點睛", "白・アルミ筐体のクリエイター PC 向け。静かな白ファンと上品なゴールド GPU が調和します");
+
+    // 87..=90: Snow-White & Pearl showcase builds (light & dark compatible)
+    "glacier-pearl-white" => WorkFocus, Static, ["#F4F9FF", "#DCEBFF", "#94A3B8"], &["Nordic", "Minimal"], (58, 20, 100, 0, 92);
+        name: ("冰川珍珠白", "Glacier Pearl White", "冰川珍珠白", "グレイシャーパール白");
+        rec: ("雪白海景房与日间极简桌搭，58% 冰润珍珠白常亮通透匀净、零闪烁", "Crafted for Snow-White showcase rigs and crisp desks—58% pearlescent glacier white with zero flicker", "雪白海景房與日間極簡桌搭，58% 冰潤珍珠白恆亮通透勻淨、零閃爍", "ホワイト筐体や清潔感あるデスクに。58% の澄んだパールホワイトがちらつき無しで輝きます");
+        tip: ("白色机箱保持 52–62% 亮度即可呈现细腻瓷釉质感，常亮静谧且无闪烁干扰", "Keep white cases at 52–62% for porcelain sheen without clipping—steady, crisp, and flicker-free", "白色機殼保持 52–62% 亮度即可呈現細膩瓷釉質感，恆亮靜謐且無閃爍干擾", "ホワイト筐体は輝度 52–62% が上品な白磁感の最適値。ちらつきの無い澄んだ静止光が続きます");
+    "alabaster-ice-flow" => Ambient, AuroraSilk, ["#F8FAFC", "#BAE6FD", "#38BDF8"], &["Nordic", "Minimal"], (70, 24, 86, 18, 88);
+        name: ("雪花石冰流", "Alabaster Ice Flow", "雪花石冰流", "アラバスター氷流");
+        rec: ("白银与浅色玻璃机箱氛围之选，雪花石纯白与浅冰蓝如丝绸般轻缓涌动", "Luminous alabaster white gliding into frost sky blue—tailored for white builds and clear glass", "白銀與淺色玻璃機殼氛圍之選，雪花石純白與淺冰藍如絲綢般輕緩湧動", "白・シルバー筐体向けの静謐なフロー。雪花石の白から淡い氷青へ絹のように揺らめきます");
+        tip: ("88% 高柔和度配合 65–72% 亮度让纯白与冰蓝层次分明，黑化机箱同样显得通透清冽", "88% Smoothness at 65–72% brightness keeps frost blue distinct on both Snow-White and Obsidian builds", "88% 高柔和度配合 65–72% 亮度讓純白與冰藍層次分明，黑化機殼同樣顯得通透清冽", "なめらかさ 88%・輝度 65–72% で白と氷青の陰影が際立ち、黒筐体でも澄んだ透明感が出ます");
+    "porcelain-sakura" => Ambient, GradientFlow, ["#FFF1F2", "#FBCFE8", "#F472B6"], &["Cozy Desk", "Nature"], (66, 26, 92, 18, 88);
+        name: ("瓷白樱舞", "Porcelain Sakura", "瓷白櫻舞", "白磁サクラ");
+        rec: ("白粉治愈系与奶油桌面，瓷白底光与初樱嫩粉在扇环间温柔流转", "Soft porcelain white flowing into delicate cherry-blossom pink for white and pastel desk builds", "白粉治癒系與奶油桌面，瓷白底光與初櫻嫩粉在扇環間溫柔流轉", "白ピンク系・淡色デスクに最適。白磁の光と淡い初桜ピンクがファンを優雅に巡ります");
+        tip: ("亮度维持 60–68% 可完整保留瓷白到樱粉的轻盈层次，开启 Gamma 2.2 粉调更温润", "Stay at 60–68% brightness with Gamma 2.2 on so porcelain and sakura pink stay airy and refined", "亮度維持 60–68% 可完整保留瓷白到櫻粉的輕盈層次，開啟 Gamma 2.2 粉調更溫潤", "輝度 60–68%＋ガンマ 2.2 で白飛びを防ぎ、白磁から桜色への繊細な移ろいを保ちます");
+    "frost-crystal-pulse" => Minimal, Breathing, ["#F0F9FF", "#7DD3FC", "#0F172A"], &["Nordic", "Minimal"], (62, 22, 100, 0, 90);
+        name: ("霜晶脉息", "Frost Crystal Pulse", "霜晶脈息", "フロストクリスタル");
+        rec: ("洁净霜白与晶蓝同步缓息，白色极简装机与黑曜静音主机皆显冰晶质感", "Crisp frosted crystal white and ice blue breathing in lockstep—refined on both light and dark rigs", "潔淨霜白與晶藍同步緩息，白色極簡裝機與黑曜靜音主機皆顯冰晶質感", "澄んだ霜白とクリスタルブルーの同期ブリージング。白筐体にも黒筐体にも品よく調和します");
+        tip: ("0% 区域相位差让全机风扇与显卡同频起落，夜间调低至 40% 亮度依然清透不刺眼", "0% Zone Phase keeps fans and GPU breathing in exact lockstep; trim to 40% for calm night use", "0% 區域相位差讓全機風扇與顯示卡同頻起落，夜間調低至 40% 亮度依然清透不刺眼", "位相差 0% で全ファンと GPU が完全同期呼吸。夜間は輝度 40% に落とすと一層静謐です");
+
+    // 91..=96: Atmospheric & nature showcase scenes
+    "pacific-bioluminescence" => Ambient, PlasmaFlow, ["#00F5D4", "#0284C7", "#04162B"], &["Nature", "Nordic"], (78, 28, 92, 20, 86);
+        name: ("太平洋荧光海", "Pacific Bioluminescence", "太平洋螢光海", "太平洋バイオルミ");
+        rec: ("深海荧光蓝眼泪奇观，秘境海青与深洋蔚蓝在午夜潮汐间液态涌动", "Glowing coastal bioluminescent cyan and ocean cerulean surging smoothly over abyssal indigo", "深海螢光藍眼淚奇觀，秘境海青與深洋蔚藍在午夜潮汐間液態湧動", "夜の海に輝く発光プランクトンの情景。神秘的なシアンと深海ブルーが滑らかに揺らめきます");
+        tip: ("保持 20% 区域相位差与 86% 柔和度，让荧光海浪在多组风扇间连绵接力", "Keep 20% Zone Phase and 86% Smoothness so glowing sea tides roll naturally across every fan bank", "保持 20% 區域相位差與 86% 柔和度，讓螢光海浪在多組風扇間連綿接力", "位相差 20%・なめらかさ 86% で、筐体全体に連なる夜の潮騒のような流れを楽しめます");
+    "autumn-maple-dusk" => Cinema, AuroraSilk, ["#FB923C", "#DC2626", "#3B0A0A"], &["Nature", "Cozy Desk"], (68, 26, 88, 18, 86);
+        name: ("秋枫暮色", "Autumn Maple Dusk", "秋楓暮色", "秋楓の夕暮れ");
+        rec: ("京都红叶黄昏与胡桃木桌面，暖橘夕阳、枫叶丹红与暮褐丝绸交织", "Warm autumn maple crimson and dusk tangerine silk—crafted for walnut desks and cozy cinema nights", "京都紅葉黃昏與胡桃木桌面，暖橘夕陽、楓葉丹紅與暮褐絲綢交織", "秋の京都とウォールナット机に映える配色。夕焼けオレンジと紅葉の深紅が穏やかに流れます");
+        tip: ("观影时将亮度微降至 45–55% 并开启 Gamma 2.2，红枫暖调沉稳醇厚且无屏面反光", "Dim to 45–55% with Gamma 2.2 on for movie nights to unlock deep velvet maple tones without glare", "觀影時將亮度微降至 45–55% 並開啟 Gamma 2.2，紅楓暖調沉穩醇厚且無屏面反光", "映画鑑賞時は輝度 45–55%＋ガンマ 2.2 で、映り込みの無い深みある紅葉トーンに整います");
+    "alpine-pine-mist" => WorkFocus, AuroraSilk, ["#A7F3D0", "#059669", "#06231B"], &["Nature", "Nordic"], (64, 22, 86, 16, 88);
+        name: ("阿尔卑斯松雾", "Alpine Pine Mist", "阿爾卑斯松霧", "アルプス松霧");
+        rec: ("清新护眼办公与自然极简桌搭，晨雾浅翠与雪松常青缓缓舒展", "Tranquil mountain mist and alpine pine silk—gentle, eye-friendly green illumination for deep work", "清新護眼辦公與自然極簡桌搭，晨霧淺翠與雪松常青緩緩舒展", "目に優しい自然派ワーク環境向け。朝霧の淡緑と常緑パインが静かに広がる集中アンビエント");
+        tip: ("22% 舒缓流速配 64% 亮度长看不腻，搭配白色或原木机箱清新治愈", "22% speed at 64% brightness stays effortless all day—pairs beautifully with white or wood cases", "22% 舒緩流速配 64% 亮度長看不膩，搭配白色或原木機殼清新治癒", "速度 22%・輝度 64% で長時間作業も疲れにくく、白筐体やウッドパネルに心地よく馴染みます");
+    "sahara-amber-mirage" => Cinema, GradientFlow, ["#FDE047", "#EA580C", "#431407"], &["Nature", "Cozy Desk"], (72, 28, 88, 18, 84);
+        name: ("撒哈拉琥珀蜃影", "Sahara Amber Mirage", "撒哈拉琥珀蜃影", "サハラ琥珀ミラージュ");
+        rec: ("电影级暖沙金与赤陶落日宽幅流光，为暗室观影与黑金主机注入史诗氛围", "Cinematic desert gold, burnt terracotta, and warm umber sweeping smoothly across your chassis", "電影級暖沙金與赤陶落日寬幅流光，為暗室觀影與黑金主機注入史詩氛圍", "壮大な砂漠の夕陽を思わせる映画調グラデーション。黄金と赤土色が重厚に流れます");
+        tip: ("波纹密度 80–90% 呈现宽阔沙丘光带，夜间调至 48–56% 亮度更显温润高级", "80–90% Wave Scale gives sweeping dune gradients; dim to 48–56% at night for rich golden warmth", "波紋密度 80–90% 呈現寬闊沙丘光帶，夜間調至 48–56% 亮度更顯溫潤高級", "波形スケール 80–90% で広大な光の帯に。夜間は輝度 48–56% に抑えると気品が増します");
+    "lavender-twilight" => Cinema, PlasmaFlow, ["#DDD6FE", "#8B5CF6", "#1E1B4B"], &["Nature", "Cozy Desk"], (62, 24, 90, 18, 88);
+        name: ("薰衣草暮光", "Lavender Twilight", "薰衣草暮光", "ラベンダートワイライト");
+        rec: ("柔雾薰衣草与静谧暮紫液态交融，浅色白机箱与深色暗室均显温柔高级", "Velvet lavender mist dissolving into twilight indigo—soothing across both white and dark builds", "柔霧薰衣草與靜謐暮紫液態交融，淺色白機殼與深色暗室均顯溫柔高級", "柔らかなラベンダーと夕暮れの藍紫が溶け合う静謐な演出。白・黒どちらの筐体にも優美です");
+        tip: ("62% 亮度保持淡紫轻盈通透，开启 Gamma 2.2 让深蓝暗部不发灰", "62% brightness keeps pastel lavender lush while Gamma 2.2 anchors the deep twilight indigo shadows", "62% 亮度保持淡紫輕盈通透，開啟 Gamma 2.2 讓深藍暗部不發灰", "輝度 62% で淡い紫の透明感を保ちつつ、ガンマ 2.2 が夜空の深藍を引き締めます");
+    "coral-reef-shimmer" => Ambient, Starlight, ["#FB7185", "#2DD4BF", "#0B253A"], &["Nature", "Vaporwave"], (76, 32, 102, 0, 72);
+        name: ("珊瑚海微光", "Coral Reef Shimmer", "珊瑚海微光", "サンゴ礁の煌めき");
+        rec: ("热带珊瑚红与松石青在深海蓝底上点点闪烁，宛如阳光洒入海底珊瑚花园", "Sparkling living coral and lagoon turquoise starlight shimmering across deep marine blue", "熱帶珊瑚紅與松石青在深海藍底上點點閃爍，宛如陽光灑入海底珊瑚花園", "深海に差し込む光のように、珊瑚ピンクとターコイズの星屑が繊細に瞬くリゾート演出");
+        tip: ("调低柔和度至 55% 星光更清脆灵动，调高至 85% 则化作柔和海底光斑", "Lower Smoothness to 55% for crisp sea-spray glints, or raise to 85% for soft underwater caustics", "調低柔和度至 55% 星光更清脆靈動，調高至 85% 則化作柔和海底光斑", "なめらかさ 55% で鮮やかな水面の煌めき、85% で柔らかな海底の揺らぎへと変化します");
+
+    // 97..=102: Cyber, Sci-Fi, Gaming & Reactive showcase scenes
+    "blade-runner-amber" => Cinema, CyberFire, ["#FCD34D", "#D97706", "#1C110A"], &["Cyberpunk", "Stealth"], (74, 34, 104, 18, 76);
+        name: ("银翼琥珀", "Blade Runner Amber", "銀翼琥珀", "ブレードランナー琥珀");
+        rec: ("新黑色电影赛博雨夜氛围，冷峻黑曜机箱中燃起琥珀霓光与炽金余焰", "Neo-noir rain-soaked cyberpunk warmth—amber tungsten embers glowing inside stealth obsidian rigs", "新黑色電影賽博雨夜氛圍，冷峻黑曜機殼中燃起琥珀霓光與熾金餘焰", "ネオノワール SF の雨夜を思わせる琥珀炎。漆黒の筐体で重厚なアンバー光が静かに揺らめきます");
+        tip: ("搭配熏黑钢化玻璃与 60–74% 亮度最具电影胶片质感，速度 30–36% 沉稳不躁动", "Shines behind smoked glass at 60–74% brightness and 30–36% speed for moody neo-noir depth", "搭配燻黑強化玻璃與 60–74% 亮度最具電影膠片質感，速度 30–36% 沉穩不躁動", "スモークガラスに輝度 60–74%・速度 30–36% で映画フィルムのような渋い質感が際立ちます");
+    "tron-legacy-grid" => Gaming, NeonPulse, ["#00E5FF", "#38BDF8", "#040B1A"], &["Cyberpunk", "Nordic"], (90, 52, 114, 0, 46);
+        name: ("创战纪光网", "Tron Legacy Grid", "創戰紀光網", "トロン・レガシー網");
+        rec: ("未来数字光网电竞氛围，锐利激光青与冰蓝能量束全机同步脉冲穿梭", "Futuristic digital grid energy—razor-sharp laser cyan and ice-blue beams pulsing in full lockstep", "未來數位光網電競氛圍，銳利雷射青與冰藍能量束全機同步脈衝穿梭", "未来の電子空間を再現。鋭いレーザーシアンと氷青パルスが筐体全体で完全同期発光します");
+        tip: ("出厂 0% 相位差与 46% 柔和度呈现利落光轮轨迹，黑白双色机箱皆具强烈科幻辨识度", "0% Zone Phase and 46% Smoothness keep light-cycle edges razor-crisp on both black and white rigs", "出廠 0% 相位差與 46% 柔和度呈現俐落光輪軌跡，黑白雙色機殼皆具強烈科幻辨識度", "位相差 0%・なめらかさ 46% でシャープな光跡を維持。黒筐体にも白筐体にも鮮烈に映えます");
+    "hologram-prism" => Ambient, RainbowWave, ["#67E8F9", "#C084FC", "#F472B6"], &["Vaporwave", "Nordic"], (76, 30, 88, 20, 86);
+        name: ("全息棱镜光", "Hologram Prism", "全息稜鏡光", "ホログラムプリズム");
+        rec: ("白银海景房高定全息彩虹，30% 从容慢速折射清透珠光棱镜光谱", "Refined holographic prism wave at calm 30% speed—tailored to sparkle inside white glass showcases", "白銀海景房高訂全息彩虹，30% 從容慢速折射清透珠光稜鏡光譜", "白・クリア筐体に映える上品なホログラム虹。速度 30% の優雅な流れで真珠光沢を演出します");
+        tip: ("保持 80–90% 波纹密度与 86% 柔和度，让柔和彩虹光带如光学镀膜般顺滑展开", "80–90% Wave Scale with 86% Smoothness creates an iridescent optical coating rather than harsh strobe", "保持 80–90% 波紋密度與 86% 柔和度，讓柔和彩虹光帶如光學鍍膜般順滑展開", "波形スケール 80–90%・なめらかさ 86% で、派手すぎない光学プリズムのような光沢に整います");
+    "synthwave-laser" => Reactive, AudioReactive, ["#FF0080", "#00F5FF", "#2B094C"], &["Reactive", "Cyberpunk", "Vaporwave"], (90, 58, 108, 0, 58), audio_sensitivity: 115;
+        name: ("合成波激光律动", "Synthwave Laser", "合成波雷射律動", "シンセウェーブ光線");
+        rec: ("电音派对与节奏游戏声控联动，随系统鼓点实时迸发洋红与激光青声浪", "Live WASAPI audio laser—explodes outward in hot magenta and laser cyan on every beat drop", "電音派對與節奏遊戲聲控聯動，隨系統鼓點即時迸發洋紅與雷射青聲浪", "EDM や音ゲーに最適。WASAPI 音声ピークに合わせてマゼンタとシアンの光波が炸裂します");
+        tip: ("预调 115% 灵敏度与 58% 柔和度兼顾敏捷响应与顺滑回落，低音量听歌可提升至 135%", "Pre-tuned to 115% gain and 58% Smoothness for snappy beats; raise gain to 135% at quiet volumes", "預調 115% 靈敏度與 58% 柔和度兼顧敏捷響應與順滑回落，低音量聽歌可提升至 135%", "感度 115%・なめらかさ 58% でキレと余韻を両立。小音量時は感度 135% 付近がおすすめです");
+    "mecha-unit-01" => Gaming, NeonPulse, ["#A855F7", "#84CC16", "#120621"], &["Cyberpunk"], (88, 50, 110, 0, 52);
+        name: ("初号机紫绿", "Mecha Unit-01", "初號機紫綠", "初号機バイオレット");
+        rec: ("经典机甲紫绿撞色电竞主题，霓虹紫罗兰与荧光初号绿同步高能爆发", "Iconic mecha violet and neon acid-lime colliding in lockstep pulses across fans and GPU", "經典機甲紫綠撞色電競主題，霓虹紫羅蘭與螢光初號綠同步高能爆發", "王道メカ配色の紫×ライムグリーン。ネオン紫と鮮緑パルスが筐体全体で力強く同調します");
+        tip: ("0% 相位差让整机紫绿能量同步切换；搭配深黑机箱内部装甲层次感尤为震撼", "0% Zone Phase synchronizes purple-to-lime bursts across every zone—unmistakable in dark builds", "0% 相位差讓整機紫綠能量同步切換；搭配深黑機殼內部裝甲層次感尤為震撼", "位相差 0% で全ゾーンの紫と緑が完全同時切替。ブラック筐体で抜群のメカ存在感を放ちます");
+    "hyperdrive-comet" => Gaming, Comet, ["#E0F2FE", "#3B82F6", "#090D24"], &["Cyberpunk", "Nordic"], (90, 62, 112, 0, 52);
+        name: ("超空间跃迁彗星", "Hyperdrive Comet", "超空間躍遷彗星", "ハイパードライブ彗星");
+        rec: ("科幻星际跃迁速度感，星芒冷白光头拖曳超蓝尾焰在灯环间高速疾驰", "Starship warp-speed streaks—brilliant star-white heads with hyper-blue comet tails racing at 62%", "科幻星際躍遷速度感，星芒冷白光頭拖曳超藍尾焰在燈環間高速疾馳", "ワープ航法のような疾走感。白熱する光頭とコバルトの尾を引く彗星が高速で駆け抜けます");
+        tip: ("0% 相位差锁定风扇与显卡同步跃迁，调高柔和度至 70% 可拉长星际拖尾光迹", "0% Zone Phase locks GPU and fan warp surges together; raise Smoothness to 70% for longer trails", "0% 相位差鎖定風扇與顯示卡同步躍遷，調高柔和度至 70% 可拉長星際拖尾光跡", "位相差 0% で GPU とファンの閃光が一致。なめらかさ 70% で尾を引くワープ光跡が伸びます");
+
+    // 103..=106: Minimal & Studio Focus scenes
+    "warm-espresso-desk" => WorkFocus, Static, ["#E6B88A", "#B07D52", "#3B2314"], &["Cozy Desk", "Minimal"], (44, 20, 100, 0, 92);
+        name: ("暖意浓缩咖啡", "Warm Espresso Desk", "暖意濃縮咖啡", "エスプレッソデスク");
+        rec: ("胡桃木桌面与深夜专注书房，44% 醇厚咖啡暖棕静态柔光、柔和护眼零眩光", "Rich walnut-and-espresso tungsten glow at 44% static brightness—cozy, warm, and flicker-free", "胡桃木桌面與深夜專注書房，44% 醇厚咖啡暖棕靜態柔光、柔和護眼零眩光", "木目デスクや深夜の書斎に寄り添う 44% 暖色ブラウン。ちらつき無しで穏やかに点灯します");
+        tip: ("请开启 Gamma 2.2 还原醇厚焦糖暖色，暗房写作或编程时 36–46% 亮度最舒适", "Enable Gamma 2.2 to preserve rich espresso warmth; 36–46% is the sweet spot for late-night focus", "請開啟 Gamma 2.2 還原醇厚焦糖暖色，暗房寫作或開發時 36–46% 亮度最舒適", "ガンマ 2.2 オンで深みのあるエスプレッソ色を実現。深夜作業は輝度 36–46% が快適です");
+    "nordic-linen" => WorkFocus, Static, ["#F5EFE6", "#E2D9C8", "#78716C"], &["Nordic", "Minimal", "Cozy Desk"], (50, 20, 100, 0, 92);
+        name: ("北欧亚麻白", "Nordic Linen", "北歐亞麻白", "ノルディックリネン");
+        rec: ("白色极简机箱与自然日光工作台，50% 4000K 亚麻柔白常亮清爽不泛蓝", "Soft 4000K unbleached linen white at 50%—flattering inside Snow-White builds with zero blue harshness", "白色極簡機殼與自然日光工作台，50% 4000K 亞麻柔白恆亮清爽不泛藍", "白筐体と明るい作業デスク向け 4000K リネンホワイト。青みのない 50% 静止光で目に優しい設計");
+        tip: ("静态柔和常亮能自然提亮白色硬件细节，又不抢占屏幕视觉重心，全天耐看舒适", "Serene static illumination gently highlights white hardware details without competing with your display", "靜態柔和恆亮能自然提亮白色硬體細節，又不搶佔螢幕視覺重心，全天耐看舒適", "穏やかな静止光が白いパーツの造形を優しく照らし、画面への集中を保ちます");
+    "champagne-studio" => WorkFocus, AuroraSilk, ["#FDE6B8", "#D4AF37", "#423012"], &["Cozy Desk", "Minimal"], (54, 20, 86, 16, 90);
+        name: ("香槟工作室", "Champagne Studio", "香檳工作室", "シャンパンスタジオ");
+        rec: ("设计工作室与质感金属主机，54% 低调香槟流金以 20% 极缓丝绸流淌", "Refined creator studio lighting—54% champagne silk drifting serenely at 20% speed on white or black cases", "設計工作室與質感金屬主機，54% 低調香檳流金以 20% 極緩絲綢流淌", "クリエイター環境向けの上品なシャンパンゴールド。輝度 54%・速度 20% で静かに揺らめきます");
+        tip: ("90% 柔和度配合 Gamma 2.2 呈现奢华香槟金属光泽，白铝与黑金主机皆百搭", "90% Smoothness with Gamma 2.2 yields true metallic champagne on both silver-white and obsidian rigs", "90% 柔和度配合 Gamma 2.2 呈現奢華香檳金屬光澤，白鋁與黑金主機皆百搭", "なめらかさ 90%＋ガンマ 2.2 で上品な金属光沢を再現。白アルミ・黒金どちらの筐体にも好相性");
+    "graphite-focus" => Minimal, Static, ["#CBD5E1", "#64748B", "#0F172A"], &["Stealth", "Minimal"], (34, 15, 100, 0, 92);
+        name: ("石墨专注灰", "Graphite Focus", "石墨專注灰", "グラファイト集中");
+        rec: ("全黑低调静音主力机，34% 冷静石墨银灰静态勾勒机箱结构零干扰", "Monochrome architectural minimalism—34% graphite silver static glow for sleek obsidian builds", "全黑低調靜音主力機，34% 冷靜石墨銀灰靜態勾勒機殼結構零干擾", "ブラック構成の建築的な静けさ。34% のグラファイト銀灰が筐体ラインを控えめに浮かび上がらせます");
+        tip: ("静态微光几乎无屏幕反光，深夜需要更隐匿时可直接压至 20–25% 亮度", "Subtle static sheen with near-zero reflection—trim down to 20–25% for pure stealth nights", "靜態微光幾乎無螢幕反光，深夜需要更隱匿時可直接壓至 20–25% 亮度", "映り込み極小の静かな単色光。さらに控えめにしたい深夜は輝度 20–25% が最適です");
+
+    // 107..=110: Rich Dual-Zone Fan+GPU contrasting showcase scenes
+    "dual-glacier-magma" => Gaming, PlasmaFlow, ["#E0F7FF", "#38BDF8", "#0C2D48"], &["Nordic", "Cyberpunk", "GPU"], (76, 36, 92, 18, 84), gpu_effect_override: Some(gpu_override!(CyberFire, ["#FDE047", "#F97316", "#3B0A02"], (90, 44, 108, 14, 66)));
+        name: ("冰川熔岩双区", "Glacier & Magma Dual", "冰川熔岩雙區", "氷河＆マグマ双極");
+        rec: ("风扇冰白苍蓝液态流光配显卡炽金熔岩火焰，雪白与黑曜主机皆可演绎冷热交锋", "Frost-white & glacier plasma fans colliding with an erupting molten-magma GPU—striking in light or dark cases", "風扇冰白蒼藍液態流光配顯示卡熾金熔岩火焰，雪白與黑曜主機皆可演繹冷熱交鋒", "氷白プラズマのケースファンと灼熱マグマの GPU を対比。白筐体でも黒筐体でも圧巻の対比美");
+        tip: ("应用后自动开启双区独立控制，冷峻冰川风扇托起 90% 高能熔岩显卡成为全场核心", "Activates dual-zone automatically—calm glacier fans frame the blazing 90% magma GPU focal point", "套用後自動開啟雙區獨立控制，冷峻冰川風扇托起 90% 高能熔岩顯示卡成為全場核心", "自動でデュアルゾーン制御を有効化。冷徹な氷ファンの中央で 90% 輝度の溶岩 GPU が燃え上がります");
+    "dual-sakura-midnight" => Ambient, AuroraSilk, ["#FFC2D4", "#F472B6", "#4A0E2E"], &["Nature", "Cozy Desk", "GPU"], (72, 24, 90, 0, 88), gpu_effect_override: Some(gpu_override!(Starlight, ["#E0E7FF", "#818CF8", "#0B1026"], (82, 24, 100, 0, 74)));
+        name: ("夜樱星夜双区", "Sakura & Midnight Dual", "夜櫻星夜雙區", "夜桜＆ミッドナイト");
+        rec: ("机箱风扇樱粉柔雾丝绸环绕，显卡灯条化作午夜靛蓝星尘微闪点缀中央", "Blossom-pink Aurora Silk fans framing a shimmering midnight-indigo starlight GPU centerpiece", "機殼風扇櫻粉柔霧絲綢環繞，顯示卡燈條化作午夜靛藍星塵微閃點綴中央", "桜ピンクのオーロラファンが、深藍に星屑が瞬くミッドナイト GPU を優美に引き立てます");
+        tip: ("风扇与显卡共享 24% 优雅节拍与 0% 同步相位，兼具日系柔美与深邃夜空层次", "Fans and GPU share a serene 24% tempo and 0% lockstep phase—dreamy on both white and black builds", "風扇與顯示卡共享 24% 優雅節拍與 0% 同步相位，兼具日系柔美與深邃夜空層次", "ファンと GPU が速度 24%・位相差 0% で調和し、夜桜と星空の奥行きある世界観を描きます");
+    "dual-emerald-gold" => Ambient, AuroraSilk, ["#34D399", "#059669", "#05261C"], &["Nature", "Cozy Desk", "GPU"], (74, 24, 88, 0, 86), gpu_effect_override: Some(gpu_override!(Breathing, ["#FFE8A3", "#D4AF37", "#362506"], (84, 24, 96, 0, 90)));
+        name: ("祖母绿鎏金双区", "Emerald & Gold Dual", "祖母綠鎏金雙區", "エメラルド＆ゴールド");
+        rec: ("轻奢复古祖母绿风扇丝绸衬托香槟鎏金显卡缓息，展厅级高级撞色", "Luxury emerald silk case fans elevating a breathing champagne-gold GPU bar for showroom polish", "輕奢復古祖母綠風扇絲綢襯托香檳鎏金顯示卡緩息，展廳級高級撞色", "気品あるエメラルドファンにシャンパンゴールド GPU の呼吸光を重ねたラグジュアリー双極配色");
+        tip: ("开启 Gamma 2.2 可让祖母绿深影与香槟鎏金同样饱满通透，木纹与黑金机箱绝配", "Keep Gamma 2.2 on so deep emerald and champagne gold stay rich—ideal for wood-trim and dark rigs", "開啟 Gamma 2.2 可讓祖母綠深影與香檳鎏金同樣飽滿通透，木紋與黑金機殼絕配", "ガンマ 2.2 オンで深い緑と黄金の質感が格別。木目調パネルや黒金ビルドに極上の品格を添えます");
+    "dual-cobalt-amber" => Gaming, GradientFlow, ["#60A5FA", "#1D4ED8", "#091330"], &["Cyberpunk", "Nordic", "GPU"], (78, 38, 96, 0, 80), gpu_effect_override: Some(gpu_override!(NeonPulse, ["#FBBF24", "#F97316", "#2E1202"], (90, 38, 106, 0, 62)));
+        name: ("钴蓝琥珀双区", "Cobalt & Amber Dual", "鈷藍琥珀雙區", "コバルト＆アンバー");
+        rec: ("深钴蓝机箱流光包裹炽热琥珀金显卡脉冲，高对比冷暖张力尽显硬核质感", "Deep cobalt-blue sweeping fans contrasted against punchy amber-gold GPU neon pulses", "深鈷藍機殼流光包裹熾熱琥珀金顯示卡脈衝，高對比冷暖張力盡顯硬核質感", "深いコバルトブルーのファン流光に、鮮烈なアンバーゴールドの GPU パルスが映える硬派構成");
+        tip: ("蓝橙互补色视觉层次极强，双区 38% 同步节奏让整机在动感与秩序间完美平衡", "Complementary cobalt and amber create instant depth while matched 38% speed keeps motion cohesive", "藍橙互補色視覺層次極強，雙區 38% 同步節奏讓整機在動感與秩序間完美平衡", "青と橙の補色対比が際立ち、両ゾーン速度 38% の統一テンポで躍動感と秩序を両立します");
+
+    // 111..=128: Additional GPU-Exclusive RTX lightbar scenes (total 50 GPU exclusives)
+    "gpu-snow-pearl-rtx" => Gpu, Static, ["#F8FBFF", "#DCE8F7", "#64748B"], &["GPU", "Nordic", "Minimal"], (66, 20, 100, 0, 92), gpu_only: true;
+        name: ("雪域珍珠 RTX", "Snow Pearl RTX", "雪域珍珠 RTX", "スノーパール RTX");
+        rec: ("专为白色海景房与纯白 RTX 显卡精调，66% 珍珠雪白常亮勾勒纤净散热装甲", "Tailored for Snow-White builds & white RTX shrouds—66% pearlescent static glow with crisp clarity", "專為白色海景房與純白 RTX 顯示卡精調，66% 珍珠雪白恆亮勾勒纖淨散熱裝甲", "ホワイト筐体と白 RTX カード専用設計。66% の真珠ホワイト単色光が造形を美しく際立たせます");
+        tip: ("纯净珍珠白常亮不发蓝不发黄；搭配浅色风冷或水冷冷头浑然一体", "Pure neutral pearl white static glow without tint—blends seamlessly into all-white showcase rigs", "純淨珍珠白恆亮不發藍不發黃；搭配淺色風冷或水冷冷頭渾然一體", "黄ばみや青みのない純粋な真珠ホワイト静止点灯。白基調パーツと完璧に調和します");
+    "gpu-stealth-obsidian-rtx" => Gpu, Static, ["#475569", "#1E293B", "#090D16"], &["GPU", "Stealth", "Minimal"], (26, 15, 100, 0, 94), gpu_only: true;
+        name: ("隐匿黑曜 RTX", "Stealth Obsidian RTX", "隱匿黑曜 RTX", "ステルス黒曜 RTX");
+        rec: ("黑化静音旗舰主机专享，26% 哑光黑曜石微光低调点亮 RTX 侧标绝不抢镜", "Ultra-understated 26% matte obsidian static sheen that outlines your RTX logo with zero screen glare", "黑化靜音旗艦主機專享，26% 啞光黑曜石微光低調點亮 RTX 側標絕不搶鏡", "漆黒の静音マシン向け。26% のマット黒曜光が RTX ロゴだけを静かに浮かび上がらせます");
+        tip: ("低亮静态常亮毫无闪烁干扰，非常适合关灯沉浸游戏与 OLED 桌面", "Flicker-free low-luminance static glow—crafted for dark-room OLED gaming where bright logos distract", "低亮靜態恆亮毫無閃爍干擾，非常適合關燈沉浸遊戲與 OLED 桌面", "ちらつき無しの控えめな静止光。暗室での OLED ゲームや映画鑑賞でも映り込みを抑えます");
+    "gpu-founders-copper-rtx" => Gpu, Breathing, ["#FDBA74", "#C26D3A", "#2C1308"], &["GPU", "Cozy Desk", "Minimal"], (72, 22, 100, 0, 90), gpu_only: true;
+        name: ("公版赤铜 RTX", "Founders Copper RTX", "公版赤銅 RTX", "ファウンダーズ銅 RTX");
+        rec: ("致敬精密热管与金属阳极工艺，温润赤铜与古铜暗影在显卡灯条间沉稳呼吸", "Inspired by precision copper heatpipes—warm brushed copper breathing gently across your RTX bar", "致敬精密熱管與金屬陽極工藝，溫潤赤銅與古銅暗影在顯示卡燈條間沉穩呼吸", "精密な銅ヒートパイプに着想を得た金属質感。温かな赤銅とブロンズが滑らかに呼吸します");
+        tip: ("开启 Gamma 2.2 让赤铜光泽醇厚不偏橙，搭配黑化或胡桃木主机质感出众", "Keep Gamma 2.2 on for authentic anodized copper warmth—pairs effortlessly with dark or walnut rigs", "開啟 Gamma 2.2 讓赤銅光澤醇厚不偏橙，搭配黑化或胡桃木主機質感出眾", "ガンマ 2.2 オンで上品なブロンズ発色に。ブラック筐体や木製デスクと抜群の相性です");
+    "gpu-mint-vapor-rtx" => Gpu, AuroraSilk, ["#5EEAD4", "#99F6E4", "#0F3D3E"], &["GPU", "Nordic", "Vaporwave"], (76, 28, 92, 14, 86), gpu_only: true;
+        name: ("薄荷蒸汽 RTX", "Mint Vapor RTX", "薄荷蒸汽 RTX", "ミントヴェイパー RTX");
+        rec: ("清爽薄荷青与冰雾白绿丝绸流光，让白色或银灰显卡灯条如冰镇苏打般通透", "Airy mint-vapor silk drifting smoothly across the GPU bar—crisp on both Snow-White and dark shrouds", "清爽薄荷青與冰霧白綠絲綢流光，讓白色或銀灰顯示卡燈條如冰鎮蘇打般通透", "爽やかなミントと氷霧グリーンが流れる RTX 専用演出。白・黒どちらの GPU にも軽やかに映えます");
+        tip: ("76% 亮度与 86% 柔和度保留薄荷清透感，与冷白或青色风扇搭配浑然天成", "76% brightness and 86% Smoothness keep mint airy and translucent beside white or cyan case fans", "76% 亮度與 86% 柔和度保留薄荷清透感，與冷白或青色風扇搭配渾然天成", "輝度 76%・なめらかさ 86% で透明感あるミント発色に。白やシアン系ファンと好相性です");
+    "gpu-electric-violet-rtx" => Gpu, NeonPulse, ["#C084FC", "#9333EA", "#1B0736"], &["GPU", "Cyberpunk", "Vaporwave"], (88, 46, 106, 0, 56), gpu_only: true;
+        name: ("电光紫罗兰 RTX", "Electric Violet RTX", "電光紫羅蘭 RTX", "エレクトリック紫 RTX");
+        rec: ("高能电光紫与深罗兰脉冲跃动，为暗黑赛博显卡灯条注入锋利科幻能量", "High-voltage electric violet and deep purple pulses igniting your RTX shroud with crisp cyber punch", "高能電光紫與深羅蘭脈衝躍動，為暗黑賽博顯示卡燈條注入鋒利科幻能量", "鮮烈なエレクトリックバイオレットのパルス発光。ダーク系 RTX に鋭いサイバー存在感を宿します");
+        tip: ("56% 柔和度带来干脆脉冲张力，点击「同步全机」可瞬间将整机变为电紫战舰", "56% Smoothness keeps pulses sharp and energetic; click Sync All anytime to match the whole case", "56% 柔和度帶來乾脆脈衝張力，點擊「同步全機」可瞬間將整機變為電紫戰艦", "なめらかさ 56% でキレのある鼓動を演出。「全同期」を押せば筐体全体を一瞬で統一できます");
+    "gpu-rtx-solar-flare" => Gpu, Comet, ["#FEF08A", "#F97316", "#3B0A02"], &["GPU", "Cyberpunk"], (90, 54, 108, 0, 54), gpu_only: true;
+        name: ("烈日耀斑 RTX", "Solar Flare RTX", "烈日耀斑 RTX", "ソーラーフレア RTX");
+        rec: ("日冕炽金与熔橙彗星高速划过显卡长灯带，展现旗舰卡澎湃算力爆发感", "Blazing solar-gold and fiery-orange comet sweeping at 54% speed along your RTX lightbar", "日冕熾金與熔橙彗星高速劃過顯示卡長燈帶，展現旗艦卡澎湃算力爆發感", "灼熱の太陽ゴールドと炎オレンジの彗星が RTX ライトバーを高速で駆け抜ける高出力演出");
+        tip: ("配合低调暗色风扇可打造极具焦点感的显卡核心光轨，开启反转可改变彗星扫掠方向", "Stands out vividly against dark fans; toggle Reverse to flip the solar comet travel direction", "配合低調暗色風扇可打造極具焦點感的顯示卡核心光軌，開啟反轉可改變彗星掃掠方向", "暗めのファンと合わせると GPU が主役として際立ちます。流れ反転で彗星方向も変更可能です");
+    "gpu-arctic-pulse-rtx" => Gpu, NeonPulse, ["#E0F7FF", "#38BDF8", "#0A1E3D"], &["GPU", "Nordic"], (84, 42, 104, 0, 62), gpu_only: true;
+        name: ("极地脉冲 RTX", "Arctic Pulse RTX", "極地脈衝 RTX", "アークティック RTX");
+        rec: ("冰川雪白与极地天蓝双色节奏脉动，黑白双色 RTX 旗舰卡皆显冷静锋芒", "Glacier-white and arctic-blue pulses giving your RTX card a crisp, sub-zero flagship signature", "冰川雪白與極地天藍雙色節奏脈動，黑白雙色 RTX 旗艦卡皆顯冷靜鋒芒", "氷河ホワイトと極地ブルーのクリアなパルス。白・黒どちらの RTX カードにも冴えわたります");
+        tip: ("42% 节奏张弛有度不急促，62% 柔和度兼顾冰晶锐度与顺滑回落", "42% tempo feels poised and powerful while 62% Smoothness balances crisp peaks with silky decay", "42% 節奏張弛有度不急促，62% 柔和度兼顧冰晶銳度與順滑回落", "速度 42% の落ち着いた鼓動となめらかさ 62% で、氷の鋭さと上品な余韻を両立しています");
+    "gpu-cherry-blossom-rtx" => Gpu, AuroraSilk, ["#FFD6E0", "#F472B6", "#4A0E2E"], &["GPU", "Cozy Desk", "Nature"], (70, 24, 90, 14, 88), gpu_only: true;
+        name: ("樱花绽放 RTX", "Cherry Blossom RTX", "櫻花綻放 RTX", "チェリーブロッサム RTX");
+        rec: ("白色与粉色主题装机显卡点睛，初绽樱粉与深莓紫丝绸在灯条上温润流淌", "Delicate cherry-blossom petals gliding in Aurora Silk—designed to flatter white and pastel RTX builds", "白色與粉色主題裝機顯示卡點睛，初綻櫻粉與深莓紫絲綢在燈條上溫潤流淌", "白・パステル構成の RTX に寄り添う桜シルク演出。淡い花弁色と深紫が優しく揺らめきます");
+        tip: ("70% 亮度与 88% 柔和度让樱粉饱满通透不发白，全天陪伴温柔护眼", "70% brightness and 88% Smoothness preserve creamy sakura color without clipping into plain white", "70% 亮度與 88% 柔和度讓櫻粉飽滿通透不發白，全天陪伴溫柔護眼", "輝度 70%・なめらかさ 88% で白飛びを防ぎ、自然な桜色の艶やかさを一日中楽しめます");
+    "gpu-emerald-viper-rtx" => Gpu, NeonPulse, ["#4ADE80", "#10B981", "#042616"], &["GPU", "Cyberpunk", "Nature"], (86, 48, 108, 0, 54), gpu_only: true;
+        name: ("翡翠蝰蛇 RTX", "Emerald Viper RTX", "翡翠蝰蛇 RTX", "エメラルド毒蛇 RTX");
+        rec: ("高对比毒液翡翠与电绿脉动，在深黑显卡散热器上释放凌厉性能锋芒", "Razor-bright emerald and vibrant green pulses engineered for high-contrast black RTX builds", "高對比毒液翡翠與電綠脈動，在深黑顯示卡散熱器上釋放凌厲效能鋒芒", "鋭いエメラルドと鮮やかなグリーンの高速パルス。漆黒 RTX クーラーに精悍な迫力を与えます");
+        tip: ("54% 柔和度塑造凌厉绿光脉冲，夜间可下调亮度至 65% 依然饱和鲜亮", "54% Smoothness keeps every strike sharp; dim to 65% at night while keeping vivid emerald punch", "54% 柔和度塑造凌厲綠光脈衝，夜間可下調亮度至 65% 依然飽和鮮亮", "なめらかさ 54% でエッジの効いた発光に。夜間は輝度 65% に落としても鮮やかさを維持します");
+    "gpu-cobalt-plasma-rtx" => Gpu, PlasmaFlow, ["#60A5FA", "#2563EB", "#091438"], &["GPU", "Cyberpunk", "Nordic"], (84, 32, 94, 14, 82), gpu_only: true;
+        name: ("钴蓝等离子 RTX", "Cobalt Plasma RTX", "鈷藍電漿 RTX", "コバルトプラズマ RTX");
+        rec: ("高能天蓝、钴蓝与深海蓝液态等离子涌动，赋予 RTX 灯带水冷般深邃质感", "Fluid sky-to-cobalt plasma waves surging smoothly along your RTX bar with liquid-cooled poise", "高能天藍、鈷藍與深海藍液態電漿湧動，賦予 RTX 燈帶水冷般深邃質感", "空青とコバルトブルーの液態プラズマが揺らめく GPU 専用光。水冷機のような冷却美を演出します");
+        tip: ("82% 柔和度让深浅钴蓝无缝融合，单灯与多段长灯带显卡皆显高级流动感", "82% Smoothness blends cobalt layers seamlessly across both 1-LED badges and multi-LED GPU strips", "82% 柔和度讓深淺鈷藍無縫融合，單燈與多段長燈帶顯示卡皆顯高級流動感", "なめらかさ 82% で単灯ロゴから長尺ライトバーまで滑らかな深青グラデーションを描きます");
+    "gpu-deep-sea-teal-rtx" => Gpu, AuroraSilk, ["#2DD4BF", "#0E7490", "#041E28"], &["GPU", "Nature", "Nordic"], (76, 26, 90, 14, 86), gpu_only: true;
+        name: ("深海碧青 RTX", "Deep Sea Teal RTX", "深海碧青 RTX", "ディープティール RTX");
+        rec: ("克制深邃的深海松石青丝绸流光，适合编程工作站与耐看全天候显卡灯效", "Composed abyssal teal Aurora Silk—calm, refined all-day GPU styling for workstations and clean rigs", "克制深邃的深海松石青絲綢流光，適合開發工作站與耐看全天候顯示卡燈效", "落ち着いた深海ティールのオーロラシルク。開発環境や長時間の常用に心地よい気品ある GPU 光");
+        tip: ("26% 舒缓流速与 76% 亮度久看丝毫不累，搭配黑白双色机箱皆显沉静格调", "26% flow pace and 76% brightness stay effortless for hours on either white or obsidian setups", "26% 舒緩流速與 76% 亮度久看絲毫不累，搭配黑白雙色機殼皆顯沉靜格調", "速度 26%・輝度 76% で長時間の作業でも視界を邪魔せず、白黒どちらの筐体にも洗練をもたらします");
+    "gpu-sunset-coral-rtx" => Gpu, GradientFlow, ["#FF8A65", "#F43F5E", "#3B0A1F"], &["GPU", "Cozy Desk", "Vaporwave"], (82, 34, 96, 16, 80), gpu_only: true;
+        name: ("落日珊瑚 RTX", "Sunset Coral RTX", "落日珊瑚 RTX", "サンセット珊瑚 RTX");
+        rec: ("暖调珊瑚橙与玫瑰红落日梯度流光，为冷峻金属显卡增添一抹日落温情", "Warm tropical coral and sunset rose flowing smoothly along your RTX strip to soften dark armor", "暖調珊瑚橙與玫瑰紅落日梯度流光，為冷峻金屬顯示卡增添一抹日落溫情", "温かな珊瑚オレンジと夕焼けローズが流れる RTX 光。無骨な金属シュラウドに華やぎを添えます");
+        tip: ("与冷白、暖木或暗影风扇混搭都极具层次感，波纹密度 96% 恰好展示完整暖色过渡", "Pairs gracefully with cool white, warm wood, or stealth fans; 96% Scale shows the full coral arc", "與冷白、暖木或暗影風扇混搭都極具層次感，波紋密度 96% 恰好展示完整暖色過渡", "白・木目・ステルス系ファンと相性抜群。スケール 96% で珊瑚から夕紅への美しい帯が広がります");
+    "gpu-amber-beacon-rtx" => Gpu, Breathing, ["#FBBF24", "#D97706", "#2B1503"], &["GPU", "Cozy Desk", "Stealth"], (74, 24, 100, 0, 88), gpu_only: true;
+        name: ("琥珀信标 RTX", "Amber Beacon RTX", "琥珀信標 RTX", "アンバービーコン RTX");
+        rec: ("黑金与工业极客风显卡专属，温暖琥珀金如精密仪表信标般沉稳吐纳", "Precision amber beacon breathing gently across matte-black or gold-trimmed RTX graphics cards", "黑金與工業極客風顯示卡專屬，溫暖琥珀金如精密儀表信標般沉穩吐納", "精密計器の灯火のようなアンバー呼吸光。黒金構成やインダストリアル系 GPU に渋く映えます");
+        tip: ("88% 柔和度让明暗呼吸如机械腕表般优雅，开启 Gamma 2.2 确保琥珀色醇正饱满", "88% Smoothness delivers a poised mechanical pulse; keep Gamma 2.2 on for rich, true amber tone", "88% 柔和度讓明暗呼吸如機械腕錶般優雅，開啟 Gamma 2.2 確保琥珀色醇正飽滿", "なめらかさ 88% で重厚な呼吸リズムに。ガンマ 2.2 オンで濁りのない純粋な琥珀色を発色します");
+    "gpu-quantum-cyan-rtx" => Gpu, Comet, ["#A5F3FC", "#06B6D4", "#062030"], &["GPU", "Cyberpunk", "Nordic"], (88, 52, 106, 0, 56), gpu_only: true;
+        name: ("量子电青 RTX", "Quantum Cyan RTX", "量子電青 RTX", "クォンタム青 RTX");
+        rec: ("量子冰青与电光蓝彗星光束沿显卡高速滑过，兼具未来感与清冽冷调", "Sleek quantum-cyan light comet streaking briskly along your RTX lightbar with cool sci-fi precision", "量子冰青與電光藍彗星光束沿顯示卡高速滑過，兼具未來感與清冽冷調", "量子シアンと氷青の彗星が RTX バーを鋭く駆け抜ける未来感あふれるライト演出");
+        tip: ("长条形多珠 RTX 灯带效果尤为立体；调高柔和度至 72% 可获得更绵长的量子尾光", "Shines on multi-LED RTX strips; raise Smoothness to 72% for a longer, silkier quantum tail", "長條形多珠 RTX 燈帶效果尤為立體；調高柔和度至 72% 可獲得更綿長的量子尾光", "多灯 RTX ライトバーで抜群の立体感。なめらかさ 72% に上げると光の尾がさらに美しく伸びます");
+    "gpu-neon-acid-rtx" => Gpu, NeonPulse, ["#BEF264", "#22C55E", "#06240D"], &["GPU", "Cyberpunk"], (88, 50, 110, 0, 52), gpu_only: true;
+        name: ("霓虹酸绿 RTX", "Neon Acid RTX", "霓虹酸綠 RTX", "ネオンアシッド RTX");
+        rec: ("极具攻击性的霓虹酸黄绿与电光绿脉冲，点燃暗黑电竞主机显卡视觉重心", "Electric acid-lime and neon green pulses built to dominate dark-glass gaming RTX showcases", "極具攻擊性的霓虹酸黃綠與電光綠脈衝，點燃暗黑電競主機顯示卡視覺重心", "鮮烈なアシッドライムとネオングリーンの鼓動。スモークガラス越しに圧倒的な存在感を放ちます");
+        tip: ("与黑曜隐匿风扇搭配反差感拉满；想要更凌厉的节奏可将柔和度微调至 40%", "Maximum contrast paired with Obsidian Stealth fans; drop Smoothness to 40% for an even snappier hit", "與黑曜隱匿風扇搭配反差感拉滿；想要更凌厲的節奏可將柔和度微調至 40%", "黒曜ステルスファンとの対比が強烈。さらに鋭い閃光にしたい時はなめらかさ 40% が目安です");
+    "gpu-rtx-thermal-guard" => Gpu, TemperatureSync, ["#38BDF8", "#FBBF24", "#EF4444"], &["GPU", "Reactive"], (84, 34, 100, 0, 84), cool_c: 36, hot_c: 82, gpu_only: true;
+        name: ("RTX 温控护盾", "RTX Thermal Guard", "RTX 溫控護盾", "RTX サーマルガード");
+        rec: ("显卡独立 NVML 实时温度护盾：36°C 清凉天蓝 → 59°C 暖琥珀 → 82°C 警示绯红", "Dedicated NVML thermal guard on your GPU bar: 36°C cool sky → 59°C warm amber → 82°C red alert", "顯示卡獨立 NVML 即時溫度護盾：36°C 清涼天藍 → 59°C 暖琥珀 → 82°C 警示緋紅", "GPU 単体の NVML 温度監視バー。36°C 涼青 → 59°C 琥珀 → 82°C 警告レッドへ滑らかに変化");
+        tip: ("机箱风扇可自由保留任意审美主题，仅凭显卡灯条色彩即可直觉掌控核心温升", "Keeps your case fans free for any aesthetic while your RTX bar quietly monitors live core thermals", "機殼風扇可自由保留任意審美主題，僅憑顯示卡燈條色彩即可直覺掌控核心溫升", "ケースファンの美観を崩さず、GPU バーの色変化だけでゲームや描画中の発熱を直感監視できます");
+    "gpu-rtx-bass-pulse" => Gpu, AudioReactive, ["#38BDF8", "#C084FC", "#F43F5E"], &["GPU", "Reactive", "Cyberpunk"], (90, 60, 100, 0, 62), audio_sensitivity: 120, gpu_only: true;
+        name: ("RTX 低音脉动", "RTX Bass Pulse", "RTX 低音脈動", "RTX ベースパルス");
+        rec: ("听歌追剧不扰整机：仅让 RTX 显卡灯条随低音鼓点绽放天蓝、电紫与玫瑰声浪", "Styles only your RTX lightbar as a punchy sky-violet-rose WASAPI bass pulse while fans stay serene", "聽歌追劇不擾整機：僅讓 RTX 顯示卡燈條隨低音鼓點綻放天藍、電紫與玫瑰聲浪", "ケースファンを保ったまま、RTX バーだけを空青・電紫・ローズの低音ビート連動メーター化");
+        tip: ("预设 120% 音频灵敏度在中等桌面音量下跃动灵敏，静音时自动保持柔和低亮待机光", "120% gain responds briskly at everyday speaker volumes and rests in a soft ambient glow when silent", "預設 120% 音訊靈敏度在中等桌面音量下躍動靈敏，靜音時自動保持柔和低亮待機光", "感度 120% で普段のスピーカー音量でも軽快に反応。無音時は穏やかな待機微光を保ちます");
+    "gpu-monochrome-silver-rtx" => Gpu, Breathing, ["#F1F5F9", "#94A3B8", "#1E293B"], &["GPU", "Minimal", "Nordic"], (60, 20, 100, 0, 92), gpu_only: true;
+        name: ("单色银霜 RTX", "Monochrome Silver RTX", "單色銀霜 RTX", "モノクロ銀霜 RTX");
+        rec: ("建筑级单色银霜与铂金灰缓息，完美契合雪白海景房、银铝创作者与黑化旗舰卡", "Architectural silver-to-platinum breathing—effortlessly elevates Snow-White, silver, and obsidian RTX builds", "建築級單色銀霜與鉑金灰緩息，完美契合雪白海景房、銀鋁創作者與黑化旗艦卡", "建築美のような銀霜とプラチナグレーの呼吸光。白・アルミ・黒すべての RTX 構成に調和します");
+        tip: ("60% 亮度与 92% 柔和度呈现温润金属呼吸质感，是零色偏百搭显卡灯效之选", "60% brightness and 92% Smoothness give refined metallic breathing—a zero-color-cast universal classic", "60% 亮度與 92% 柔和度呈現溫潤金屬呼吸質感，是零色偏百搭顯示卡燈效之選", "輝度 60%・なめらかさ 92% で上質な金属光沢の呼吸を実現。色被りゼロの万能定番シーンです");
 }
 
 /// 8 practical scenario-based one-click setup recipes for the Interactive Lighting Guide.
@@ -1057,7 +1237,7 @@ pub const PARAMETER_TIPS: &[ParameterTip] = &[
 // Catalog Lookup & Conversion Helpers
 // ===========================================================================
 
-/// Materialize all 86 curated built-in presets for `AppConfig`.
+/// Materialize all 128 curated built-in presets for `AppConfig`.
 pub fn all_builtin_presets() -> Vec<Preset> {
     PRESET_CATALOG.iter().map(PresetMeta::preset).collect()
 }
@@ -1075,17 +1255,17 @@ pub fn presets_for_scenario(scenario: PresetScenario) -> Vec<&'static PresetMeta
         .collect()
 }
 
-/// Return all 32 curated GPU-Exclusive presets (`gpu_only == true`).
+/// Return all 50 curated GPU-Exclusive presets (`gpu_only == true`).
 pub fn gpu_presets() -> Vec<&'static PresetMeta> {
     PRESET_CATALOG.iter().filter(|meta| meta.gpu_only).collect()
 }
 
-/// Returns `true` if `id` is one of the 86 curated built-in catalog preset IDs.
+/// Returns `true` if `id` is one of the 128 curated built-in catalog preset IDs.
 pub fn is_builtin_preset_id(id: &str) -> bool {
     BUILTIN_PRESET_IDS.contains(&id)
 }
 
-/// Resolve the localized display name for any of the 86 built-in catalog presets,
+/// Resolve the localized display name for any of the 128 built-in catalog presets,
 /// falling back to `fallback` for user-created custom or legacy presets.
 pub fn localized_preset_name<'a>(
     lang: ResolvedLang,
@@ -1187,10 +1367,18 @@ mod tests {
     }
 
     #[test]
-    fn catalog_has_86_unique_presets_and_preserves_all_50_original_ids() {
-        assert_eq!(PRESET_CATALOG.len(), 86);
-        assert_eq!(BUILTIN_PRESET_IDS.len(), 86);
+    fn catalog_has_128_unique_presets_and_preserves_all_86_original_ids() {
+        assert_eq!(PRESET_CATALOG.len(), 128);
+        assert_eq!(BUILTIN_PRESET_IDS.len(), 128);
         assert_eq!(LEGACY_V2_PRESET_IDS.len(), 12);
+        assert_eq!(
+            PRESET_CATALOG.iter().filter(|meta| !meta.gpu_only).count(),
+            78
+        );
+        assert_eq!(
+            PRESET_CATALOG.iter().filter(|meta| meta.gpu_only).count(),
+            50
+        );
 
         let mut seen = HashSet::new();
         for (idx, meta) in PRESET_CATALOG.iter().enumerate() {
@@ -1380,6 +1568,10 @@ mod tests {
             "dual-stealth-emerald",
             "dual-sunset-cyber",
             "dual-white-gold",
+            "dual-glacier-magma",
+            "dual-sakura-midnight",
+            "dual-emerald-gold",
+            "dual-cobalt-amber",
         ] {
             let meta = find_preset_meta(dual_id).unwrap();
             assert!(!meta.gpu_only, "{dual_id} must not be gpu_only");
@@ -1389,9 +1581,35 @@ mod tests {
             );
         }
 
+        // Spot-check expanded showcase presets (`86..128`)
+        let pearl = find_preset_meta("glacier-pearl-white").unwrap();
+        assert_eq!(pearl.scenario, PresetScenario::WorkFocus);
+        assert_eq!(pearl.mode, EffectMode::Static);
+        assert!(!pearl.gpu_only);
+
+        let laser = find_preset_meta("synthwave-laser").unwrap();
+        assert_eq!(laser.scenario, PresetScenario::Reactive);
+        assert_eq!(laser.mode, EffectMode::AudioReactive);
+        assert_eq!(laser.zone_phase, 0);
+
+        let snow_rtx = find_preset_meta("gpu-snow-pearl-rtx").unwrap();
+        assert!(snow_rtx.gpu_only);
+        assert_eq!(snow_rtx.scenario, PresetScenario::Gpu);
+        assert_eq!(snow_rtx.mode, EffectMode::Static);
+
+        let guard_rtx = find_preset_meta("gpu-rtx-thermal-guard").unwrap();
+        assert!(guard_rtx.gpu_only);
+        assert_eq!(guard_rtx.mode, EffectMode::TemperatureSync);
+        assert_eq!(guard_rtx.zone_phase, 0);
+
+        let bass_rtx = find_preset_meta("gpu-rtx-bass-pulse").unwrap();
+        assert!(bass_rtx.gpu_only);
+        assert_eq!(bass_rtx.mode, EffectMode::AudioReactive);
+        assert_eq!(bass_rtx.zone_phase, 0);
+
         // Materialized `Vec<Preset>` matches catalog count and dual-zone / gpu_only rules
         let materialized = all_builtin_presets();
-        assert_eq!(materialized.len(), 86);
+        assert_eq!(materialized.len(), 128);
         for (preset, meta) in materialized.iter().zip(PRESET_CATALOG.iter()) {
             assert_eq!(preset.id, meta.id);
             assert_eq!(preset.name, meta.name(ResolvedLang::EnUs));
@@ -1412,7 +1630,7 @@ mod tests {
     #[test]
     fn gpu_exclusives_and_quick_gpu_strip_are_complete_and_tuned() {
         let gpus = gpu_presets();
-        assert_eq!(gpus.len(), 32);
+        assert_eq!(gpus.len(), 50);
         assert_eq!(presets_for_scenario(PresetScenario::Gpu), gpus);
 
         for meta in &gpus {
@@ -1471,7 +1689,7 @@ mod tests {
     }
 
     #[test]
-    fn all_86_presets_have_valid_hex_palettes_params_and_4_language_copy() {
+    fn all_128_presets_have_valid_hex_palettes_params_and_4_language_copy() {
         const CANONICAL_VIBES: &[&str] = &[
             "Cyberpunk",
             "Nordic",
@@ -1555,10 +1773,14 @@ mod tests {
     }
 
     #[test]
-    fn all_7_preset_scenarios_cover_all_86_presets_and_localize_in_4_languages() {
+    fn all_7_preset_scenarios_cover_all_128_presets_and_localize_in_4_languages() {
         assert_eq!(PresetScenario::ALL.len(), 7);
         assert_eq!(PresetScenario::ALL[0], PresetScenario::Gpu);
-        assert_eq!(presets_for_scenario(PresetScenario::Gpu).len(), 32);
+        assert_eq!(presets_for_scenario(PresetScenario::Gpu).len(), 50);
+        assert_eq!(
+            PRESET_CATALOG.iter().filter(|meta| !meta.gpu_only).count(),
+            78
+        );
 
         let mut total_covered = 0usize;
         for &scenario in PresetScenario::ALL {

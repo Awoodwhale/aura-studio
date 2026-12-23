@@ -493,7 +493,14 @@ impl FontPreset {
     ];
 }
 
-/// Global UI font-scale preset persisted in `config.json`.
+/// Minimum global UI font scale percentage supported by the continuous slider.
+pub const FONT_SCALE_MIN_PCT: u16 = 80;
+/// Default global UI font scale percentage.
+pub const FONT_SCALE_DEFAULT_PCT: u16 = 100;
+/// Maximum global UI font scale percentage supported by the continuous slider.
+pub const FONT_SCALE_MAX_PCT: u16 = 135;
+
+/// Global UI font-scale quick preset persisted in `config.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum FontScalePreset {
     Compact,
@@ -526,6 +533,17 @@ impl FontScalePreset {
             FontScalePreset::Standard => 100,
             FontScalePreset::Comfortable => 108,
             FontScalePreset::Large => 115,
+        }
+    }
+
+    /// Match an integer scale percentage back to its exact quick preset, if any.
+    pub const fn from_percent(pct: u16) -> Option<Self> {
+        match pct {
+            92 => Some(FontScalePreset::Compact),
+            100 => Some(FontScalePreset::Standard),
+            108 => Some(FontScalePreset::Comfortable),
+            115 => Some(FontScalePreset::Large),
+            _ => None,
         }
     }
 }
@@ -580,6 +598,9 @@ pub struct AppConfig {
     pub font_preset: FontPreset,
     #[serde(default)]
     pub font_scale: FontScalePreset,
+    /// Optional exact UI font scale percentage (`80..=135`); takes precedence over `font_scale` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_scale_pct: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_font_family: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -626,6 +647,7 @@ impl Default for AppConfig {
             theme: AppTheme::Dark,
             font_preset: FontPreset::ModernSans,
             font_scale: FontScalePreset::Standard,
+            font_scale_pct: None,
             custom_font_family: None,
             custom_font_path: None,
             gamma_correction: true,
@@ -645,6 +667,18 @@ pub fn builtin_presets() -> Vec<Preset> {
 }
 
 impl AppConfig {
+    /// Effective clamped global UI font scale percentage (`80..=135`).
+    pub fn effective_font_scale_pct(&self) -> u16 {
+        self.font_scale_pct
+            .unwrap_or_else(|| self.font_scale.percent())
+            .clamp(FONT_SCALE_MIN_PCT, FONT_SCALE_MAX_PCT)
+    }
+
+    /// Effective global UI font scale multiplier (`0.80..=1.35`).
+    pub fn effective_font_scale_factor(&self) -> f32 {
+        (self.effective_font_scale_pct() as f32) / 100.0
+    }
+
     pub fn config_path() -> PathBuf {
         let base = std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -1242,10 +1276,26 @@ mod tests {
         let loaded = AppConfig::from_json_str(&custom_json).expect("custom font config parses");
         assert_eq!(loaded.font_preset, FontPreset::Custom);
         assert_eq!(loaded.font_scale, FontScalePreset::Comfortable);
+        assert_eq!(loaded.effective_font_scale_pct(), 108);
+        assert!((loaded.effective_font_scale_factor() - 1.08).abs() < 1e-6);
         assert_eq!(loaded.custom_font_family.as_deref(), Some("Inter"));
         assert_eq!(
             loaded.custom_font_path.as_deref(),
             Some(r"C:\Fonts\Inter-Variable.ttf")
         );
+
+        // Continuous slider scale percentage overrides preset and clamps cleanly to 80..=135.
+        let mut slider_cfg = AppConfig::default();
+        slider_cfg.font_scale_pct = Some(124);
+        let slider_loaded =
+            AppConfig::from_json_str(&serde_json::to_string(&slider_cfg).unwrap()).unwrap();
+        assert_eq!(slider_loaded.effective_font_scale_pct(), 124);
+        assert!((slider_loaded.effective_font_scale_factor() - 1.24).abs() < 1e-6);
+        slider_cfg.font_scale_pct = Some(200);
+        assert_eq!(slider_cfg.effective_font_scale_pct(), FONT_SCALE_MAX_PCT);
+        slider_cfg.font_scale_pct = Some(40);
+        assert_eq!(slider_cfg.effective_font_scale_pct(), FONT_SCALE_MIN_PCT);
+        assert_eq!(FontScalePreset::from_percent(108), Some(FontScalePreset::Comfortable));
+        assert_eq!(FontScalePreset::from_percent(124), None);
     }
 }

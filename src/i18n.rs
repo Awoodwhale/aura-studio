@@ -296,11 +296,12 @@ pub enum TextKey {
     TrayQuit,
     TrayGpuPresetsMenu,
 
-    // Primary 4-Section Navigation
+    // Primary 5-Section Navigation
     NavLightingStudio,
     NavPresets,
     NavDevicesFans,
     NavSettings,
+    NavAbout,
 
     // Header, Status & Collapsible Live Preview
     PreviewTitle,
@@ -464,27 +465,55 @@ pub enum TextKey {
     AsusGuardConflict,
     BtnStopAsus,
     AboutDescription,
+    AboutPageSubtitle,
     AboutVersion,
     AboutTagline,
     AboutOpenSourceBadge,
+    AboutBadgeMitLicense,
     AboutBtnGitHub,
     AboutBtnReleases,
     AboutBtnIssues,
     AboutBtnCopyUrl,
     AboutLabelAuthor,
     AboutLabelRepository,
+    AboutLabelLicense,
     AboutLabelRuntime,
     AboutLabelTelemetry,
+    AboutLabelConfigPath,
     AboutArchUserMode,
     AboutArchPawnIo,
+    AboutSectionCapabilities,
     AboutHighlightEngineTitle,
     AboutHighlightEngineBody,
     AboutHighlightSyncTitle,
     AboutHighlightSyncBody,
     AboutHighlight3dTitle,
     AboutHighlight3dBody,
+    AboutHighlightPresetsTitle,
+    AboutHighlightPresetsBody,
+    AboutHighlightCurvesTitle,
+    AboutHighlightCurvesBody,
     AboutHighlightSafeTitle,
     AboutHighlightSafeBody,
+    AboutSectionCompatibility,
+    AboutCompatMbLabel,
+    AboutCompatMbValue,
+    AboutCompatGpuLabel,
+    AboutCompatGpuValue,
+    AboutCompatFanLabel,
+    AboutCompatFanValue,
+    AboutCompatSysLabel,
+    AboutCompatSysValue,
+    AboutSectionProject,
+    AboutSectionTips,
+    AboutTipHotkeyTitle,
+    AboutTipHotkeyBody,
+    AboutTipOrbitTitle,
+    AboutTipOrbitBody,
+    AboutTipSandboxTitle,
+    AboutTipSandboxBody,
+    AboutCommunityTitle,
+    AboutCommunityBody,
 
     // 3D Chassis, Sandbox Preview, Tuning Tutorial, Fan RPMs & Clean Devices
     Preview3dBadge,
@@ -626,6 +655,7 @@ impl TextKey {
         TextKey::NavPresets,
         TextKey::NavDevicesFans,
         TextKey::NavSettings,
+        TextKey::NavAbout,
         TextKey::PreviewTitle,
         TextKey::PreviewCollapse,
         TextKey::PreviewExpand,
@@ -777,27 +807,55 @@ impl TextKey {
         TextKey::AsusGuardConflict,
         TextKey::BtnStopAsus,
         TextKey::AboutDescription,
+        TextKey::AboutPageSubtitle,
         TextKey::AboutVersion,
         TextKey::AboutTagline,
         TextKey::AboutOpenSourceBadge,
+        TextKey::AboutBadgeMitLicense,
         TextKey::AboutBtnGitHub,
         TextKey::AboutBtnReleases,
         TextKey::AboutBtnIssues,
         TextKey::AboutBtnCopyUrl,
         TextKey::AboutLabelAuthor,
         TextKey::AboutLabelRepository,
+        TextKey::AboutLabelLicense,
         TextKey::AboutLabelRuntime,
         TextKey::AboutLabelTelemetry,
+        TextKey::AboutLabelConfigPath,
         TextKey::AboutArchUserMode,
         TextKey::AboutArchPawnIo,
+        TextKey::AboutSectionCapabilities,
         TextKey::AboutHighlightEngineTitle,
         TextKey::AboutHighlightEngineBody,
         TextKey::AboutHighlightSyncTitle,
         TextKey::AboutHighlightSyncBody,
         TextKey::AboutHighlight3dTitle,
         TextKey::AboutHighlight3dBody,
+        TextKey::AboutHighlightPresetsTitle,
+        TextKey::AboutHighlightPresetsBody,
+        TextKey::AboutHighlightCurvesTitle,
+        TextKey::AboutHighlightCurvesBody,
         TextKey::AboutHighlightSafeTitle,
         TextKey::AboutHighlightSafeBody,
+        TextKey::AboutSectionCompatibility,
+        TextKey::AboutCompatMbLabel,
+        TextKey::AboutCompatMbValue,
+        TextKey::AboutCompatGpuLabel,
+        TextKey::AboutCompatGpuValue,
+        TextKey::AboutCompatFanLabel,
+        TextKey::AboutCompatFanValue,
+        TextKey::AboutCompatSysLabel,
+        TextKey::AboutCompatSysValue,
+        TextKey::AboutSectionProject,
+        TextKey::AboutSectionTips,
+        TextKey::AboutTipHotkeyTitle,
+        TextKey::AboutTipHotkeyBody,
+        TextKey::AboutTipOrbitTitle,
+        TextKey::AboutTipOrbitBody,
+        TextKey::AboutTipSandboxTitle,
+        TextKey::AboutTipSandboxBody,
+        TextKey::AboutCommunityTitle,
+        TextKey::AboutCommunityBody,
         TextKey::Preview3dBadge,
         TextKey::BtnEditLayout,
         TextKey::BtnDoneLayout,
@@ -959,7 +1017,7 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, TrayGpuPresetsMenu) => "顯示卡專屬預設",
         (JaJp, TrayGpuPresetsMenu) => "GPU 専用プリセット",
 
-        // Primary 4-Section Navigation
+        // Primary 5-Section Navigation
         (ZhCn, NavLightingStudio) => "灯光编辑",
         (EnUs, NavLightingStudio) => "Lighting Editor",
         (ZhTw, NavLightingStudio) => "燈光編輯",
@@ -980,6 +1038,11 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, NavSettings) => "應用程式設定",
         (JaJp, NavSettings) => "設定",
 
+        (ZhCn, NavAbout) => "关于应用",
+        (EnUs, NavAbout) => "About",
+        (ZhTw, NavAbout) => "關於應用",
+        (JaJp, NavAbout) => "このアプリについて",
+
         // Header, Status & Collapsible Live Preview
         (ZhCn, PreviewTitle) => "实时机箱预览",
         (EnUs, PreviewTitle) => "Live Chassis Preview",
@@ -996,15 +1059,15 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, PreviewExpand) => "展開預覽",
         (JaJp, PreviewExpand) => "プレビューを表示",
 
-        (ZhCn, PreviewCollapsedHint) => "预览已暂停 · 零空闲 GPU 占用",
-        (EnUs, PreviewCollapsedHint) => "Preview paused · 0% idle GPU usage",
-        (ZhTw, PreviewCollapsedHint) => "預覽已暫停 · 零閒置 GPU 佔用",
-        (JaJp, PreviewCollapsedHint) => "プレビュー一時停止 · GPU 待機負荷 0%",
+        (ZhCn, PreviewCollapsedHint) => "预览已收起",
+        (EnUs, PreviewCollapsedHint) => "Preview hidden",
+        (ZhTw, PreviewCollapsedHint) => "預覽已收合",
+        (JaJp, PreviewCollapsedHint) => "プレビュー非表示",
 
-        (ZhCn, PreviewLightsOff) => "已熄灯 · 零占用待机",
-        (EnUs, PreviewLightsOff) => "Lights Off · 0% CPU",
-        (ZhTw, PreviewLightsOff) => "已熄燈 · 零佔用待機",
-        (JaJp, PreviewLightsOff) => "消灯中 · 待機 0% CPU",
+        (ZhCn, PreviewLightsOff) => "已熄灯",
+        (EnUs, PreviewLightsOff) => "Lights Off",
+        (ZhTw, PreviewLightsOff) => "已熄燈",
+        (JaJp, PreviewLightsOff) => "消灯中",
 
         (ZhCn, PreviewPerZoneMode) => "独立区域模式",
         (EnUs, PreviewPerZoneMode) => "Per-Zone Mode",
@@ -1828,16 +1891,25 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, BtnStopAsus) => "LightingService を停止",
 
         (ZhCn, AboutDescription) => {
-            "Aura Studio 是一款使用纯 Rust 与 Direct2D 打造的开源 Windows 桌面应用，用于统一控制主板 ARGB 与独立显卡光效，并提供实时散热、风扇转速与 BIOS 调速曲线监控。告别臃肿的厂商套件，在系统托盘常驻时几乎零占用，专注流畅、稳定与可玩性。"
+            "Aura Studio 是一款使用纯 Rust 与 Direct2D 打造的开源 Windows 桌面应用，用于统一控制主板 ARGB 与独立显卡光效，并提供实时散热、风扇转速与 BIOS 调速曲线监控。告别臃肿的厂商套件，轻巧常驻系统托盘，专注流畅、稳定与可玩性。"
         }
         (EnUs, AboutDescription) => {
-            "Aura Studio is an open-source Windows desktop app built in pure Rust and Direct2D for unified motherboard ARGB and GPU lighting control alongside real-time thermal, fan RPM, and BIOS curve monitoring. Designed as a clean, ultra-lightweight alternative to bloated vendor suites with near-zero tray overhead."
+            "Aura Studio is an open-source Windows desktop app built in pure Rust and Direct2D for unified motherboard ARGB and GPU lighting control alongside real-time thermal, fan RPM, and BIOS curve monitoring. Designed as a clean, lightweight alternative to bloated vendor suites focused on speed, stability, and craft."
         }
         (ZhTw, AboutDescription) => {
-            "Aura Studio 是一款以純 Rust 與 Direct2D 打造的開源 Windows 桌面應用，可統一控制主機板 ARGB 與獨立顯示卡光效，並提供即時散熱、風扇轉速與 BIOS 調速曲線監控。告別臃腫的廠商套件，在系統列背景常駐時幾乎零佔用，專注流暢、穩定與可玩性。"
+            "Aura Studio 是一款以純 Rust 與 Direct2D 打造的開源 Windows 桌面應用，可統一控制主機板 ARGB 與獨立顯示卡光效，並提供即時散熱、風扇轉速與 BIOS 調速曲線監控。告別臃腫的廠商套件，輕巧常駐系統列，專注流暢、穩定與可玩性。"
         }
         (JaJp, AboutDescription) => {
-            "Aura Studio は純 Rust と Direct2D で構築されたオープンソースの Windows デスクトップアプリです。マザーボード ARGB と GPU ライティングの一括制御に加え、リアルタイムな温度・ファン回転数・BIOS カーブ監視に対応。肥大化した純正ソフトに代わる、トレイ常駐時もほぼゼロ負荷の軽快な環境を目指しています。"
+            "Aura Studio は純 Rust と Direct2D で構築されたオープンソースの Windows デスクトップアプリです。マザーボード ARGB と GPU ライティングの一括制御に加え、リアルタイムな温度・ファン回転数・BIOS カーブ監視に対応。肥大化した純正ソフトに代わる、軽快で安定した環境を目指しています。"
+        }
+
+        (ZhCn, AboutPageSubtitle) => "项目概览、核心特性、硬件兼容矩阵与开源社区",
+        (EnUs, AboutPageSubtitle) => {
+            "Project overview, core capabilities, hardware compatibility, and open-source community"
+        }
+        (ZhTw, AboutPageSubtitle) => "專案概覽、核心特性、硬體相容矩陣與開源社群",
+        (JaJp, AboutPageSubtitle) => {
+            "プロジェクト概要、主要機能、対応ハードウェア、オープンソースコミュニティ"
         }
 
         (ZhCn, AboutVersion) => "版本",
@@ -1855,6 +1927,11 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, AboutOpenSourceBadge) => "開源專案",
         (JaJp, AboutOpenSourceBadge) => "オープンソース",
 
+        (ZhCn, AboutBadgeMitLicense) => "MIT 开源协议",
+        (EnUs, AboutBadgeMitLicense) => "MIT License",
+        (ZhTw, AboutBadgeMitLicense) => "MIT 開源授權",
+        (JaJp, AboutBadgeMitLicense) => "MIT ライセンス",
+
         (ZhCn, AboutBtnGitHub) => "GitHub 仓库",
         (EnUs, AboutBtnGitHub) => "GitHub Repo",
         (ZhTw, AboutBtnGitHub) => "GitHub 倉庫",
@@ -1866,7 +1943,7 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, AboutBtnReleases) => "リリース",
 
         (ZhCn, AboutBtnIssues) => "问题反馈",
-        (EnUs, AboutBtnIssues) => "Issues",
+        (EnUs, AboutBtnIssues) => "Report Issue",
         (ZhTw, AboutBtnIssues) => "問題回報",
         (JaJp, AboutBtnIssues) => "不具合報告",
 
@@ -1885,15 +1962,25 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, AboutLabelRepository) => "倉庫位址",
         (JaJp, AboutLabelRepository) => "リポジトリ",
 
+        (ZhCn, AboutLabelLicense) => "开源协议",
+        (EnUs, AboutLabelLicense) => "License",
+        (ZhTw, AboutLabelLicense) => "開源授權",
+        (JaJp, AboutLabelLicense) => "ライセンス",
+
         (ZhCn, AboutLabelRuntime) => "技术栈",
-        (EnUs, AboutLabelRuntime) => "Tech Stack",
+        (EnUs, AboutLabelRuntime) => "Runtime",
         (ZhTw, AboutLabelRuntime) => "技術堆疊",
-        (JaJp, AboutLabelRuntime) => "技術スタック",
+        (JaJp, AboutLabelRuntime) => "ランタイム",
 
         (ZhCn, AboutLabelTelemetry) => "安全架构",
         (EnUs, AboutLabelTelemetry) => "Architecture",
         (ZhTw, AboutLabelTelemetry) => "安全架構",
         (JaJp, AboutLabelTelemetry) => "アーキテクチャ",
+
+        (ZhCn, AboutLabelConfigPath) => "配置文件",
+        (EnUs, AboutLabelConfigPath) => "Config Path",
+        (ZhTw, AboutLabelConfigPath) => "設定檔路徑",
+        (JaJp, AboutLabelConfigPath) => "設定ファイル",
 
         (ZhCn, AboutArchUserMode) => "纯用户态运行（零内核驱动）",
         (EnUs, AboutArchUserMode) => "Pure User-Mode (Zero Kernel Drivers)",
@@ -1901,80 +1988,280 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (JaJp, AboutArchUserMode) => "完全ユーザーモード（カーネルドライバ不使用）",
 
         (ZhCn, AboutArchPawnIo) => "已启用 PawnIO 硬件遥测（官方签名驱动）",
-        (EnUs, AboutArchPawnIo) => "Opt-In PawnIO Hardware Telemetry",
+        (EnUs, AboutArchPawnIo) => "PawnIO Active (Signed Telemetry)",
         (ZhTw, AboutArchPawnIo) => "已啟用 PawnIO 硬體遙測（官方簽章驅動）",
-        (JaJp, AboutArchPawnIo) => "PawnIO ハードウェア計測有効（任意導入）",
+        (JaJp, AboutArchPawnIo) => "PawnIO 有効（署名済み計測）",
+
+        (ZhCn, AboutSectionCapabilities) => "核心能力与工程设计",
+        (EnUs, AboutSectionCapabilities) => "Core Capabilities",
+        (ZhTw, AboutSectionCapabilities) => "核心能力與工程設計",
+        (JaJp, AboutSectionCapabilities) => "主要機能とアーキテクチャ",
 
         (ZhCn, AboutHighlightEngineTitle) => "纯 Rust + Direct2D 原生引擎",
-        (EnUs, AboutHighlightEngineTitle) => "Pure Rust + Direct2D Engine",
+        (EnUs, AboutHighlightEngineTitle) => "Native Rust + Direct2D Engine",
         (ZhTw, AboutHighlightEngineTitle) => "純 Rust + Direct2D 原生引擎",
         (JaJp, AboutHighlightEngineTitle) => "純 Rust + Direct2D ネイティブ",
 
         (ZhCn, AboutHighlightEngineBody) => {
-            "原生编译轻量化架构，无浏览器内核常驻；隐藏至托盘时自动停止界面重绘，待机占用接近 0%。"
+            "纯 Rust + Direct2D 原生编译单文件架构，无 Electron / WebView2 浏览器内核常驻，开窗迅捷流畅，隐藏至托盘时自动暂停界面重绘。"
         }
         (EnUs, AboutHighlightEngineBody) => {
-            "Compiled native binary with no web runtime overhead; suspends UI redraws in the tray for ~0% idle CPU."
+            "Compiled native Rust + Direct2D single-file binary with no Electron or WebView2 runtime overhead; opens instantly and pauses UI redraws when minimized to tray."
         }
         (ZhTw, AboutHighlightEngineBody) => {
-            "原生編譯輕量化架構，無瀏覽器核心常駐；隱藏至系統列時自動暫停介面重繪，待機佔用趨近 0%。"
+            "純 Rust + Direct2D 原生編譯單一執行檔架構，無 Electron / WebView2 瀏覽器核心常駐，開啟迅捷流暢，縮小至系統列時自動暫停介面重繪。"
         }
         (JaJp, AboutHighlightEngineBody) => {
-            "Web ランタイム不使用のネイティブ実行。トレイ格納時は描画を完全停止し、待機 CPU 負荷はほぼ 0%。"
+            "Electron や WebView2 を含まない純 Rust + Direct2D の単一バイナリ設計。軽快に起動し、トレイ格納時は UI 描画を自動停止します。"
         }
 
-        (ZhCn, AboutHighlightSyncTitle) => "主板与显卡 30 FPS 统一同步",
-        (EnUs, AboutHighlightSyncTitle) => "Unified 30 FPS Hardware Sync",
-        (ZhTw, AboutHighlightSyncTitle) => "主機板與顯示卡 30 FPS 統一同步",
-        (JaJp, AboutHighlightSyncTitle) => "30 FPS 統合ライティング同期",
+        (ZhCn, AboutHighlightSyncTitle) => "主板风扇与显卡 30 FPS 统一同步",
+        (EnUs, AboutHighlightSyncTitle) => "30 FPS Fan & GPU Sync",
+        (ZhTw, AboutHighlightSyncTitle) => "主機板風扇與顯示卡 30 FPS 統一同步",
+        (JaJp, AboutHighlightSyncTitle) => "30 FPS ファン＆GPU 統合同期",
 
         (ZhCn, AboutHighlightSyncBody) => {
-            "统一时钟驱动主板 ARGB 与 RTX 显卡光效，内置 86 套精选氛围预设、14 种动效与 Gamma 2.2 校色。"
+            "统一 30 FPS 时钟协调主板 ARGB 风扇与 RTX 显卡光效，内置 128 套精选预设（涵盖全机与显卡专属）及 Gamma 2.2 感知校色。"
         }
         (EnUs, AboutHighlightSyncBody) => {
-            "Single 30 FPS clock coordinating motherboard ARGB and RTX GPU zones with 86 curated presets, 14 effects, and Gamma 2.2."
+            "Single 30 FPS clock coordinating motherboard ARGB fans and RTX GPU zones with 128 curated presets (whole-rig & GPU-exclusive) and Gamma 2.2 color accuracy."
         }
         (ZhTw, AboutHighlightSyncBody) => {
-            "統一時鐘驅動主機板 ARGB 與 RTX 顯示卡光效，內建 86 套精選氛圍預設、14 種動效與 Gamma 2.2 校色。"
+            "統一 30 FPS 時鐘協調主機板 ARGB 風扇與 RTX 顯示卡光效，內建 128 套精選預設（涵蓋全機與顯示卡專屬）及 Gamma 2.2 感知校色。"
         }
         (JaJp, AboutHighlightSyncBody) => {
-            "単一 30 FPS クロックでマザーボード ARGB と RTX GPU を同期。86 種のプリセットと 14 種のエフェクトを搭載。"
+            "単一 30 FPS クロックでマザーボード ARGB ファンと RTX GPU を同期。全機・GPU 専用を含む 128 種のプリセットと Gamma 2.2 補正を搭載。"
         }
 
-        (ZhCn, AboutHighlight3dTitle) => "3D 交互机箱与试看沙盒",
-        (EnUs, AboutHighlight3dTitle) => "3D Chassis & Preview Sandbox",
-        (ZhTw, AboutHighlight3dTitle) => "3D 互動機殼與試看沙盒",
-        (JaJp, AboutHighlight3dTitle) => "3D 筐体プレビュー＆試作モード",
+        (ZhCn, AboutHighlight3dTitle) => "交互式 3D 旋转机箱预览",
+        (EnUs, AboutHighlight3dTitle) => "Interactive 3D Orbit Chassis",
+        (ZhTw, AboutHighlight3dTitle) => "互動式 3D 旋轉機殼預覽",
+        (JaJp, AboutHighlight3dTitle) => "インタラクティブ 3D オービット筐体",
 
         (ZhCn, AboutHighlight3dBody) => {
-            "拖拽排布机箱风扇与硬件位置，支持仅试看预览沙盒调光，满意后再应用或一键还原预设默认。"
+            "纯 Direct2D 360° 轨道机箱自动适配雪白海景房（浅色）与曜石黑（深色）主题，支持点击选区调光与试看沙盒预览。"
         }
         (EnUs, AboutHighlight3dBody) => {
-            "Drag and resize chassis components live, experiment safely in Preview-Only Sandbox, or reset defaults in one click."
+            "Native Direct2D 360° orbit chassis adapting between Snow-White Light and Obsidian Dark themes with click-to-select zones and Preview-Only Sandbox."
         }
         (ZhTw, AboutHighlight3dBody) => {
-            "拖曳排布機殼風扇與硬體位置，支援僅試看預覽沙盒調光，滿意後再套用或一鍵還原預設配置。"
+            "純 Direct2D 360° 軌道機殼自動適配雪白海景房（淺色）與曜石黑（深色）主題，支援點擊選區調光與試看沙盒預覽。"
         }
         (JaJp, AboutHighlight3dBody) => {
-            "ドラッグでパーツ配置を自由に調整。実機を変えずに試せるプレビュー試作とワンクリック復元に対応。"
+            "Direct2D 製 360° オービット筐体がライト（雪白）／ダーク（黒曜）テーマに自動適応。パーツ選択や試作プレビューに対応します。"
+        }
+
+        (ZhCn, AboutHighlightPresetsTitle) => "128 套精选预设与 14 种动效",
+        (EnUs, AboutHighlightPresetsTitle) => "128 Curated Presets & 14 Effects",
+        (ZhTw, AboutHighlightPresetsTitle) => "128 套精選預設與 14 種動效",
+        (JaJp, AboutHighlightPresetsTitle) => "128 種のプリセット＆14 エフェクト",
+
+        (ZhCn, AboutHighlightPresetsBody) => {
+            "涵盖 78 套全机 / 双区撞色主题与 50 套显卡专属光效，覆盖 14 种工作室级动效、温控光谱、声波律动与一键还原默认。"
+        }
+        (EnUs, AboutHighlightPresetsBody) => {
+            "78 whole-rig & dual-zone scenes plus 50 GPU-exclusive themes across 14 studio effects, including thermal sync, audio reactive, and 1-click reset."
+        }
+        (ZhTw, AboutHighlightPresetsBody) => {
+            "涵蓋 78 套全機 / 雙區撞色主題與 50 套顯示卡專屬光效，覆蓋 14 種工作室級動效、溫控光譜、聲波律動與一鍵還原預設。"
+        }
+        (JaJp, AboutHighlightPresetsBody) => {
+            "全機・デュアル配色 78 種と GPU 専用 50 種を収録。温度連動・音声反応を含む 14 種のエフェクトとワンクリック復元を備えます。"
+        }
+
+        (ZhCn, AboutHighlightCurvesTitle) => "只读 BIOS Q-Fan 曲线与遥测",
+        (EnUs, AboutHighlightCurvesTitle) => "Read-Only BIOS Curves & Telemetry",
+        (ZhTw, AboutHighlightCurvesTitle) => "唯讀 BIOS Q-Fan 曲線與遙測",
+        (JaJp, AboutHighlightCurvesTitle) => "読取専用 BIOS 曲線＆リアルタイム計測",
+
+        (ZhCn, AboutHighlightCurvesBody) => {
+            "实时监控显卡温度、功耗与风扇转速，严格以只读方式解析 ASUS BIOS Q-Fan 与 Nuvoton 10 点调速曲线，不改动任何主板固件。"
+        }
+        (EnUs, AboutHighlightCurvesBody) => {
+            "Tracks live GPU thermals, power, and fan RPMs while strictly read-only parsing ASUS BIOS Q-Fan and Nuvoton 10-point curves without touching firmware."
+        }
+        (ZhTw, AboutHighlightCurvesBody) => {
+            "即時監控顯示卡溫度、功耗與風扇轉速，嚴格以唯讀方式解析 ASUS BIOS Q-Fan 與 Nuvoton 10 點調速曲線，不更動任何主機板韌體。"
+        }
+        (JaJp, AboutHighlightCurvesBody) => {
+            "GPU 温度・電力・ファン回転数を監視し、ASUS BIOS Q-Fan や Nuvoton 10 点カーブをファームウェア非改変の読み取り専用で表示します。"
         }
 
         (ZhCn, AboutHighlightSafeTitle) => "默认纯用户态 · 反作弊友好",
-        (EnUs, AboutHighlightSafeTitle) => "User-Mode First & Anti-Cheat Safe",
+        (EnUs, AboutHighlightSafeTitle) => "Pure User-Mode & Anti-Cheat Friendly",
         (ZhTw, AboutHighlightSafeTitle) => "預設純使用者態 · 反作弊友善",
-        (JaJp, AboutHighlightSafeTitle) => "ユーザーモード優先・安全設計",
+        (JaJp, AboutHighlightSafeTitle) => "完全ユーザーモード・アンチチート安全",
 
         (ZhCn, AboutHighlightSafeBody) => {
-            "默认不加载任何内核驱动；按需启用官方签名 PawnIO，可直读 CPU 温度、主板风扇转速与 BIOS Q-Fan 曲线。"
+            "默认不加载任何内核驱动，兼容主流竞技游戏反作弊；按需一键启用官方签名 PawnIO 即可直读 CPU 温度与主板风扇转速。"
         }
         (EnUs, AboutHighlightSafeBody) => {
-            "Zero kernel drivers by default; opt into official signed PawnIO anytime for CPU temp, fan RPM, and BIOS Q-Fan curves."
+            "Zero kernel drivers loaded by default for full anti-cheat peace of mind; optionally enable signed PawnIO anytime for direct CPU temp and fan RPM."
         }
         (ZhTw, AboutHighlightSafeBody) => {
-            "預設不載入任何核心驅動；按需啟用官方簽章 PawnIO，即可直讀 CPU 溫度、主機板風扇轉速與 BIOS Q-Fan 曲線。"
+            "預設不載入任何核心驅動，相容主流競技遊戲反作弊；按需一鍵啟用官方簽章 PawnIO 即可直讀 CPU 溫度與主機板風扇轉速。"
         }
         (JaJp, AboutHighlightSafeBody) => {
-            "既定ではカーネルドライバ不使用。必要に応じて署名済み PawnIO を導入し、CPU 温度や BIOS ファン曲線を取得可能。"
+            "既定ではカーネルドライバを一切読み込まずアンチチートに安全。必要に応じて署名済み PawnIO を有効化し CPU 温度や回転数を取得できます。"
+        }
+
+        (ZhCn, AboutSectionCompatibility) => "硬件与平台兼容矩阵",
+        (EnUs, AboutSectionCompatibility) => "Hardware & Platform Compatibility",
+        (ZhTw, AboutSectionCompatibility) => "硬體與平台相容矩陣",
+        (JaJp, AboutSectionCompatibility) => "対応ハードウェア＆プラットフォーム",
+
+        (ZhCn, AboutCompatMbLabel) => "主板 ARGB 控光",
+        (EnUs, AboutCompatMbLabel) => "Motherboard ARGB",
+        (ZhTw, AboutCompatMbLabel) => "主機板 ARGB 控光",
+        (JaJp, AboutCompatMbLabel) => "マザーボード ARGB",
+
+        (ZhCn, AboutCompatMbValue) => {
+            "ASUS Aura USB 0xEC（Gen1–Gen5）与传统协议 · Win32 原生 HID 多通道直驱与独立灯珠校准"
+        }
+        (EnUs, AboutCompatMbValue) => {
+            "ASUS Aura USB 0xEC (Gen1–Gen5) & Legacy · Direct Win32 HID multi-channel control with per-zone LED calibration"
+        }
+        (ZhTw, AboutCompatMbValue) => {
+            "ASUS Aura USB 0xEC（Gen1–Gen5）與傳統協定 · Win32 原生 HID 多通道直驅與獨立燈珠校準"
+        }
+        (JaJp, AboutCompatMbValue) => {
+            "ASUS Aura USB 0xEC（Gen1–Gen5）＆レガシー · Win32 ネイティブ HID 多チャンネル制御＆LED 数校正"
+        }
+
+        (ZhCn, AboutCompatGpuLabel) => "显卡 RGB 与遥测",
+        (EnUs, AboutCompatGpuLabel) => "GPU RGB & Telemetry",
+        (ZhTw, AboutCompatGpuLabel) => "顯示卡 RGB 與遙測",
+        (JaJp, AboutCompatGpuLabel) => "GPU RGB＆テレメトリ",
+
+        (ZhCn, AboutCompatGpuValue) => {
+            "Gainward 耕升 / GALAX 影驰 / Palit 同德 RTX NVAPI I2C 控光 · NVIDIA NVML、DXGI 与 AMD ADL2 实时遥测"
+        }
+        (EnUs, AboutCompatGpuValue) => {
+            "Gainward / GALAX / Palit RTX NVAPI I2C lighting · NVIDIA NVML, DXGI & AMD ADL2 live thermal/fan telemetry"
+        }
+        (ZhTw, AboutCompatGpuValue) => {
+            "Gainward 耕升 / GALAX 影馳 / Palit 同德 RTX NVAPI I2C 控光 · NVIDIA NVML、DXGI 與 AMD ADL2 即時遙測"
+        }
+        (JaJp, AboutCompatGpuValue) => {
+            "Gainward / GALAX / Palit RTX NVAPI I2C 制御 · NVIDIA NVML・DXGI・AMD ADL2 リアルタイム計測"
+        }
+
+        (ZhCn, AboutCompatFanLabel) => "风扇转速与 BIOS 曲线",
+        (EnUs, AboutCompatFanLabel) => "Fan Speeds & BIOS Curves",
+        (ZhTw, AboutCompatFanLabel) => "風扇轉速與 BIOS 曲線",
+        (JaJp, AboutCompatFanLabel) => "ファン回転数＆BIOS 曲線",
+
+        (ZhCn, AboutCompatFanValue) => {
+            "ASUS WMI Q-Fan 只读曲线 · 可选 PawnIO（Nuvoton SuperIO 10 点 SmartFan IV）· HWiNFO64 SM2 共享内存"
+        }
+        (EnUs, AboutCompatFanValue) => {
+            "ASUS WMI Q-Fan read-only profiles · Opt-In Nuvoton SuperIO 10-Point SmartFan IV via PawnIO · HWiNFO64 SM2"
+        }
+        (ZhTw, AboutCompatFanValue) => {
+            "ASUS WMI Q-Fan 唯讀曲線 · 選用 PawnIO（Nuvoton SuperIO 10 點 SmartFan IV）· HWiNFO64 SM2 共享記憶體"
+        }
+        (JaJp, AboutCompatFanValue) => {
+            "ASUS WMI Q-Fan 読取専用 · 任意 PawnIO（Nuvoton SuperIO 10 点 SmartFan IV）· HWiNFO64 SM2 共有メモリ"
+        }
+
+        (ZhCn, AboutCompatSysLabel) => "音频联动与系统平台",
+        (EnUs, AboutCompatSysLabel) => "Audio & System",
+        (ZhTw, AboutCompatSysLabel) => "音訊聯動與系統平台",
+        (JaJp, AboutCompatSysLabel) => "音声連動＆システム環境",
+
+        (ZhCn, AboutCompatSysValue) => {
+            "Windows 10 / 11 x64 原生支持 · WASAPI Loopback 系统内录声波律动 · 自适应浅色 / 深色与 4 种语言"
+        }
+        (EnUs, AboutCompatSysValue) => {
+            "Windows 10 / 11 x64 native · WASAPI Loopback audio reactivity · Adaptive Light/Dark & 4 UI locales"
+        }
+        (ZhTw, AboutCompatSysValue) => {
+            "Windows 10 / 11 x64 原生支援 · WASAPI Loopback 系統內錄聲波律動 · 自適應淺色 / 深色與 4 種語言"
+        }
+        (JaJp, AboutCompatSysValue) => {
+            "Windows 10 / 11 x64 ネイティブ · WASAPI ループバック音声反応 · ライト／ダーク切替＆4 言語対応"
+        }
+
+        (ZhCn, AboutSectionProject) => "项目与维护者信息",
+        (EnUs, AboutSectionProject) => "Project & Maintainer Details",
+        (ZhTw, AboutSectionProject) => "專案與維護者資訊",
+        (JaJp, AboutSectionProject) => "プロジェクト＆メンテナー情報",
+
+        (ZhCn, AboutSectionTips) => "快捷键与实用技巧",
+        (EnUs, AboutSectionTips) => "Shortcuts & Quick Tips",
+        (ZhTw, AboutSectionTips) => "快捷鍵與實用技巧",
+        (JaJp, AboutSectionTips) => "ショートカット＆活用ヒント",
+
+        (ZhCn, AboutTipHotkeyTitle) => "全局灯光快捷键",
+        (EnUs, AboutTipHotkeyTitle) => "Global Lighting Toggle",
+        (ZhTw, AboutTipHotkeyTitle) => "全域燈光快捷鍵",
+        (JaJp, AboutTipHotkeyTitle) => "グローバル点灯ショートカット",
+
+        (ZhCn, AboutTipHotkeyBody) => {
+            "在全屏游戏或任意窗口内按下 Ctrl + Alt + L，即可一键开关整机 ARGB 与显卡灯光。"
+        }
+        (EnUs, AboutTipHotkeyBody) => {
+            "Press Ctrl + Alt + L from any full-screen game or app to toggle all chassis and GPU lighting instantly."
+        }
+        (ZhTw, AboutTipHotkeyBody) => {
+            "在全螢幕遊戲或任意視窗內按下 Ctrl + Alt + L，即可一鍵開關整機 ARGB 與顯示卡燈光。"
+        }
+        (JaJp, AboutTipHotkeyBody) => {
+            "フルスクリーンゲームや他アプリ上でも Ctrl + Alt + L で筐体と GPU のライトを一括切替できます。"
+        }
+
+        (ZhCn, AboutTipOrbitTitle) => "3D 机箱 360° 拖拽与点击选区",
+        (EnUs, AboutTipOrbitTitle) => "3D Orbit & Click-to-Select",
+        (ZhTw, AboutTipOrbitTitle) => "3D 機殼 360° 拖曳與點擊選區",
+        (JaJp, AboutTipOrbitTitle) => "3D 筐体 360° 回転＆クリック選択",
+
+        (ZhCn, AboutTipOrbitBody) => {
+            "拖拽 3D 机箱 360° 环视不同角度的光效折射，单击风扇或显卡配件即可直接切入该区域独立调光。"
+        }
+        (EnUs, AboutTipOrbitBody) => {
+            "Drag anywhere on the 3D chassis to orbit 360° and click any fan or GPU component to jump straight into tuning its zone."
+        }
+        (ZhTw, AboutTipOrbitBody) => {
+            "拖曳 3D 機殼 360° 環視不同角度的光效折射，單擊風扇或顯示卡配件即可直接切入該區域獨立調光。"
+        }
+        (JaJp, AboutTipOrbitBody) => {
+            "3D ケースをドラッグして 360° 回転。ファンや GPU をクリックすると対象ゾーンの調光へすぐ移動できます。"
+        }
+
+        (ZhCn, AboutTipSandboxTitle) => "试看预览沙盒与一键还原默认",
+        (EnUs, AboutTipSandboxTitle) => "Preview Sandbox & 1-Click Reset",
+        (ZhTw, AboutTipSandboxTitle) => "試看預覽沙盒與一鍵還原預設",
+        (JaJp, AboutTipSandboxTitle) => "プレビュー試作＆ワンクリック復元",
+
+        (ZhCn, AboutTipSandboxBody) => {
+            "开启「仅试看预览」先在 3D 机箱中反复试色再写入硬件；随时点击「还原默认」即可恢复当前预设原厂配色。"
+        }
+        (EnUs, AboutTipSandboxBody) => {
+            "Toggle Preview Only to iterate in the 3D stage without altering physical LEDs, or click Reset Default anytime to restore preset colors."
+        }
+        (ZhTw, AboutTipSandboxBody) => {
+            "開啟「僅試看預覽」先在 3D 機殼中反覆試色再寫入硬體；隨時點擊「還原預設」即可恢復目前預設原廠配色。"
+        }
+        (JaJp, AboutTipSandboxBody) => {
+            "「プレビュー試作」で実機に影響させず調整でき、「デフォルトに戻す」でいつでもプリセット初期配色へ復元できます。"
+        }
+
+        (ZhCn, AboutCommunityTitle) => "开源社区与 MIT 许可",
+        (EnUs, AboutCommunityTitle) => "Open-Source Community & MIT License",
+        (ZhTw, AboutCommunityTitle) => "開源社群與 MIT 授權",
+        (JaJp, AboutCommunityTitle) => "オープンソース＆MIT ライセンス",
+
+        (ZhCn, AboutCommunityBody) => {
+            "Aura Studio 基于 MIT 开源协议免费发布。欢迎前往 GitHub 点亮 Star、反馈新硬件适配需求或提交 Pull Request 一起打磨体验。"
+        }
+        (EnUs, AboutCommunityBody) => {
+            "Aura Studio is open-source under the MIT License. Stars, hardware compatibility reports, Issues, and Pull Requests on GitHub are warmly welcomed."
+        }
+        (ZhTw, AboutCommunityBody) => {
+            "Aura Studio 基於 MIT 開源授權免費發佈。歡迎前往 GitHub 點亮 Star、回報新硬體適配需求或提交 Pull Request 一起打磨體驗。"
+        }
+        (JaJp, AboutCommunityBody) => {
+            "Aura Studio は MIT ライセンスのもとで公開されています。GitHub での Star、新ハードウェア要望、Issue、Pull Request を歓迎します。"
         }
 
         (ZhCn, ToastRepoUrlCopied) => "已复制 GitHub 仓库地址",
@@ -3345,10 +3632,10 @@ mod tests {
     }
 
     #[test]
-    fn all_86_presets_vibe_tags_zone_kinds_and_swatches_localized() {
-        assert_eq!(BUILTIN_PRESET_IDS.len(), 86);
+    fn all_128_presets_vibe_tags_zone_kinds_and_swatches_localized() {
+        assert_eq!(BUILTIN_PRESET_IDS.len(), 128);
         let presets = builtin_presets();
-        assert_eq!(presets.len(), 86);
+        assert_eq!(presets.len(), 128);
         let gpu_kind_name = format!("{:?}", ZoneKind::Gpu);
 
         for &lang in ResolvedLang::ALL {
@@ -3356,7 +3643,7 @@ mod tests {
                 let name = preset_name(lang, id, "__FALLBACK__");
                 assert_ne!(
                     name, "__FALLBACK__",
-                    "Missing localized 86-catalog preset name for ({lang:?}, {id})"
+                    "Missing localized 128-catalog preset name for ({lang:?}, {id})"
                 );
                 assert!(!name.trim().is_empty());
             }
@@ -3638,30 +3925,64 @@ mod tests {
     #[test]
     fn about_showcase_keys_are_registered_and_localized_across_all_languages() {
         const ABOUT_KEYS: &[TextKey] = &[
+            TextKey::NavAbout,
             TextKey::AboutDescription,
+            TextKey::AboutPageSubtitle,
             TextKey::AboutVersion,
             TextKey::AboutTagline,
             TextKey::AboutOpenSourceBadge,
+            TextKey::AboutBadgeMitLicense,
             TextKey::AboutBtnGitHub,
             TextKey::AboutBtnReleases,
             TextKey::AboutBtnIssues,
             TextKey::AboutBtnCopyUrl,
             TextKey::AboutLabelAuthor,
             TextKey::AboutLabelRepository,
+            TextKey::AboutLabelLicense,
             TextKey::AboutLabelRuntime,
             TextKey::AboutLabelTelemetry,
+            TextKey::AboutLabelConfigPath,
             TextKey::AboutArchUserMode,
             TextKey::AboutArchPawnIo,
+            TextKey::AboutSectionCapabilities,
             TextKey::AboutHighlightEngineTitle,
             TextKey::AboutHighlightEngineBody,
             TextKey::AboutHighlightSyncTitle,
             TextKey::AboutHighlightSyncBody,
             TextKey::AboutHighlight3dTitle,
             TextKey::AboutHighlight3dBody,
+            TextKey::AboutHighlightPresetsTitle,
+            TextKey::AboutHighlightPresetsBody,
+            TextKey::AboutHighlightCurvesTitle,
+            TextKey::AboutHighlightCurvesBody,
             TextKey::AboutHighlightSafeTitle,
             TextKey::AboutHighlightSafeBody,
+            TextKey::AboutSectionCompatibility,
+            TextKey::AboutCompatMbLabel,
+            TextKey::AboutCompatMbValue,
+            TextKey::AboutCompatGpuLabel,
+            TextKey::AboutCompatGpuValue,
+            TextKey::AboutCompatFanLabel,
+            TextKey::AboutCompatFanValue,
+            TextKey::AboutCompatSysLabel,
+            TextKey::AboutCompatSysValue,
+            TextKey::AboutSectionProject,
+            TextKey::AboutSectionTips,
+            TextKey::AboutTipHotkeyTitle,
+            TextKey::AboutTipHotkeyBody,
+            TextKey::AboutTipOrbitTitle,
+            TextKey::AboutTipOrbitBody,
+            TextKey::AboutTipSandboxTitle,
+            TextKey::AboutTipSandboxBody,
+            TextKey::AboutCommunityTitle,
+            TextKey::AboutCommunityBody,
             TextKey::ToastRepoUrlCopied,
         ];
+        assert_eq!(tr(ResolvedLang::ZhCn, TextKey::NavAbout), "关于应用");
+        assert_eq!(tr(ResolvedLang::EnUs, TextKey::NavAbout), "About");
+        assert_eq!(tr(ResolvedLang::ZhTw, TextKey::NavAbout), "關於應用");
+        assert_eq!(tr(ResolvedLang::JaJp, TextKey::NavAbout), "このアプリについて");
+
         for &key in ABOUT_KEYS {
             assert!(
                 TextKey::ALL.contains(&key),
@@ -3674,6 +3995,16 @@ mod tests {
                     "Empty translation for ({lang:?}, {key:?})"
                 );
             }
+        }
+        for &lang in ResolvedLang::ALL {
+            assert!(
+                tr(lang, TextKey::AboutHighlightSyncBody).contains("128"),
+                "AboutHighlightSyncBody should mention 128 presets for {lang:?}"
+            );
+            assert!(
+                !tr(lang, TextKey::AboutHighlightEngineBody).contains("0%"),
+                "AboutHighlightEngineBody must not claim 0% metrics for {lang:?}"
+            );
         }
     }
 

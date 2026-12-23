@@ -8,7 +8,7 @@
 //! - Automatic dual-theme showcase: Pure Snow-White Panoramic Build in Light Mode and Obsidian
 //!   Black Build in Dark Mode.
 //! - Full 360-degree yaw & `-37..+60 deg` pitch Three.js-style drag orbit, optional auto-orbit
-//!   turntable (0% idle CPU/GPU when off or collapsed), exact back-to-front depth sorting,
+//!   turntable (paused when off or collapsed), exact back-to-front depth sorting,
 //!   3D polygon hit-testing, Edit Layout drag-to-reposition, mount orientation pills, and resize grips.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -174,7 +174,7 @@ pub fn collapsible_preview_card() -> impl IntoElement {
 }
 
 // ===========================================================================
-// 1. Header Bar (`44pt` adaptive bar + collapsed zero-GPU ambient ribbon)
+// 1. Header Bar (`44pt` adaptive bar + collapsed ambient ribbon)
 // ===========================================================================
 
 fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
@@ -278,7 +278,7 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
                 })),
         )
         .child(
-            // Center: Slim live multi-stop ambient ribbon + zero-GPU hint when collapsed
+            // Center: Slim live multi-stop ambient ribbon + collapsed hint
             when(collapsed, move || {
                 view()
                     .flex_1()
@@ -423,7 +423,7 @@ fn preview_header_bar(ribbon_w: Signal<f32>) -> impl IntoElement {
 }
 
 /// Renders the smooth pill-shaped ambient light ribbon inside the collapsed 44pt header bar.
-/// Reads only `AppConfig` (NOT the 30 FPS frame signal) so collapsed preview uses 0% idle GPU.
+/// Reads only `AppConfig` (NOT the 30 FPS frame signal) while the preview is collapsed.
 fn draw_collapsed_ambient_ribbon(w: f32, h: f32, cfg: &AppConfig, is_dark: bool) -> Painter {
     let mut p = Painter::new();
     let r = h * 0.5;

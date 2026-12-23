@@ -2,10 +2,13 @@
 
 use std::path::Path;
 
-use nsh_base::{button, input, switch};
+use nsh_base::{SliderValue, button, input, slider, switch};
 use nsh_core::prelude::*;
 
-use crate::engine::config::{AppTheme, CloseBehavior, FontPreset, FontScalePreset};
+use crate::engine::config::{
+    AppTheme, CloseBehavior, FONT_SCALE_DEFAULT_PCT, FONT_SCALE_MAX_PCT, FONT_SCALE_MIN_PCT,
+    FontPreset, FontScalePreset,
+};
 use crate::engine::ControllerStatus;
 use crate::i18n::{self, Language, TextKey, tr};
 use crate::store;
@@ -16,10 +19,9 @@ use crate::ui::controls::{
 };
 use crate::ui::fonts;
 use crate::ui::icons::{
-    ICON_BUG, ICON_CHECK, ICON_COPY, ICON_CUBE, ICON_DEVICES, ICON_EXTERNAL_LINK, ICON_GITHUB,
-    ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_REFRESH, ICON_SEARCH,
-    ICON_SHIELD_ALERT, ICON_SHIELD_CHECK, ICON_STUDIO, ICON_SUN, ICON_TAG, ICON_TRASH, ICON_TYPE,
-    ICON_UPLOAD, ICON_USER, ICON_X, ICON_ZAP, svg_icon_adaptive, svg_icon_adaptive_reactive,
+    ICON_CHECK, ICON_GLOBE, ICON_KEYBOARD, ICON_MONITOR, ICON_MOON, ICON_REFRESH, ICON_SEARCH,
+    ICON_SHIELD_ALERT, ICON_SHIELD_CHECK, ICON_SUN, ICON_TRASH, ICON_TYPE, ICON_UPLOAD, ICON_X,
+    svg_icon_adaptive, svg_icon_adaptive_reactive,
 };
 use crate::ui::theme;
 
@@ -33,7 +35,6 @@ pub fn settings_page() -> impl IntoElement {
         .child(typography_card())
         .child(rendering_card())
         .child(diagnostics_and_guard_card())
-        .child(about_card())
 }
 
 fn page_header() -> impl IntoElement {
@@ -396,7 +397,7 @@ fn typography_card() -> impl IntoElement {
 
     let can_reset = move || {
         store::font_preset() != FontPreset::ModernSans
-            || store::font_scale() != FontScalePreset::Standard
+            || store::font_scale_pct() != FONT_SCALE_DEFAULT_PCT
     };
 
     card()
@@ -524,7 +525,7 @@ fn typography_specimen_box() -> impl IntoElement {
                                 .border_1()
                                 .border_color(theme::border_subtle())
                                 .child(
-                                    text(move || format!("{}%", store::font_scale().percent()))
+                                    text(move || format!("{}%", store::font_scale_pct()))
                                         .text_xs()
                                         .font_weight(FontWeight::MEDIUM)
                                         .tabular_nums()
@@ -669,35 +670,128 @@ fn font_preset_card(preset: FontPreset) -> impl IntoElement {
 }
 
 fn font_scale_row() -> impl IntoElement {
+    let min_pct = FONT_SCALE_MIN_PCT as f64;
+    let max_pct = FONT_SCALE_MAX_PCT as f64;
+
     view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(
-            text(move || tr(store::lang(), TextKey::LabelFontScale))
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::text_primary()),
-        )
+        .w_full()
+        .gap_2p5()
         .child(
             view()
+                .w_full()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap_1p5()
-                .p(px(3.0))
-                .rounded(px(9.0))
-                .bg(theme::bg_surface())
-                .border_1()
-                .border_color(theme::border_subtle())
-                .children(FontScalePreset::ALL.iter().copied().map(font_scale_pill)),
+                .justify_between()
+                .gap_3()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            text(move || tr(store::lang(), TextKey::LabelFontScale))
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::text_primary()),
+                        )
+                        .child(
+                            view()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_full()
+                                .bg(theme::accent_cyan_dim())
+                                .border_1()
+                                .border_color(theme::accent_cyan())
+                                .child(
+                                    text(move || format!("{}%", store::font_scale_pct()))
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .tabular_nums()
+                                        .text_color(theme::accent_cyan()),
+                                ),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .p(px(3.0))
+                        .rounded(px(9.0))
+                        .bg(theme::bg_surface())
+                        .border_1()
+                        .border_color(theme::border_subtle())
+                        .children(FontScalePreset::ALL.iter().copied().map(font_scale_pill)),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .gap_1()
+                .child(
+                    slider()
+                        .min(min_pct)
+                        .max(max_pct)
+                        .step(1.0)
+                        .value(move || Some(SliderValue::Single(store::font_scale_pct() as f64)))
+                        .on_change(move |next: &SliderValue| {
+                            let pct = next.end().round() as u16;
+                            store::set_font_scale_pct(pct);
+                        })
+                        .w_full()
+                        .h(px(20.0))
+                        .cursor_pointer()
+                        .flex_row()
+                        .items_center()
+                        .track_style(|s| {
+                            s.h(px(5.0))
+                                .flex_1()
+                                .px(px(6.0))
+                                .rounded_full()
+                                .bg(theme::bg_track())
+                        })
+                        .indicator_style(|s| s.h_full())
+                        .range_style(|s| s.ml(-px(6.0)).rounded_full().bg(theme::accent_cyan()))
+                        .thumb_style(|s| {
+                            s.size(px(14.0))
+                                .rounded_full()
+                                .bg(theme::adaptive(0xFFFFFF, 0xF1F5F9))
+                                .border_2()
+                                .border_color(theme::accent_cyan())
+                        }),
+                )
+                .child(
+                    view()
+                        .w_full()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            text(format!("{FONT_SCALE_MIN_PCT}%"))
+                                .text_xs()
+                                .tabular_nums()
+                                .text_color(theme::text_muted()),
+                        )
+                        .child(
+                            text(format!("{FONT_SCALE_DEFAULT_PCT}%"))
+                                .text_xs()
+                                .tabular_nums()
+                                .text_color(theme::text_muted()),
+                        )
+                        .child(
+                            text(format!("{FONT_SCALE_MAX_PCT}%"))
+                                .text_xs()
+                                .tabular_nums()
+                                .text_color(theme::text_muted()),
+                        ),
+                ),
         )
 }
 
 fn font_scale_pill(scale: FontScalePreset) -> impl IntoElement {
-    let selected = move || store::font_scale() == scale;
+    let selected = move || store::font_scale_pct() == scale.percent();
     let label_key = match scale {
         FontScalePreset::Compact => TextKey::FontScaleCompact,
         FontScalePreset::Standard => TextKey::FontScaleStandard,
@@ -1684,451 +1778,4 @@ fn non_empty_or_dash(s: &str) -> String {
     } else {
         trimmed.to_string()
     }
-}
-
-// ---------------------------------------------------------------------------
-// Card 4 — About Aura Studio (Open-Source App Showcase)
-// ---------------------------------------------------------------------------
-
-fn about_card() -> impl IntoElement {
-    card()
-        .gap_4()
-        .child(section_title(move || {
-            tr(store::lang(), TextKey::SettingsGroupAbout)
-        }))
-        .child(about_hero_header())
-        .child(
-            view().w_full().min_w(px(0.0)).child(
-                text(move || tr(store::lang(), TextKey::AboutDescription))
-                    .text_xs()
-                    .text_color(theme::text_secondary()),
-            ),
-        )
-        .child(about_highlights_grid())
-        .child(about_project_info_table())
-}
-
-fn about_hero_header() -> impl IntoElement {
-    view()
-        .w_full()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_3p5()
-        .child(
-            // Left: App emblem container + Brand Name + Version & Open-Source badges + Tagline
-            view()
-                .flex_row()
-                .items_center()
-                .gap_3p5()
-                .flex_1()
-                .min_w(px(240.0))
-                .child(
-                    view()
-                        .size(px(56.0))
-                        .flex_shrink_0()
-                        .rounded(px(14.0))
-                        .bg(theme::bg_elevated())
-                        .border_1()
-                        .border_color(theme::border_default())
-                        .items_center()
-                        .justify_center()
-                        .child(crate::ui::titlebar::app_logo_image(48.0)),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap_1()
-                        .child(
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    text(move || tr(store::lang(), TextKey::BrandName))
-                                        .text_lg()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme::text_primary()),
-                                )
-                                .child(pill_badge(
-                                    || format!("v{}", env!("CARGO_PKG_VERSION")),
-                                    theme::accent_cyan(),
-                                    theme::accent_cyan_dim(),
-                                    theme::accent_cyan(),
-                                ))
-                                .child(pill_badge(
-                                    || tr(store::lang(), TextKey::AboutOpenSourceBadge).to_string(),
-                                    theme::accent_emerald(),
-                                    theme::accent_emerald_dim(),
-                                    theme::accent_emerald(),
-                                )),
-                        )
-                        .child(
-                            text(move || tr(store::lang(), TextKey::AboutTagline))
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme::text_secondary()),
-                        ),
-                ),
-        )
-        .child(
-            // Right: Primary GitHub Repo CTA + Releases + Issues secondary buttons
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .flex_shrink_0()
-                .child(
-                    cyan_cta_button(32.0, 8.0, || {
-                        store::open_external_url(store::GITHUB_REPO_URL)
-                    })
-                    .px_3()
-                    .gap_1p5()
-                    .child(svg_icon_adaptive(ICON_GITHUB, 14.0, theme::accent_cyan()))
-                    .child(
-                        text(move || tr(store::lang(), TextKey::AboutBtnGitHub))
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::accent_cyan()),
-                    )
-                    .child(svg_icon_adaptive(
-                        ICON_EXTERNAL_LINK,
-                        11.5,
-                        theme::accent_cyan(),
-                    )),
-                )
-                .child(
-                    surface_button(32.0, 8.0, || {
-                        store::open_external_url(store::GITHUB_RELEASES_URL)
-                    })
-                    .px_2p5()
-                    .gap_1p5()
-                    .child(svg_icon_adaptive(ICON_TAG, 13.0, theme::text_secondary()))
-                    .child(
-                        text(move || tr(store::lang(), TextKey::AboutBtnReleases))
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::text_primary()),
-                    ),
-                )
-                .child(
-                    surface_button(32.0, 8.0, || {
-                        store::open_external_url(store::GITHUB_ISSUES_URL)
-                    })
-                    .px_2p5()
-                    .gap_1p5()
-                    .child(svg_icon_adaptive(ICON_BUG, 13.0, theme::text_secondary()))
-                    .child(
-                        text(move || tr(store::lang(), TextKey::AboutBtnIssues))
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::text_primary()),
-                    ),
-                ),
-        )
-}
-
-fn about_highlights_grid() -> impl IntoElement {
-    view()
-        .w_full()
-        .grid()
-        .grid_cols(move || if store::content_w() < 620.0 { 1u16 } else { 2u16 })
-        .gap_2p5()
-        .child(about_highlight_tile(
-            ICON_ZAP,
-            theme::accent_cyan(),
-            theme::accent_cyan_dim(),
-            TextKey::AboutHighlightEngineTitle,
-            TextKey::AboutHighlightEngineBody,
-        ))
-        .child(about_highlight_tile(
-            ICON_STUDIO,
-            theme::accent_violet(),
-            theme::accent_violet_dim(),
-            TextKey::AboutHighlightSyncTitle,
-            TextKey::AboutHighlightSyncBody,
-        ))
-        .child(about_highlight_tile(
-            ICON_CUBE,
-            theme::accent_amber(),
-            theme::accent_warn_dim(),
-            TextKey::AboutHighlight3dTitle,
-            TextKey::AboutHighlight3dBody,
-        ))
-        .child(about_highlight_tile(
-            ICON_SHIELD_CHECK,
-            theme::accent_emerald(),
-            theme::accent_emerald_dim(),
-            TextKey::AboutHighlightSafeTitle,
-            TextKey::AboutHighlightSafeBody,
-        ))
-}
-
-fn about_highlight_tile(
-    icon: &'static str,
-    accent_fg: AdaptiveColor,
-    accent_bg: AdaptiveColor,
-    title_key: TextKey,
-    body_key: TextKey,
-) -> impl IntoElement {
-    view()
-        .w_full()
-        .min_w(px(0.0))
-        .rounded(px(10.0))
-        .bg(theme::bg_surface())
-        .border_1()
-        .border_color(theme::border_subtle())
-        .p_3()
-        .flex_row()
-        .items_start()
-        .gap_3()
-        .child(
-            view()
-                .size(px(32.0))
-                .flex_shrink_0()
-                .rounded(px(8.0))
-                .bg(accent_bg)
-                .items_center()
-                .justify_center()
-                .child(svg_icon_adaptive(icon, 16.0, accent_fg)),
-        )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap_1()
-                .child(
-                    text(move || tr(store::lang(), title_key))
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::text_primary()),
-                )
-                .child(
-                    text(move || tr(store::lang(), body_key))
-                        .text_xs()
-                        .text_color(theme::text_secondary()),
-                ),
-        )
-}
-
-fn about_project_info_table() -> impl IntoElement {
-    view()
-        .w_full()
-        .rounded(px(10.0))
-        .bg(theme::bg_surface())
-        .border_1()
-        .border_color(theme::border_subtle())
-        .overflow_hidden()
-        .child(about_info_row(
-            ICON_USER,
-            TextKey::AboutLabelAuthor,
-            false,
-            about_link_button(store::GITHUB_AUTHOR_URL, || {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        text(store::GITHUB_AUTHOR_NAME)
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::text_primary()),
-                    )
-                    .child(
-                        text(format!("({})", store::GITHUB_AUTHOR_HANDLE))
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::accent_cyan()),
-                    )
-                    .child(svg_icon_adaptive(
-                        ICON_EXTERNAL_LINK,
-                        11.5,
-                        theme::accent_cyan(),
-                    ))
-            }),
-        ))
-        .child(about_info_row(
-            ICON_GITHUB,
-            TextKey::AboutLabelRepository,
-            true,
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_end()
-                .gap_2()
-                .min_w(px(0.0))
-                .child(about_link_button(store::GITHUB_REPO_URL, || {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_1p5()
-                        .min_w(px(0.0))
-                        .child(
-                            text(store::GITHUB_REPO_URL)
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .truncate()
-                                .text_color(theme::accent_cyan()),
-                        )
-                        .child(svg_icon_adaptive(
-                            ICON_EXTERNAL_LINK,
-                            11.5,
-                            theme::accent_cyan(),
-                        ))
-                }))
-                .child(
-                    surface_button(26.0, 7.0, || store::copy_repo_url())
-                        .px_2()
-                        .gap_1()
-                        .flex_shrink_0()
-                        .bg(theme::bg_elevated())
-                        .child(svg_icon_adaptive(ICON_COPY, 12.0, theme::text_secondary()))
-                        .child(
-                            text(move || tr(store::lang(), TextKey::AboutBtnCopyUrl))
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme::text_primary()),
-                        ),
-                ),
-        ))
-        .child(about_info_row(
-            ICON_DEVICES,
-            TextKey::AboutLabelRuntime,
-            true,
-            text("Rust 2024 · NSH (Direct2D / D3D11) · Win32 HID · NVAPI · NVML · DXGI")
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_right()
-                .text_color(theme::text_primary()),
-        ))
-        .child(about_info_row(
-            ICON_SHIELD_CHECK,
-            TextKey::AboutLabelTelemetry,
-            true,
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_end()
-                .gap_2()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_1p5()
-                        .child(
-                            view()
-                                .size(px(7.0))
-                                .flex_shrink_0()
-                                .rounded_full()
-                                .bg(move || {
-                                    if store::pawnio_enabled() {
-                                        theme::accent_cyan()
-                                    } else {
-                                        theme::accent_emerald()
-                                    }
-                                }),
-                        )
-                        .child(
-                            text(move || {
-                                let key = if store::pawnio_enabled() {
-                                    TextKey::AboutArchPawnIo
-                                } else {
-                                    TextKey::AboutArchUserMode
-                                };
-                                tr(store::lang(), key)
-                            })
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(move || {
-                                if store::pawnio_enabled() {
-                                    theme::accent_cyan()
-                                } else {
-                                    theme::accent_emerald()
-                                }
-                            }),
-                        ),
-                )
-                .child(
-                    text(format!("v{}", env!("CARGO_PKG_VERSION")))
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .tabular_nums()
-                        .text_color(theme::text_muted()),
-                ),
-        ))
-}
-
-fn about_info_row(
-    icon: &'static str,
-    label_key: TextKey,
-    top_border: bool,
-    value_el: impl IntoElement,
-) -> impl IntoElement {
-    let mut row = view()
-        .w_full()
-        .px_3p5()
-        .py_2p5()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_3();
-    if top_border {
-        row = row.border_t_1().border_color(theme::border_subtle());
-    }
-    row.child(
-        view()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .flex_shrink_0()
-            .child(svg_icon_adaptive(icon, 13.5, theme::text_muted()))
-            .child(
-                text(move || tr(store::lang(), label_key))
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme::text_muted()),
-            ),
-    )
-    .child(
-        view()
-            .flex_1()
-            .min_w(px(180.0))
-            .items_end()
-            .child(value_el),
-    )
-}
-
-fn about_link_button<E: IntoElement>(
-    url: &'static str,
-    content: impl FnOnce() -> E,
-) -> impl IntoElement {
-    button()
-        .on_press(move || store::open_external_url(url))
-        .cursor_pointer()
-        .max_w(percentage(1.0))
-        .min_w(px(0.0))
-        .px_2p5()
-        .py_1()
-        .rounded(px(7.0))
-        .bg(theme::bg_elevated())
-        .border_1()
-        .border_color(theme::border_subtle())
-        .hover(|s| {
-            s.bg(theme::bg_hover())
-                .border_color(theme::accent_cyan())
-        })
-        .active(|s| s.opacity(0.82))
-        .transition_colors()
-        .duration(160.0_f32)
-        .ease_out()
-        .items_center()
-        .justify_center()
-        .child(content())
 }

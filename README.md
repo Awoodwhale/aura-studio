@@ -59,7 +59,7 @@ Most vendor RGB suites expect you to install hundreds of megabytes of software, 
 
 | Area | Typical Vendor RGB Suites | Aura Studio |
 | :--- | :--- | :--- |
-| **Footprint & idle load** | Hundreds of MB to several GB; 7–10 persistent services, telemetry, and scheduled tasks | **Single standalone executable**; pauses UI & telemetry timers in the tray (~0% idle CPU/GPU) |
+| **Footprint & background load** | Hundreds of MB to several GB; 7–10 persistent services, telemetry, and scheduled tasks | **Single standalone executable**; pauses UI & telemetry timers while hidden in the tray |
 | **Kernel drivers & anti-cheat** | Commonly ship `WinRing0` / `AsIO3` Ring-0 drivers that conflict with anti-cheat or cause BSODs | **Pure user-mode by default** (`pawnio_enabled = false`), zero Ring-0 driver loaded; safe for ACE, Vanguard, FACEIT, EAC, and BattlEye |
 | **UI runtime** | Heavy WebView / Electron wrapper; slow cold start and sluggish color pickers | **Native Rust + Direct2D**; instant open, stops canvas redraws when collapsed or off-tab |
 | **Multi-device timing** | Motherboard headers and GPU drift out of phase during breathing/pulse effects | **Shared 30 FPS clock**; all 86 built-in presets lock phase between case fans and GPU |

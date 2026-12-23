@@ -70,8 +70,8 @@ src/
 │   │                          # reconcile_with_topologies(), %APPDATA%\AuraStudio\config.json persistence
 │   ├── effects.rs             # Pure-math 14-effect renderer (render_effect), 3-stop palettes, Gamma 2.2 LUT,
 │   │                          # lockstep n==1 (GPU) & multi-LED (fan) math
-│   ├── presets_catalog.rs     # 86 built-in presets across 7 PresetScenarios (32 GPU-exclusive, dual-zone,
-│   │                          # whole-rig), 8 SETUP_RECIPES, 5 PARAMETER_TIPS, 4-language LocalizedText
+│   ├── presets_catalog.rs     # 128 built-in presets across 7 PresetScenarios (50 GPU-exclusive, 78 whole-rig/fan/dual-zone),
+│   │                          # 8 SETUP_RECIPES, 5 PARAMETER_TIPS, 4-language LocalizedText
 │   ├── asus_guard.rs          # Hidden sc.exe (CREATE_NO_WINDOW) ASUS LightingService conflict guard
 │   └── autostart.rs           # HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AuraStudio ("<exe>" --minimized)
 ├── telemetry/
@@ -96,16 +96,17 @@ src/
 │   │                          # ShellExecuteExW("-install"), hidden tar.exe .bin deploy, RAII temp cleanup
 │   └── audio.rs               # Lazy zero-buffer WASAPI IAudioMeterInformation peak meter (30 FPS on engine thread)
 └── ui/
-    ├── mod.rs                 # app_shell(), 4-page router, smart gated timers (33ms / 1s / 5s), banner & toast
+    ├── mod.rs                 # app_shell(), 5-page router, smart gated timers (33ms / 1s / 5s), banner & toast
     ├── titlebar.rs            # Unified 40pt frameless titlebar + embedded assets/logo.png Base64 data URI
-    ├── sidebar.rs             # Collapsible 220px <-> 64px nav rail (animate_layout), brightness, status footer
+    ├── sidebar.rs             # Collapsible 220px <-> 64px nav rail (animate_layout, 5 pages), brightness, status footer
     ├── preview.rs             # Interactive 3D orbit dual-chamber chassis canvas (360° orbit, auto-orbit HUD, click, drag layout, edge resize)
     ├── preview_3d.rs          # Pure-Rust 3D math, OrbitCamera, 3-point Lambertian lighting, Snow-White Light / Obsidian Dark materials
     ├── studio_page.rs         # Zone scope bar, sandbox strip, 14-effect grid, Color Studio, Motion & Tuning deck
-    ├── presets_page.rs        # 86-preset 4-column grid gallery + custom save/delete + Lighting Guide tab
+    ├── presets_page.rs        # 128-preset 4-column grid gallery + custom save/delete + Lighting Guide tab
     ├── devices_page.rs        # GPU / MB Fan & AIO Pump (+ PWM duty %, idle headers strip, PawnIO live progress bar,
     │                          # read-only WMI + SuperIO SmartFan IV BIOS curve cards & 72px Direct2D plot) / CPU & RAM / Zone Cards
-    ├── settings_page.rs       # General, Typography (5 presets, scale, system picker, local import), Rendering/Gamma/Demo/PawnIO, Diagnostics, About showcase
+    ├── settings_page.rs       # General, Typography (5 presets, 80%-135% slider + 4 quick scale pills, system picker, local import), Rendering/Gamma/Demo/PawnIO, Diagnostics
+    ├── about_page.rs          # Dedicated full-page About showcase (hero, 6 capability cards, hardware compatibility matrix, maintainer/GitHub links, shortcuts & MIT license)
     ├── fonts.rs               # Default Segoe UI Variable + Noto Sans SC stack, 5 presets, DirectWrite system font enumeration, custom font import
     ├── theme.rs               # DARK_PALETTE, LIGHT_PALETTE, AdaptiveColor helpers, 12 COLOR_SWATCHES
     ├── controls.rs            # Shared card, section_title, action_button, styled_switch, labeled_slider, badges, refresh_devices_button
@@ -177,7 +178,7 @@ NSH UI Views & Pure-SourceOver Direct2D Canvases (ui/*.rs)
 
 - **NEVER** use `Composite::Lighter` (additive blending) or `.shadow()` inside any `canvas()` painter. On Windows 11 Direct2D, both cause severe per-frame stalls and DWM hitching.
 - Keep all `canvas()` rendering strictly on the **`SourceOver`** fast path (vector polygons, rounded rects, arcs, ellipses, linear/radial `CanvasGradient`s).
-- **Zero-idle GPU discipline**:
+- **On-demand canvas redraw discipline**:
   - `presets_page.rs`, `devices_page.rs`, `settings_page.rs`, and the collapsed header ambient ribbon in `preview.rs` MUST NEVER read `s.frame` (`LiveFrameSnapshot`).
   - `store::refresh_frame_if_needed()` MUST early-return unless `main_open && page == AppPage::Studio && !preview_collapsed && needs_animation()`.
   - All `set_interval` timers in `ui::app_shell()` live inside the main window's reactive scope so hiding to tray cancels every UI timer automatically.

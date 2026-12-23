@@ -63,7 +63,7 @@ pub fn App() -> impl IntoElement {
     //     `tokens()` is read inside `untracked(...)` so calling `set_tokens(...)` never loops.
     effect(|| {
         let stack = store::resolved_font_stack();
-        let scale = store::font_scale().factor();
+        let scale = store::font_scale_factor();
         let mut next = untracked(|| (*tokens()).clone());
         next.set_font(nsh_core::element::FONT_SANS, stack);
         set_tokens(next);
