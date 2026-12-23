@@ -107,7 +107,7 @@ src/
     ├── devices_page.rs        # GPU / MB Fan & AIO Pump (+ PWM duty %, idle headers strip, PawnIO live progress bar,
     │                          # read-only WMI + 10-pt SuperIO SmartFan IV curve cards & 72px 20°C..100°C Direct2D plot) / CPU & RAM / Zone Cards
     ├── settings_page.rs       # General (+ KeyCapture::All global hotkey recorder), Typography (5 presets, 80%-135% slider + 4 quick scale pills, system picker, local import), Rendering/Gamma/Demo/PawnIO, Diagnostics
-    ├── about_page.rs          # Dedicated 5th sidebar About showcase (hero, 6 capability cards, hardware compatibility matrix, maintainer/GitHub links, dynamic hotkey tip & MIT license)
+    ├── about_page.rs          # Dedicated 5th sidebar About showcase (hero, 6 capability cards, hardware compatibility matrix, maintainer/GitHub links, dynamic hotkey tip & MITNC-1.0 license)
     ├── fonts.rs               # Default Segoe UI Variable + Noto Sans SC stack, 5 presets, DirectWrite system font enumeration, custom font import
     ├── theme.rs               # DARK_PALETTE, LIGHT_PALETTE, AdaptiveColor helpers, 12 COLOR_SWATCHES
     ├── controls.rs            # Shared card, section_title, action_button, styled_switch, labeled_slider, badges, refresh_devices_button

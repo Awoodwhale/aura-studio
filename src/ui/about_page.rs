@@ -147,7 +147,7 @@ fn hero_brand_header() -> impl IntoElement {
                             theme::accent_cyan(),
                         ))
                         .child(pill_badge(
-                            || tr(store::lang(), TextKey::AboutBadgeMitLicense).to_string(),
+                            || tr(store::lang(), TextKey::AboutBadgeLicense).to_string(),
                             theme::accent_emerald(),
                             theme::accent_emerald_dim(),
                             theme::accent_emerald(),
@@ -608,7 +608,7 @@ fn project_details_card() -> impl IntoElement {
                     TextKey::AboutLabelLicense,
                     true,
                     pill_badge(
-                        || tr(store::lang(), TextKey::AboutBadgeMitLicense).to_string(),
+                        || tr(store::lang(), TextKey::AboutBadgeLicense).to_string(),
                         theme::accent_emerald(),
                         theme::accent_emerald_dim(),
                         theme::accent_emerald(),

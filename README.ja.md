@@ -22,6 +22,7 @@
   <img src="https://img.shields.io/badge/Anti--Cheat-Safe_by_Default-22C55E?style=flat-square" alt="既定アンチチート安全" />
   <img src="https://img.shields.io/badge/Presets-128_Built--in-8B5CF6?style=flat-square" alt="128 種類の内蔵プリセット" />
   <img src="https://img.shields.io/badge/UI_Languages-4-EC4899?style=flat-square" alt="4 言語対応" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-6366F1?style=flat-square" alt="MITNC-1.0 ライセンス" /></a>
 </p>
 
 <p>
@@ -407,6 +408,7 @@ aura-studio/
 │   └── ui/                          # フレームレスタイトルバー、折りたたみサイドバー、純 Rust 3D オービットケース（preview + preview_3d）、5 画面（独立 About 含む）
 ├── build.rs                         # Windows アイコン＆PE バージョン埋め込み
 ├── Cargo.toml                       # Rust 2024 パッケージ定義
+├── LICENSE                          # MIT + NO CLAUDE ライセンス（MITNC-1.0）
 ├── README.md                        # 英語 README（デフォルト）
 ├── README.zh-CN.md                  # 簡体字中国語 README
 ├── README.zh-TW.md                  # 繁体字中国語 README
@@ -417,6 +419,12 @@ aura-studio/
 
 ---
 
+## ライセンス
+
+Aura Studio は **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**（`LicenseRef-MITNC-1.0`）のもとで公開されています。詳細は [`LICENSE`](LICENSE) をご覧ください。
+
+---
+
 <div align="center">
-  <sub>Built with <strong>Rust + Direct2D</strong> · デフォルト純粋ユーザーモード · 公式署名 PawnIO 任意オプトイン</sub>
+  <sub>Built with <strong>Rust + Direct2D</strong> · デフォルト純粋ユーザーモード · 公式署名 PawnIO 任意オプトイン · MITNC-1.0</sub>
 </div>

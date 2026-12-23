@@ -476,7 +476,7 @@ pub enum TextKey {
     AboutVersion,
     AboutTagline,
     AboutOpenSourceBadge,
-    AboutBadgeMitLicense,
+    AboutBadgeLicense,
     AboutBtnGitHub,
     AboutBtnReleases,
     AboutBtnIssues,
@@ -824,7 +824,7 @@ impl TextKey {
         TextKey::AboutVersion,
         TextKey::AboutTagline,
         TextKey::AboutOpenSourceBadge,
-        TextKey::AboutBadgeMitLicense,
+        TextKey::AboutBadgeLicense,
         TextKey::AboutBtnGitHub,
         TextKey::AboutBtnReleases,
         TextKey::AboutBtnIssues,
@@ -1974,10 +1974,10 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, AboutOpenSourceBadge) => "開源專案",
         (JaJp, AboutOpenSourceBadge) => "オープンソース",
 
-        (ZhCn, AboutBadgeMitLicense) => "MIT 开源协议",
-        (EnUs, AboutBadgeMitLicense) => "MIT License",
-        (ZhTw, AboutBadgeMitLicense) => "MIT 開源授權",
-        (JaJp, AboutBadgeMitLicense) => "MIT ライセンス",
+        (ZhCn, AboutBadgeLicense) => "MITNC-1.0 协议",
+        (EnUs, AboutBadgeLicense) => "MITNC-1.0 License",
+        (ZhTw, AboutBadgeLicense) => "MITNC-1.0 授權",
+        (JaJp, AboutBadgeLicense) => "MITNC-1.0 ライセンス",
 
         (ZhCn, AboutBtnGitHub) => "GitHub 仓库",
         (EnUs, AboutBtnGitHub) => "GitHub Repo",
@@ -2288,22 +2288,22 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
             "「プレビュー試作」で実機に影響させず調整でき、「デフォルトに戻す」でいつでもプリセット初期配色へ復元できます。"
         }
 
-        (ZhCn, AboutCommunityTitle) => "开源社区与 MIT 许可",
-        (EnUs, AboutCommunityTitle) => "Open-Source Community & MIT License",
-        (ZhTw, AboutCommunityTitle) => "開源社群與 MIT 授權",
-        (JaJp, AboutCommunityTitle) => "オープンソース＆MIT ライセンス",
+        (ZhCn, AboutCommunityTitle) => "社区与 MITNC-1.0 许可",
+        (EnUs, AboutCommunityTitle) => "Community & MITNC-1.0 License",
+        (ZhTw, AboutCommunityTitle) => "社群與 MITNC-1.0 授權",
+        (JaJp, AboutCommunityTitle) => "コミュニティ＆MITNC-1.0 ライセンス",
 
         (ZhCn, AboutCommunityBody) => {
-            "Aura Studio 基于 MIT 开源协议免费发布。欢迎前往 GitHub 点亮 Star、反馈新硬件适配需求或提交 Pull Request 一起打磨体验。"
+            "Aura Studio 基于 MITNC-1.0（MIT + NO CLAUDE）协议发布。欢迎前往 GitHub 点亮 Star、反馈新硬件适配需求或提交 Pull Request 一起打磨体验。"
         }
         (EnUs, AboutCommunityBody) => {
-            "Aura Studio is open-source under the MIT License. Stars, hardware compatibility reports, Issues, and Pull Requests on GitHub are warmly welcomed."
+            "Aura Studio is published under the MITNC-1.0 (MIT + NO CLAUDE) License. Stars, hardware compatibility reports, Issues, and Pull Requests on GitHub are warmly welcomed."
         }
         (ZhTw, AboutCommunityBody) => {
-            "Aura Studio 基於 MIT 開源授權免費發佈。歡迎前往 GitHub 點亮 Star、回報新硬體適配需求或提交 Pull Request 一起打磨體驗。"
+            "Aura Studio 基於 MITNC-1.0（MIT + NO CLAUDE）授權發佈。歡迎前往 GitHub 點亮 Star、回報新硬體適配需求或提交 Pull Request 一起打磨體驗。"
         }
         (JaJp, AboutCommunityBody) => {
-            "Aura Studio は MIT ライセンスのもとで公開されています。GitHub での Star、新ハードウェア要望、Issue、Pull Request を歓迎します。"
+            "Aura Studio は MITNC-1.0（MIT + NO CLAUDE）ライセンスのもとで公開されています。GitHub での Star、新ハードウェア要望、Issue、Pull Request を歓迎します。"
         }
 
         (ZhCn, ToastRepoUrlCopied) => "已复制 GitHub 仓库地址",
@@ -3814,7 +3814,7 @@ mod tests {
             TextKey::AboutVersion,
             TextKey::AboutTagline,
             TextKey::AboutOpenSourceBadge,
-            TextKey::AboutBadgeMitLicense,
+            TextKey::AboutBadgeLicense,
             TextKey::AboutBtnGitHub,
             TextKey::AboutBtnReleases,
             TextKey::AboutBtnIssues,

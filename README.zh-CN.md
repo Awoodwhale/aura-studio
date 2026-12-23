@@ -22,6 +22,7 @@
   <img src="https://img.shields.io/badge/Anti--Cheat-Safe_by_Default-22C55E?style=flat-square" alt="默认反作弊安全" />
   <img src="https://img.shields.io/badge/Presets-128_Built--in-8B5CF6?style=flat-square" alt="128 套内置预设" />
   <img src="https://img.shields.io/badge/UI_Languages-4-EC4899?style=flat-square" alt="4 种界面语言" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-6366F1?style=flat-square" alt="MITNC-1.0 协议" /></a>
 </p>
 
 <p>
@@ -407,6 +408,7 @@ aura-studio/
 │   └── ui/                          # 无边框标题栏、可收缩侧边栏、纯 Rust 3D 环绕机箱（preview + preview_3d）与 5 个主页面（含独立关于页）
 ├── build.rs                         # 嵌入 Windows 图标与 PE 版本信息
 ├── Cargo.toml                       # Rust 2024 项目清单
+├── LICENSE                          # MIT + NO CLAUDE 许可协议（MITNC-1.0）
 ├── README.md                        # 英文主 README
 ├── README.zh-CN.md                  # 简体中文 README
 ├── README.zh-TW.md                  # 繁体中文 README
@@ -417,6 +419,12 @@ aura-studio/
 
 ---
 
+## 许可协议
+
+Aura Studio 采用 **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**（`LicenseRef-MITNC-1.0`）协议发布，完整条款见 [`LICENSE`](LICENSE)。
+
+---
+
 <div align="center">
-  <sub>Built with <strong>Rust + Direct2D</strong> · 默认纯用户态 · 按需可选官方签名 PawnIO</sub>
+  <sub>Built with <strong>Rust + Direct2D</strong> · 默认纯用户态 · 按需可选官方签名 PawnIO · MITNC-1.0</sub>
 </div>

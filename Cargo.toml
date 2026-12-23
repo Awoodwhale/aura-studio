@@ -5,6 +5,7 @@ edition = "2024"
 description = "Native Windows Rust + NSH ARGB lighting and hardware telemetry console"
 authors = ["woodwhale <https://github.com/Awoodwhale>"]
 repository = "https://github.com/Awoodwhale/aura-studio"
+license-file = "LICENSE"
 
 [lib]
 name = "aura_studio"

@@ -22,6 +22,7 @@
   <img src="https://img.shields.io/badge/Anti--Cheat-Safe_by_Default-22C55E?style=flat-square" alt="Anti-Cheat Safe by Default" />
   <img src="https://img.shields.io/badge/Presets-128_Built--in-8B5CF6?style=flat-square" alt="128 Built-in Presets" />
   <img src="https://img.shields.io/badge/UI_Languages-4-EC4899?style=flat-square" alt="4 Languages" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-6366F1?style=flat-square" alt="MITNC-1.0 License" /></a>
 </p>
 
 <p>
@@ -407,6 +408,7 @@ aura-studio/
 │   └── ui/                          # Frameless titlebar, collapsible sidebar, pure-Rust 3D orbit chassis (preview + preview_3d), 5 pages (incl. About)
 ├── build.rs                         # Win32 icon & PE version metadata embedding
 ├── Cargo.toml                       # Rust 2024 package manifest
+├── LICENSE                          # MIT + NO CLAUDE License (MITNC-1.0)
 ├── README.md                        # English README (default)
 ├── README.zh-CN.md                  # Simplified Chinese README
 ├── README.zh-TW.md                  # Traditional Chinese README
@@ -417,6 +419,12 @@ aura-studio/
 
 ---
 
+## License
+
+Aura Studio is licensed under the **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)** (`LicenseRef-MITNC-1.0`). See [`LICENSE`](LICENSE) for full terms.
+
+---
+
 <div align="center">
-  <sub>Built with <strong>Rust + Direct2D</strong> · Pure User-Mode by Default · Optional Signed PawnIO Opt-In</sub>
+  <sub>Built with <strong>Rust + Direct2D</strong> · Pure User-Mode by Default · Optional Signed PawnIO Opt-In · MITNC-1.0</sub>
 </div>
