@@ -8,7 +8,7 @@
 
 - **Language & Edition**: Rust (`edition = "2024"`, crate `aura-studio` / lib `aura_studio`, `Cargo.toml`).
 - **GUI Runtime**: **NSH `0.10.1`** (`nsh-core`, `nsh-base`, `nsh-platform-windows` with `default-features = false`; `features = ["svg"]` on `nsh-core` and `nsh-platform-windows`), backed by Win32 + Direct2D / Direct3D 11.
-- **Window Subsystem**: `#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]` in `src/main.rs` (zero console window). Unified 40pt frameless Windows 11 titlebar (`TitleBarStyle::Hidden`, `TitleBarControls::System`, `QuitMode::Explicit`, default `1240×820`, min `760×540`, `app_id = "com.local.aurastudio"`).
+- **Window Subsystem**: `#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]` in `src/main.rs` (zero console window). Unified 40pt frameless Windows 11 titlebar (`TitleBarStyle::Hidden`, `TitleBarControls::System`, `QuitMode::Explicit`, `WindowPosition::Center`, default `1240×820`, min `760×540`, `app_id = "com.local.aurastudio"`).
 - **Windows Bindings**: `windows = "0.62"` strictly using user-mode APIs (HID, SetupAPI, DXGI, WASAPI, FileMapping/Memory, COM/WMI, Registry, Shell NotifyIcon, Power/Device messages).
 - **Serialization & Logging**: `serde` 1 (`derive`), `serde_json` 1, `log` 0.4, `env_logger` 0.11.
 - **Assets & Resources**: `build.rs` uses `winresource 0.1` to embed `assets/icon.ico` as Resource ID `1` (used by Explorer, taskbar, and `tray_win32.rs`). `src/ui/titlebar.rs` embeds `assets/logo.png` via `include_bytes!` for the titlebar brand mark and About card.

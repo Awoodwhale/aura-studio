@@ -11,7 +11,7 @@ pub mod ui;
 use std::time::Duration;
 
 use nsh_core::desktop::{
-    QuitMode, TitleBarControls, TitleBarOptions, TitleBarStyle, WindowAttributes,
+    QuitMode, TitleBarControls, TitleBarOptions, TitleBarStyle, WindowAttributes, WindowPosition,
 };
 use nsh_core::element::desktop::{
     self, OpenChange, quit, register_global_shortcut, set_quit_mode,
@@ -135,6 +135,7 @@ pub fn App() -> impl IntoElement {
         .id("main")
         .title(move || tr(store::lang(), TextKey::WindowTitle).to_string())
         .default_size(size(px(1240.0), px(820.0)))
+        .default_position(WindowPosition::Center)
         .attributes(attrs)
         .open(main_open)
         .on_open_change(move |ev: &OpenChange| {
