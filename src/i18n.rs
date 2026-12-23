@@ -491,6 +491,9 @@ pub enum TextKey {
     BtnEditLayout,
     BtnDoneLayout,
     BtnResetLayout,
+    BtnResetView,
+    BtnAutoOrbit,
+    BtnStopOrbit,
     PreviewClickHint,
     PreviewDragHint,
     SizeCompact,
@@ -799,6 +802,9 @@ impl TextKey {
         TextKey::BtnEditLayout,
         TextKey::BtnDoneLayout,
         TextKey::BtnResetLayout,
+        TextKey::BtnResetView,
+        TextKey::BtnAutoOrbit,
+        TextKey::BtnStopOrbit,
         TextKey::PreviewClickHint,
         TextKey::PreviewDragHint,
         TextKey::SizeCompact,
@@ -2028,10 +2034,25 @@ pub const fn tr(lang: ResolvedLang, key: TextKey) -> &'static str {
         (ZhTw, BtnResetLayout) => "重設佈局",
         (JaJp, BtnResetLayout) => "配置リセット",
 
-        (ZhCn, PreviewClickHint) => "点击配件直接调光 · 拖拽机箱边缘可自由收缩/拉伸机箱大小",
-        (EnUs, PreviewClickHint) => "Click any component to tune · Drag chassis edges to resize width or height",
-        (ZhTw, PreviewClickHint) => "點擊配件直接調光 · 拖曳機殼邊緣可自由收縮/拉伸機殼大小",
-        (JaJp, PreviewClickHint) => "パーツをクリックして調光 · ケース端をドラッグして縦横リサイズ",
+        (ZhCn, BtnResetView) => "复位视角",
+        (EnUs, BtnResetView) => "Reset View",
+        (ZhTw, BtnResetView) => "重設視角",
+        (JaJp, BtnResetView) => "視点リセット",
+
+        (ZhCn, BtnAutoOrbit) => "自动旋转",
+        (EnUs, BtnAutoOrbit) => "Auto-Orbit",
+        (ZhTw, BtnAutoOrbit) => "自動旋轉",
+        (JaJp, BtnAutoOrbit) => "自動回転",
+
+        (ZhCn, BtnStopOrbit) => "停止旋转",
+        (EnUs, BtnStopOrbit) => "Pause Orbit",
+        (ZhTw, BtnStopOrbit) => "停止旋轉",
+        (JaJp, BtnStopOrbit) => "回転停止",
+
+        (ZhCn, PreviewClickHint) => "拖拽 360° 旋转视角 · 点击配件直接调光",
+        (EnUs, PreviewClickHint) => "Drag to orbit 360° · Click any component to edit lighting",
+        (ZhTw, PreviewClickHint) => "拖曳 360° 旋轉視角 · 點擊配件直接調光",
+        (JaJp, PreviewClickHint) => "ドラッグで360°回転 · パーツをクリックして調光",
 
         (ZhCn, PreviewDragHint) => "编辑模式：拖拽配件调整位置 · 拖拽机箱四边/右下角可自由收缩拉伸机箱",
         (EnUs, PreviewDragHint) => "Edit Mode: Drag components to move · Drag chassis edges/corner to shrink or stretch",
@@ -3705,5 +3726,60 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn orbit_view_keys_and_click_hint_localized_across_all_languages() {
+        const ORBIT_KEYS: &[TextKey] = &[
+            TextKey::BtnResetView,
+            TextKey::BtnAutoOrbit,
+            TextKey::BtnStopOrbit,
+            TextKey::PreviewClickHint,
+        ];
+        for &key in ORBIT_KEYS {
+            assert!(
+                TextKey::ALL.contains(&key),
+                "Orbit TextKey missing from TextKey::ALL: {key:?}"
+            );
+            for &lang in ResolvedLang::ALL {
+                let value = tr(lang, key);
+                assert!(
+                    !value.trim().is_empty(),
+                    "Empty translation for ({lang:?}, {key:?})"
+                );
+            }
+        }
+
+        assert_eq!(
+            tr(ResolvedLang::ZhCn, TextKey::PreviewClickHint),
+            "拖拽 360° 旋转视角 · 点击配件直接调光"
+        );
+        assert_eq!(
+            tr(ResolvedLang::EnUs, TextKey::PreviewClickHint),
+            "Drag to orbit 360° · Click any component to edit lighting"
+        );
+        assert_eq!(
+            tr(ResolvedLang::ZhTw, TextKey::PreviewClickHint),
+            "拖曳 360° 旋轉視角 · 點擊配件直接調光"
+        );
+        assert_eq!(
+            tr(ResolvedLang::JaJp, TextKey::PreviewClickHint),
+            "ドラッグで360°回転 · パーツをクリックして調光"
+        );
+
+        assert_eq!(tr(ResolvedLang::ZhCn, TextKey::BtnResetView), "复位视角");
+        assert_eq!(tr(ResolvedLang::EnUs, TextKey::BtnResetView), "Reset View");
+        assert_eq!(tr(ResolvedLang::ZhTw, TextKey::BtnResetView), "重設視角");
+        assert_eq!(tr(ResolvedLang::JaJp, TextKey::BtnResetView), "視点リセット");
+
+        assert_eq!(tr(ResolvedLang::ZhCn, TextKey::BtnAutoOrbit), "自动旋转");
+        assert_eq!(tr(ResolvedLang::EnUs, TextKey::BtnAutoOrbit), "Auto-Orbit");
+        assert_eq!(tr(ResolvedLang::ZhTw, TextKey::BtnAutoOrbit), "自動旋轉");
+        assert_eq!(tr(ResolvedLang::JaJp, TextKey::BtnAutoOrbit), "自動回転");
+
+        assert_eq!(tr(ResolvedLang::ZhCn, TextKey::BtnStopOrbit), "停止旋转");
+        assert_eq!(tr(ResolvedLang::EnUs, TextKey::BtnStopOrbit), "Pause Orbit");
+        assert_eq!(tr(ResolvedLang::ZhTw, TextKey::BtnStopOrbit), "停止旋轉");
+        assert_eq!(tr(ResolvedLang::JaJp, TextKey::BtnStopOrbit), "回転停止");
     }
 }

@@ -156,6 +156,9 @@ svg_icons! {
     ICON_TYPE => r#"<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>"#,
     ICON_UPLOAD => r#"<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>"#,
     ICON_SEARCH => r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>"#,
+    // 3D Chassis Orbit Controls
+    ICON_ORBIT => r#"<path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2"/><path d="m15.194 13.707 3.814 1.86-1.86 3.814"/><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4"/>"#,
+    ICON_ROTATE_CCW => r#"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>"#,
     @aliases
     ICON_CPU => ICON_DEVICES,
     ICON_MEMORY => ICON_RAM,
@@ -210,6 +213,23 @@ mod tests {
             ("ICON_TYPE", ICON_TYPE),
             ("ICON_UPLOAD", ICON_UPLOAD),
             ("ICON_SEARCH", ICON_SEARCH),
+        ] {
+            assert!(
+                ALL_ICONS.iter().any(|&(n, m)| n == name && m == markup),
+                "{name} missing from ALL_ICONS"
+            );
+            assert!(
+                nsh_core::svg::drawing(markup).is_ok(),
+                "{name} failed nsh_core::svg::drawing parse"
+            );
+        }
+    }
+
+    #[test]
+    fn orbit_icons_are_registered_and_valid() {
+        for &(name, markup) in &[
+            ("ICON_ORBIT", ICON_ORBIT),
+            ("ICON_ROTATE_CCW", ICON_ROTATE_CCW),
         ] {
             assert!(
                 ALL_ICONS.iter().any(|&(n, m)| n == name && m == markup),

@@ -99,7 +99,8 @@ src/
     ├── mod.rs                 # app_shell(), 4-page router, smart gated timers (33ms / 1s / 5s), banner & toast
     ├── titlebar.rs            # Unified 40pt frameless titlebar + embedded assets/logo.png Base64 data URI
     ├── sidebar.rs             # Collapsible 220px <-> 64px nav rail (animate_layout), brightness, status footer
-    ├── preview.rs             # Interactive 3D dual-chamber chassis canvas (click, drag layout, edge resize)
+    ├── preview.rs             # Interactive 3D orbit dual-chamber chassis canvas (360° orbit, auto-orbit HUD, click, drag layout, edge resize)
+    ├── preview_3d.rs          # Pure-Rust 3D math, OrbitCamera, 3-point Lambertian lighting, Snow-White Light / Obsidian Dark materials
     ├── studio_page.rs         # Zone scope bar, sandbox strip, 14-effect grid, Color Studio, Motion & Tuning deck
     ├── presets_page.rs        # 86-preset 4-column grid gallery + custom save/delete + Lighting Guide tab
     ├── devices_page.rs        # GPU / MB Fan & AIO Pump (+ PWM duty %, idle headers strip, PawnIO live progress bar,

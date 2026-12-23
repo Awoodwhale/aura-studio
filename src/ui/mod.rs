@@ -7,6 +7,7 @@ pub mod fonts;
 pub mod icons;
 pub mod presets_page;
 pub mod preview;
+pub mod preview_3d;
 pub mod settings_page;
 pub mod sidebar;
 pub mod studio_page;

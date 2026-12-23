@@ -397,6 +397,14 @@ pub fn is_nuvoton_header_configured(mode_reg: Option<u8>, label: &str, is_asus: 
     false
 }
 
+/// Number of base SmartFan IV curve points (`0x21..=0x24` temps, `0x27..=0x2A` PWMs).
+const NUVOTON_SF4_BASE_POINTS: usize = 4;
+/// Number of extended SmartFan IV curve points on modern 7-channel Nuvoton chips such as
+/// NCT6799D / NCT6701D (`0x70..=0x75` temps, `0x76..=0x7B` PWMs, enabled by `0x38` bit 1).
+const NUVOTON_SF4_EXT_POINTS: usize = 6;
+/// Bit 1 of SmartFan IV bank register `0x38` enables the 6 extended points (`T5..T10`, `P5..P10`).
+const NUVOTON_SF4_EXT_ENABLE_BIT: u8 = 0x02;
+
 /// Pure read-only snapshot of one Nuvoton SmartFan IV channel bank's registers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RawSmartFanBank {
@@ -404,8 +412,16 @@ pub struct RawSmartFanBank {
     pub temp_src: u8,
     pub mode_reg: u8,
     pub cur_pwm: u8,
-    pub temps: [u8; 4],
-    pub pwms: [u8; 4],
+    /// Base SmartFan IV temperature points `T1..T4` (`0x21..=0x24`).
+    pub temps: [u8; NUVOTON_SF4_BASE_POINTS],
+    /// Base SmartFan IV PWM points `P1..P4` (`0x27..=0x2A`).
+    pub pwms: [u8; NUVOTON_SF4_BASE_POINTS],
+    /// Extended SmartFan IV control register (`0x38`; bit 1 = `0x02` enables `T5..T10`).
+    pub ext_ctrl: u8,
+    /// Extended SmartFan IV temperature points `T5..T10` (`0x70..=0x75`).
+    pub ext_temps: [u8; NUVOTON_SF4_EXT_POINTS],
+    /// Extended SmartFan IV PWM points `P5..P10` (`0x76..=0x7B`).
+    pub ext_pwms: [u8; NUVOTON_SF4_EXT_POINTS],
     pub t_crit: u8,
     pub crit_en: u8,
     pub p_crit: u8,
@@ -414,11 +430,14 @@ pub struct RawSmartFanBank {
 
 /// Decode one Nuvoton SmartFan IV bank register snapshot into a read-only [`BiosFanProfile`].
 ///
-/// - Mode `0x40` (SmartFan IV): decodes the 4 hardware `(T1..T4, P1..P4)` points through
-///   [`normalize_curve_points`] (never appends `t_crit = 125°C` since `normalize_curve_points`
-///   filters `1..=120°C`).
+/// - Mode `0x40` (SmartFan IV): decodes the 4 base hardware `(T1..T4, P1..P4)` points plus
+///   the 6 extended `(T5..T10, P5..P10)` points on modern Nuvoton chips (e.g. NCT6799D / NCT6701D)
+///   when register `0x38` bit 1 (`0x02`) is set, then passes them through [`normalize_curve_points`]
+///   (never appends sentinel `t_crit = 125°C / 127°C` since `normalize_curve_points` filters
+///   `1..=120°C`).
 /// - Mode `0x00` (Manual fixed duty): emits `MANUAL <duty>%` only when the channel is actively
-///   spinning (`rpm > 0`) so unpopulated manual phantom channels do not clutter BIOS curves.
+///   spinning (`rpm > 0`) so unpopulated manual headers (e.g. unplugged `CPU_OPT` / phantom
+///   `W_PUMP+`) do not clutter BIOS curves.
 pub fn decode_nuvoton_smartfan_profile(
     label: &str,
     raw: RawSmartFanBank,
@@ -429,13 +448,35 @@ pub fn decode_nuvoton_smartfan_profile(
 
     match mode_bits {
         0x40 => {
-            let mut raw_pts = Vec::with_capacity(5);
-            for i in 0..4 {
-                raw_pts.push((raw.temps[i], decode_nuvoton_pwm_duty_pct(raw.pwms[i])));
+            let mut raw_pts =
+                Vec::with_capacity(NUVOTON_SF4_BASE_POINTS + NUVOTON_SF4_EXT_POINTS + 1);
+            let mut max_t: u8 = 0;
+            for i in 0..NUVOTON_SF4_BASE_POINTS {
+                let t = raw.temps[i];
+                if (1..=120).contains(&t) {
+                    max_t = max_t.max(t);
+                }
+                raw_pts.push((t, decode_nuvoton_pwm_duty_pct(raw.pwms[i])));
             }
-            // Only consider a critical ramp point when explicitly enabled and within 1..=120°C
-            // (never appends sentinel 125°C).
-            let max_t = raw.temps.iter().copied().max().unwrap_or(0);
+            // Modern Nuvoton chips (NCT6799D / NCT6701D) expose 6 extended SmartFan IV points at
+            // 0x70..=0x75 (T5..T10) and 0x76..=0x7B (P5..P10) when register 0x38 bit 1 is set.
+            // Reject floating 0xFF reads and stop at the first out-of-range or non-monotonic slot.
+            let ext_enabled =
+                raw.ext_ctrl != 0xFF && (raw.ext_ctrl & NUVOTON_SF4_EXT_ENABLE_BIT) != 0;
+            if ext_enabled {
+                let mut prev_t = max_t;
+                for i in 0..NUVOTON_SF4_EXT_POINTS {
+                    let t = raw.ext_temps[i];
+                    if !(1..=120).contains(&t) || t < prev_t {
+                        break;
+                    }
+                    prev_t = t;
+                    max_t = max_t.max(t);
+                    raw_pts.push((t, decode_nuvoton_pwm_duty_pct(raw.ext_pwms[i])));
+                }
+            }
+            // Only consider a critical ramp point when explicitly enabled and strictly above
+            // the highest curve point within 1..=120°C (never appends sentinel 125°C / 127°C).
             if raw.crit_en != 0
                 && (1..=120).contains(&raw.t_crit)
                 && raw.t_crit > max_t
@@ -1485,7 +1526,11 @@ impl PawnIoRuntime {
         let Some(lpc) = self.lpc_mod.as_ref() else {
             return Vec::new();
         };
-        let NuvotonAccessMode::BankedIndexed { fan_count, .. } = lpc.mode else {
+        let NuvotonAccessMode::BankedIndexed {
+            fan_count,
+            is_modern_7ch,
+        } = lpc.mode
+        else {
             return Vec::new();
         };
         let Some(_guard) = self.isa_mutex.lock(100) else {
@@ -1516,10 +1561,10 @@ impl PawnIoRuntime {
                 continue;
             };
 
-            let mut temps = [0u8; 4];
-            let mut pwms = [0u8; 4];
+            let mut temps = [0u8; NUVOTON_SF4_BASE_POINTS];
+            let mut pwms = [0u8; NUVOTON_SF4_BASE_POINTS];
             let mut ok = true;
-            for pt in 0..4 {
+            for pt in 0..NUVOTON_SF4_BASE_POINTS {
                 let Some(t) = read_nuvoton_banked(
                     &self.api,
                     lpc.handle,
@@ -1552,6 +1597,36 @@ impl PawnIoRuntime {
             let p_crit =
                 read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, bk | 0x37).unwrap_or(0);
 
+            let mut ext_ctrl = 0u8;
+            let mut ext_temps = [0u8; NUVOTON_SF4_EXT_POINTS];
+            let mut ext_pwms = [0u8; NUVOTON_SF4_EXT_POINTS];
+            if is_modern_7ch && (mode_reg & 0x70) == 0x40 {
+                ext_ctrl = read_nuvoton_banked(&self.api, lpc.handle, lpc.base_addr, bk | 0x38)
+                    .unwrap_or(0);
+                if ext_ctrl != 0xFF && (ext_ctrl & NUVOTON_SF4_EXT_ENABLE_BIT) != 0 {
+                    for pt in 0..NUVOTON_SF4_EXT_POINTS {
+                        let Some(t) = read_nuvoton_banked(
+                            &self.api,
+                            lpc.handle,
+                            lpc.base_addr,
+                            bk | (0x70 + pt as u16),
+                        ) else {
+                            break;
+                        };
+                        let Some(p) = read_nuvoton_banked(
+                            &self.api,
+                            lpc.handle,
+                            lpc.base_addr,
+                            bk | (0x76 + pt as u16),
+                        ) else {
+                            break;
+                        };
+                        ext_temps[pt] = t;
+                        ext_pwms[pt] = p;
+                    }
+                }
+            }
+
             let rpm = if (lpc.seen_active_mask & (1u16 << idx)) != 0 {
                 Some(1)
             } else {
@@ -1572,6 +1647,9 @@ impl PawnIoRuntime {
                 cur_pwm,
                 temps,
                 pwms,
+                ext_ctrl,
+                ext_temps,
+                ext_pwms,
                 t_crit,
                 crit_en,
                 p_crit,
@@ -1923,17 +2001,20 @@ mod tests {
     }
 
     #[test]
-    fn smartfan_iv_profile_decoder_handles_custom_curves_sentinel_tcrit_and_manual_gating() {
-        // Live AIO_PUMP SmartFan IV bank (custom curve [40:40%, 50:60%, 55:80%, 65:90%], t_crit=125)
+    fn smartfan_iv_profile_decoder_handles_4pt_sentinel_tcrit_and_manual_gating() {
+        // Legacy 4-point SmartFan IV bank (ext_ctrl=0, t_crit=125 sentinel ignored)
         let aio_raw = RawSmartFanBank {
             channel_idx: 6,
             temp_src: 0x1C,
             mode_reg: 0x40,
             cur_pwm: 115,
             temps: [40, 50, 55, 65],
-            pwms: [102, 153, 204, 230],
+            pwms: [102, 153, 204, 229],
+            ext_ctrl: 0x00,
+            ext_temps: [100; 6], // ignored when ext_ctrl bit 1 is clear
+            ext_pwms: [255; 6],
             t_crit: 125, // must NOT be appended (> 120°C sentinel)
-            crit_en: 0x10,
+            crit_en: 0x01,
             p_crit: 255,
             rpm: Some(1420),
         };
@@ -1954,20 +2035,40 @@ mod tests {
             ]
         );
 
-        // Unpopulated Manual W_PUMP+ at 0 RPM must be omitted
+        // Floating 0xFF ext_ctrl read on older chips must never enable extended slots
+        let floating_ext = RawSmartFanBank {
+            ext_ctrl: 0xFF,
+            ext_temps: [70, 80, 90, 100, 100, 100],
+            ext_pwms: [255; 6],
+            ..aio_raw
+        };
+        let floating_prof = decode_nuvoton_smartfan_profile("AIO_PUMP", floating_ext)
+            .expect("Floating 0xFF ext_ctrl falls back to 4 base points");
+        assert_eq!(floating_prof.curve_points.len(), 4);
+
+        // Unpopulated Manual W_PUMP+ or CPU_OPT at 0 RPM must be omitted
         let phantom_wpump = RawSmartFanBank {
             channel_idx: 5,
-            temp_src: 0x1C,
+            temp_src: 0x03,
             mode_reg: 0x00,
             cur_pwm: 255,
-            temps: [0, 0, 0, 0],
-            pwms: [0, 0, 0, 0],
-            t_crit: 125,
-            crit_en: 0,
+            temps: [25, 35, 45, 55],
+            pwms: [140, 170, 200, 230],
+            ext_ctrl: 0x00,
+            ext_temps: [100; 6],
+            ext_pwms: [255; 6],
+            t_crit: 127,
+            crit_en: 1,
             p_crit: 255,
             rpm: Some(0),
         };
         assert!(decode_nuvoton_smartfan_profile("W_PUMP+", phantom_wpump).is_none());
+        let idle_cpu_opt = RawSmartFanBank {
+            channel_idx: 4,
+            cur_pwm: 0x99,
+            ..phantom_wpump
+        };
+        assert!(decode_nuvoton_smartfan_profile("CPU_OPT", idle_cpu_opt).is_none());
 
         // Actively spinning Manual pump (rpm > 0) emits MANUAL <duty>% with flat curve
         let active_manual = RawSmartFanBank {
@@ -1999,6 +2100,117 @@ mod tests {
         assert_eq!(
             aio_with_crit.curve_points[4],
             FanCurvePoint { temp_c: 75, duty_pct: 100 }
+        );
+    }
+
+    #[test]
+    fn smartfan_iv_profile_decoder_decodes_full_10pt_nct6701d_extended_curves() {
+        // Verified live NCT6701D Bank 0x01/0x02/0x03 (CHA_FAN1 / CPU_FAN / CHA_FAN2)
+        let cha1_raw = RawSmartFanBank {
+            channel_idx: 0,
+            temp_src: 0x1C,
+            mode_reg: 0x40,
+            cur_pwm: 0x6C,
+            temps: [20, 30, 40, 50],
+            pwms: [51, 66, 86, 114],
+            ext_ctrl: 0x02,
+            ext_temps: [60, 67, 70, 100, 100, 100],
+            ext_pwms: [153, 204, 255, 255, 255, 255],
+            t_crit: 125,
+            crit_en: 1,
+            p_crit: 255,
+            rpm: Some(853),
+        };
+        let cha1 = decode_nuvoton_smartfan_profile("CHA_FAN1", cha1_raw)
+            .expect("Full 8-point CHA_FAN1 curve");
+        assert_eq!(
+            cha1.curve_points,
+            vec![
+                FanCurvePoint { temp_c: 20, duty_pct: 20 },
+                FanCurvePoint { temp_c: 30, duty_pct: 26 },
+                FanCurvePoint { temp_c: 40, duty_pct: 34 },
+                FanCurvePoint { temp_c: 50, duty_pct: 45 },
+                FanCurvePoint { temp_c: 60, duty_pct: 60 },
+                FanCurvePoint { temp_c: 67, duty_pct: 80 },
+                FanCurvePoint { temp_c: 70, duty_pct: 100 },
+                FanCurvePoint { temp_c: 100, duty_pct: 100 },
+            ]
+        );
+
+        // Verified live NCT6701D Bank 0x08 (CHA_FAN3 DC curve)
+        let cha3_raw = RawSmartFanBank {
+            channel_idx: 3,
+            temp_src: 0x1C,
+            mode_reg: 0x40,
+            cur_pwm: 0xB6,
+            temps: [20, 30, 40, 50],
+            pwms: [153, 160, 170, 186],
+            ext_ctrl: 0x02,
+            ext_temps: [58, 65, 70, 100, 100, 100],
+            ext_pwms: [206, 229, 255, 255, 255, 255],
+            t_crit: 125,
+            crit_en: 1,
+            p_crit: 255,
+            rpm: Some(0),
+        };
+        let cha3 = decode_nuvoton_smartfan_profile("CHA_FAN3", cha3_raw)
+            .expect("Full 8-point CHA_FAN3 curve");
+        assert_eq!(
+            cha3.curve_points,
+            vec![
+                FanCurvePoint { temp_c: 20, duty_pct: 60 },
+                FanCurvePoint { temp_c: 30, duty_pct: 63 },
+                FanCurvePoint { temp_c: 40, duty_pct: 67 },
+                FanCurvePoint { temp_c: 50, duty_pct: 73 },
+                FanCurvePoint { temp_c: 58, duty_pct: 81 },
+                FanCurvePoint { temp_c: 65, duty_pct: 90 },
+                FanCurvePoint { temp_c: 70, duty_pct: 100 },
+                FanCurvePoint { temp_c: 100, duty_pct: 100 },
+            ]
+        );
+
+        // Verified live NCT6701D Bank 0x0B (AIO_PUMP custom curve + 70..100°C 100% ramp)
+        let aio_raw = RawSmartFanBank {
+            channel_idx: 6,
+            temp_src: 0x1C,
+            mode_reg: 0x40,
+            cur_pwm: 0x8E,
+            temps: [40, 50, 55, 65],
+            pwms: [102, 153, 204, 229],
+            ext_ctrl: 0x02,
+            ext_temps: [70, 80, 90, 100, 100, 100],
+            ext_pwms: [255, 255, 255, 255, 255, 255],
+            t_crit: 125,
+            crit_en: 1,
+            p_crit: 255,
+            rpm: Some(1669),
+        };
+        let aio = decode_nuvoton_smartfan_profile("AIO_PUMP", aio_raw)
+            .expect("Full 6-point AIO_PUMP curve");
+        assert_eq!(
+            aio.curve_points,
+            vec![
+                FanCurvePoint { temp_c: 40, duty_pct: 40 },
+                FanCurvePoint { temp_c: 50, duty_pct: 60 },
+                FanCurvePoint { temp_c: 55, duty_pct: 80 },
+                FanCurvePoint { temp_c: 65, duty_pct: 90 },
+                FanCurvePoint { temp_c: 70, duty_pct: 100 },
+                FanCurvePoint { temp_c: 100, duty_pct: 100 },
+            ]
+        );
+
+        // Unused 0xFF or non-monotonic extended tail slots terminate cleanly
+        let partial_ext = RawSmartFanBank {
+            ext_temps: [70, 0xFF, 80, 90, 100, 100],
+            ext_pwms: [255, 255, 255, 255, 255, 255],
+            ..aio_raw
+        };
+        let partial = decode_nuvoton_smartfan_profile("AIO_PUMP", partial_ext)
+            .expect("Partial extended table");
+        assert_eq!(partial.curve_points.len(), 5);
+        assert_eq!(
+            partial.curve_points[4],
+            FanCurvePoint { temp_c: 70, duty_pct: 100 }
         );
     }
 

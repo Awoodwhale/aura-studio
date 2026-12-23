@@ -145,50 +145,27 @@ Aura Studio uses a native **NSH `0.10.1` + Direct2D** desktop UI with adaptive L
 
 ---
 
-## 4. 3D Interactive Aquarium PC Chassis Specification (`src/ui/preview.rs`)
+## 4. 3D Interactive Aquarium PC Chassis Specification (`src/ui/preview.rs` & `src/ui/preview_3d.rs`)
 
-### Oblique Cabinet Projection & `ChassisMetrics`
+### Pure-Rust 3D Perspective Orbit Camera & Studio Lighting (`src/ui/preview_3d.rs`)
 
-The chassis stage uses a deterministic right-receding oblique cabinet projection from normalized depth `z ∈ [0.0, 1.0]` (front glass to back motherboard wall):
+The chassis stage runs a pure-Rust native Direct2D 3D perspective engine (zero WebView2, zero external 3D runtime):
 
-```text
-proj(x, y, z) = (ox + x + z * depth_x,  oy + y - z * depth_y)
-```
+- **Right-Handed World Space** centered at the chassis origin `[-hx..+hx, -hy..+hy, -hz..+hz]`:
+  - `+X`: Rear I/O wall (`-hx`) to Front panoramic glass wall (`+hx`)
+  - `+Y`: Chassis base (`-hy`) to Top radiator roof (`+hy`)
+  - `+Z`: Back motherboard wall (`-hz`) to Near tempered glass window (`+hz`)
+- **`OrbitCamera::fit(stage_w, stage_h, half_extents, yaw, pitch)`**:
+  - Default hero view: `DEFAULT_YAW = 0.42 rad` (`+24°`), `DEFAULT_PITCH = 0.23 rad` (`+13°`).
+  - Full unconstrained `360°` yaw and clamped `pitch ∈ [-0.65, +1.05] rad` (`-37°..+60°`).
+  - Auto-frames all 8 chassis corners plus extruded feet across all widths (`420..1280pt`) and all `ChassisProportions` (`COMPACT`, `MID_TOWER`, `WIDE_SHOWCASE`) with zero zoom-pumping during horizontal turntable spins.
+  - **`project_plane_affine(center, u_axis, v_axis, local_r, world_r)`** computes the exact 2D Jacobian affine matrix `[a, b, c, d, 0, 0]` so 120mm fans, AIO rings, and the GPU `GEFORCE RTX` badge conform seamlessly to any 3D face orientation.
+  - **`shade_rgb(base_hex, normal, is_dark)`** applies 3-point studio Lambertian directional lighting (top-front-right key, cool left fill, rear-top rim) so faces smoothly shift tone while orbiting.
+- **Automatic Dual-Theme Material System (`materials_for(is_dark)`)**:
+  - **Light Mode (`is_dark == false`)**: Pure **Snow-White Panoramic Build** (`0xFFFFFF` / `0xF8FAFC` / `0xE2E8F0` powder-coated white chassis, silver-white ATX motherboard & VRM armor, pearl-white fan frames & frosted translucent blades, white RTX GPU shroud & silver backplate, white sleeved cables & AIO tubes) staged against a soft architectural cool-gray cyclorama (`0xEBF0F7` → `0xDCE4F0`) with `enhance_led_for_theme()` boosting pastel/white LED contrast on white frames.
+  - **Dark Mode (`is_dark == true`)**: **Obsidian Black Panoramic Build** (`0x1E2738` / `0x101624` / `0x0B0F18`) against a deep obsidian studio vignette (`0x121A2B` → `0x06090F`).
 
-Derived metrics in `ChassisMetrics::compute(stage_w, stage_h, props)`:
-
-| Metric | Formula | Range / Default (`COMPACT`: `0.64 × 0.88`) |
-| :--- | :--- | :--- |
-| `BASE_STAGE_H`, `BASE_BODY_L` | Constants | `324.0pt`, `445.0pt` |
-| `stage_h` (`stage_height_for_props`) | `(324.0 * props.height.clamp(0.78, 1.32)).clamp(256.0, 428.0)` | `285.12pt` (Compact) |
-| `case_h` | `(stage_h - 76.0).clamp(176.0, 344.0)` | `176.0 .. 344.0pt` |
-| `depth_x` | `(case_h * 0.25).clamp(42.0, 74.0)` | Oblique horizontal extrusion |
-| `depth_y` | `(depth_x * 0.34).clamp(14.0, 25.0)` | Oblique vertical rise (~`18.8°`) |
-| `body_l` | `(445.0 * props.width.clamp(0.58, 1.35)).clamp(232.0, stage_w - depth_x - 44.0)` | Scales smoothly with width preset or edge drag |
-| `ox`, `oy` | `ox = (stage_w - (body_l + depth_x)) * 0.5`, `oy = 18.0 + depth_y` | Horizontally centered in stage |
-| `shroud_h` | `(case_h * 0.135).clamp(26.0, 42.0)` | Lower PSU shroud height |
-| Interior normalized space | `nx ∈ [0.08, 0.92]` -> `[left_x, right_x]`, `ny ∈ [0.10, 0.90]` -> `[top_y, bot_y]` | Exact invertible `norm_to_screen` / `screen_to_norm` |
-
-### Unified 120mm Physical Fan Scale & Affine Perspective Matrices
-
-To guarantee that rear, bottom-deck, top-radiator, and right-side-wall 120mm fans all appear physically identical in diameter (`< 0.5pt` tolerance enforced by unit test `all_components_stay_inside_canvas_across_widths_and_mounts`):
-
-```rust
-// Unified 120mm radius shared across every fan orientation:
-fn standard_fan_radius(m: &ChassisMetrics) -> f32 {
-    let by_h = (m.case_h * 0.112).clamp(21.0, 30.5);
-    let by_depth = ((m.depth_x * 0.44) / 0.56).clamp(21.0, 30.5);
-    by_h.min(by_depth)
-}
-```
-
-| Matrix Constant / Function | 2D Affine `[a, b, c, d, e, f]` | Usage & Geometric Guarantee |
-| :--- | :--- | :--- |
-| `MATRIX_HORIZ_DECK` | `[0.96, 0.0, -0.44, 0.48, 0.0, 0.0]` | Horizontal top-radiator & bottom PSU-shroud deck fans. Unforeshortened X scale `0.96` matches vertical side-wall Y scale `0.96` 1:1. |
-| `matrix_wall_side_angled(m)` | `[sx, -sx * slope, 0.0, 0.96, 0.0, 0.0]` where `sx = 0.56`, `slope = (depth_y / depth_x).clamp(0.24, 0.42)` | Rear exhaust (`FanRear`), front (`FanFront`), and right-side panoramic glass wall (`FanAutoSplitTopSide` group 1) fans aligned flush with the chassis oblique edge `(depth_x, -depth_y)`. |
-| `MATRIX_IDENTITY` | `[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]` | Flat motherboard-tray mounted fan bank (`FanSide`). |
-
-### Default Compact Aquarium Rig & Painter's Z-Order
+### Default Compact Aquarium Rig & True 3D Depth Sorting
 
 Three quick form-factor presets (`chassis_size_quick_pills()`) are persisted via `ChassisProportions`:
 - **`COMPACT` (default)**: `width = 0.64`, `height = 0.88` (compact MATX panoramic aquarium tower)
@@ -196,33 +173,21 @@ Three quick form-factor presets (`chassis_size_quick_pills()`) are persisted via
 - **`WIDE_SHOWCASE`**: `width = 1.16`, `height = 1.08`
 
 For a typical 6-fan + GPU rig (e.g., 1 rear exhaust fan + 5-fan splitter/hub bank + 1 NVIDIA GPU):
-- **1 Rear Exhaust Fan** (`device_count <= 2`, slot 0): `FanRear` at `(0.09, 0.42)` using `matrix_wall_side_angled(m)`.
-- **5-Fan Auto-Split Bank** (`device_count >= 4`, slot 0): `FanAutoSplitTopSide` anchored at `(0.46, 0.88)` splits into **3 horizontal bottom-deck fans** (`group = 0`, `MATRIX_HORIZ_DECK`) + **2 right side-wall vertical intake fans** (`group = 1`, `matrix_wall_side_angled(m)`, centered flush on the right oblique wall `z = 0.50`).
-- **Mid Horizontal GPU** (`ZoneKind::Gpu`, slot 0): `GpuHorizontal` at `(0.41, 0.56)` (toggleable to `GpuVertical` in layout edit footer).
+- **1 Rear Exhaust Fan** (`device_count <= 2`, slot 0): mounted flush on `-hx` interior wall.
+- **5-Fan Auto-Split Bank** (`device_count >= 4`, slot 0): splits into **3 horizontal bottom-deck fans** on the PSU shroud deck + **2 right front-wall vertical intake fans** flush on `+hx`, all sharing unified physical 3D world radius (`~0.195`) with 25mm depth collars and double-sided/edge-on rendering.
+- **Full 6-Face 3D RTX GPU** (`ZoneKind::Gpu`, slot 0): back-face culled extruded prism with top backplate vents, 3 underside spinning axial fans (visible when pitching down), sculpted front shroud with luminous ARGB lightbar + affine-projected `GEFORCE RTX` badge + 3D braided 12V-2x6 cable, right heatsink fins, and left PCIe bracket (toggleable to `GpuVertical` in layout edit footer).
+- **Opaque Exterior/Interior Wall Flipping**: Orbiting behind the motherboard wall (`-Z`) or rear I/O wall (`-X`) smoothly transitions from interior views to detailed exterior steel panels (dual-chamber vertical mesh vents, motherboard I/O cutout, rear exhaust grill, PCIe brackets) that properly occlude internal components; near-facing tempered glass panels (`+Z`, `+X`) render last with diagonal specular sheen and a chamfered pillarless seam.
 
-**Shared Solver & Painter's Order (`compute_zone_placements`)**: Both rendering and hit-testing consume the exact same `Vec<ResolvedZonePlacement>` sorted back-to-front by `(z_order, zone_index)`:
-1. `Motherboard` (`z_order = 1`)
-2. `Ram` (`z_order = 2`)
-3. `CaseFan` (`z_order = 3`)
-4. `AioPump` (`z_order = 4`)
-5. `LedStrip` (`z_order = 5`)
-6. `GpuHorizontal` / `GpuVertical` (`z_order = 6`)
+### Pointer Interaction: 360° Orbit, Component Click, Camera HUD & Edit Layout
 
-### Pointer Hit-Testing: Edge Resize & Drag-to-Reposition
+`interactive_chassis_stage` wraps `interactive_chassis_canvas` with a floating frosted bottom-right `camera_controls_hud` (Auto-Orbit 33 ms gated turntable toggle — off by default for 0% idle CPU/GPU — plus Reset View button and live degree readout while dragging):
 
-`interactive_chassis_canvas` handles pointer events in strict priority order:
-
-1. **Priority 1 — Direct Chassis Edge / Corner Resize (active anytime)**:
-   - `hit_test_resize_edge(&m, mx, my)` checks:
-     - `ResizeEdge::BottomRight`: within `±16.0pt` of `(ox + body_l + depth_x * 0.72, oy + case_h - depth_y * 0.25)` -> `Cursor::NwseResize`
-     - `ResizeEdge::Left`: within `±13.0pt` of `ox` -> `Cursor::EwResize`
-     - `ResizeEdge::Right`: within `±13.0pt` of `ox + body_l + depth_x` -> `Cursor::EwResize`
-     - `ResizeEdge::Bottom`: within `±12.0pt` of `oy + case_h` -> `Cursor::NsResize`
-   - Dragging updates local `live_props` (`ChassisProportions::clamped(next_w, next_h)`) at full frame rate; releasing commits via `store::set_chassis_proportions()`.
-2. **Priority 2 — Component Selection & Layout Dragging**:
-   - `hit_test_placements(&placements, mx, my)` iterates `placements.iter().rev()` (front-to-back) across each placement's `hit_boxes`.
-   - Clicking a component selects `EditTarget::Zone(zone_id)`; clicking empty studio background selects `EditTarget::Global`.
-   - When `store::preview_edit_layout()` is active (`Cursor::Grab` -> `Cursor::Grabbing`), dragging converts screen coordinates via `m.screen_to_norm(mx - off_x, my - off_y)` into `live_drag_pos`, and releasing persists `ChassisSlotLayout::clamped(nx, ny, mount)` via `store::set_zone_layout()`.
+1. **Priority 1 — Direct Chassis Edge / Corner Resize** (active in Edit Layout mode or near default hero view):
+   - Dragging left, right, bottom, or bottom-right resize grips updates `live_props` at full frame rate and commits via `store::set_chassis_proportions()`.
+2. **Priority 2 — 3D Orbit Drag vs. Component Click**:
+   - In normal mode, pressing and dragging `>= 4.0pt` orbits `yaw` (`360°`) and `pitch` (`-37°..+60°`) smoothly (`Cursor::Grab` -> `Cursor::Grabbing`), automatically pausing Auto-Orbit.
+   - Short clicks (`< 4.0pt` movement) run exact front-to-back 3D projected polygon hit-testing (`point_in_polygon`) to select `EditTarget::Zone(zone_id)` from any angle, or `EditTarget::Global` on empty space.
+   - In `Edit Layout` mode (`store::preview_edit_layout()`), dragging a component converts screen coordinates via perspective ray-plane intersection (`cam.screen_to_norm`) and commits `ChassisSlotLayout` on release; dragging empty background still orbits the camera.
 
 ---
 

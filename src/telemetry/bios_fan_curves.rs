@@ -241,8 +241,12 @@ pub fn merge_bios_and_superio_profiles(
             if existing.temp_source.trim().is_empty() && !sio.temp_source.trim().is_empty() {
                 existing.temp_source = sio.temp_source;
             }
+            let wmi_max_t = existing.curve_points.last().map(|p| p.temp_c).unwrap_or(0);
+            let sio_max_t = sio.curve_points.last().map(|p| p.temp_c).unwrap_or(0);
             let keep_wmi_curve = !existing.curve_points.is_empty()
-                && existing.curve_points.len() >= sio.curve_points.len();
+                && (existing.curve_points.len() > sio.curve_points.len()
+                    || (existing.curve_points.len() == sio.curve_points.len()
+                        && wmi_max_t >= sio_max_t));
             if !keep_wmi_curve && !sio.curve_points.is_empty() {
                 existing.curve_points = sio.curve_points;
             }
@@ -874,6 +878,26 @@ mod tests {
         ];
 
         let mk_pts = |raw: &[(u8, u8)]| -> Vec<FanCurvePoint> { normalize_curve_points(raw) };
+        let full_pwm_pts = [
+            (20, 20),
+            (30, 26),
+            (40, 34),
+            (50, 45),
+            (60, 60),
+            (67, 80),
+            (70, 100),
+            (100, 100),
+        ];
+        let full_dc_pts = [
+            (20, 60),
+            (30, 63),
+            (40, 67),
+            (50, 73),
+            (58, 81),
+            (65, 90),
+            (70, 100),
+            (100, 100),
+        ];
         let superio = vec![
             BiosFanProfile {
                 header_id: 100,
@@ -882,7 +906,7 @@ mod tests {
                 profile: "SMARTFAN".to_string(),
                 temp_source: "CPU".to_string(),
                 low_limit_rpm: 0,
-                curve_points: mk_pts(&[(20, 20), (30, 26), (40, 34), (50, 45)]),
+                curve_points: mk_pts(&full_pwm_pts),
             },
             BiosFanProfile {
                 header_id: 101,
@@ -891,7 +915,7 @@ mod tests {
                 profile: "SMARTFAN".to_string(),
                 temp_source: "CPU".to_string(),
                 low_limit_rpm: 0,
-                curve_points: mk_pts(&[(20, 20), (30, 26), (40, 34), (50, 45)]),
+                curve_points: mk_pts(&full_pwm_pts),
             },
             BiosFanProfile {
                 header_id: 102,
@@ -900,7 +924,7 @@ mod tests {
                 profile: "SMARTFAN".to_string(),
                 temp_source: "CPU".to_string(),
                 low_limit_rpm: 0,
-                curve_points: mk_pts(&[(20, 20), (30, 26), (40, 34), (50, 45)]),
+                curve_points: mk_pts(&full_pwm_pts),
             },
             BiosFanProfile {
                 header_id: 103,
@@ -909,7 +933,7 @@ mod tests {
                 profile: "SMARTFAN".to_string(),
                 temp_source: "CPU".to_string(),
                 low_limit_rpm: 0,
-                curve_points: mk_pts(&[(20, 60), (30, 63), (40, 67), (50, 73)]),
+                curve_points: mk_pts(&full_dc_pts),
             },
             BiosFanProfile {
                 header_id: 106,
@@ -918,7 +942,7 @@ mod tests {
                 profile: "SMARTFAN".to_string(),
                 temp_source: "CPU".to_string(),
                 low_limit_rpm: 0,
-                curve_points: mk_pts(&[(40, 40), (50, 60), (55, 80), (65, 90)]),
+                curve_points: mk_pts(&[(40, 40), (50, 60), (55, 80), (65, 90), (70, 100), (100, 100)]),
             },
         ];
 
@@ -929,11 +953,12 @@ mod tests {
             vec!["AIO_PUMP", "CPU_FAN", "CHA_FAN1", "CHA_FAN2", "CHA_FAN3"]
         );
 
-        // AIO_PUMP appended from SuperIO with custom 4-point curve and unique header_id
+        // AIO_PUMP appended from SuperIO with full 6-point curve reaching 100°C and unique header_id
         assert_eq!(merged[0].header_id, 106);
-        assert_eq!(merged[0].curve_points.len(), 4);
+        assert_eq!(merged[0].curve_points.len(), 6);
         assert_eq!(merged[0].curve_points[0], FanCurvePoint { temp_c: 40, duty_pct: 40 });
-        assert_eq!(merged[0].curve_points[3], FanCurvePoint { temp_c: 65, duty_pct: 90 });
+        assert_eq!(merged[0].curve_points[4], FanCurvePoint { temp_c: 70, duty_pct: 100 });
+        assert_eq!(merged[0].curve_points[5], FanCurvePoint { temp_c: 100, duty_pct: 100 });
 
         // CPU_FAN preserves WMI's 8-point curve, profile, and low_limit_rpm
         assert_eq!(merged[1].header_id, 0);
@@ -941,20 +966,49 @@ mod tests {
         assert_eq!(merged[1].low_limit_rpm, 200);
         assert_eq!(merged[1].curve_points, cpu_wmi_curve);
 
-        // CHA_FAN1..3 keep WMI metadata ("STANDARD", 200 RPM) while filling curves & empty temp_source from SuperIO
+        // CHA_FAN1..3 keep WMI metadata ("STANDARD", 200 RPM) while filling full 8-point curves from SuperIO
         assert_eq!(merged[2].name, "CHA_FAN1");
         assert_eq!(merged[2].profile, "STANDARD");
         assert_eq!(merged[2].temp_source, "CPU");
         assert_eq!(merged[2].low_limit_rpm, 200);
-        assert_eq!(merged[2].curve_points.len(), 4);
+        assert_eq!(merged[2].curve_points.len(), 8);
+        assert_eq!(merged[2].curve_points[7], FanCurvePoint { temp_c: 100, duty_pct: 100 });
 
         assert_eq!(merged[4].name, "CHA_FAN3");
+        assert_eq!(merged[4].curve_points.len(), 8);
         assert_eq!(merged[4].curve_points[0], FanCurvePoint { temp_c: 20, duty_pct: 60 });
-        assert_eq!(merged[4].curve_points[3], FanCurvePoint { temp_c: 50, duty_pct: 73 });
+        assert_eq!(merged[4].curve_points[6], FanCurvePoint { temp_c: 70, duty_pct: 100 });
+        assert_eq!(merged[4].curve_points[7], FanCurvePoint { temp_c: 100, duty_pct: 100 });
 
         // All header_ids must be strictly unique for keyed UI rendering
         let ids: HashSet<u8> = merged.iter().map(|p| p.header_id).collect();
         assert_eq!(ids.len(), merged.len());
+    }
+
+    #[test]
+    fn merge_bios_and_superio_prefers_wider_temp_span_when_point_counts_tie() {
+        let wmi = vec![BiosFanProfile {
+            header_id: 1,
+            name: "CHA_FAN1".to_string(),
+            mode: "PWM".to_string(),
+            profile: "MANUAL".to_string(),
+            temp_source: "CPU".to_string(),
+            low_limit_rpm: 200,
+            curve_points: normalize_curve_points(&[(20, 20), (30, 30), (40, 40), (50, 50)]),
+        }];
+        let superio = vec![BiosFanProfile {
+            header_id: 100,
+            name: "CHA_FAN1".to_string(),
+            mode: "PWM".to_string(),
+            profile: "SMARTFAN".to_string(),
+            temp_source: "CPU".to_string(),
+            low_limit_rpm: 0,
+            curve_points: normalize_curve_points(&[(20, 20), (40, 45), (70, 100), (100, 100)]),
+        }];
+        let merged = merge_bios_and_superio_profiles(wmi, superio);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].profile, "MANUAL");
+        assert_eq!(merged[0].curve_points.last(), Some(&FanCurvePoint { temp_c: 100, duty_pct: 100 }));
     }
 
     #[test]

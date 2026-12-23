@@ -23,7 +23,7 @@ use crate::engine::config::{EffectMode, ZoneConfig, ZoneKind};
 use crate::engine::ControllerStatus;
 use crate::i18n::{self, ResolvedLang, TextKey, tr};
 use crate::store;
-use crate::telemetry::bios_fan_curves::sample_curve_duty;
+use crate::telemetry::bios_fan_curves::{FanCurvePoint, sample_curve_duty};
 use crate::telemetry::{
     BiosFanProfile, GpuFanTelemetry, GpuTelemetry, MotherboardFanTelemetry, PawnIoInstallStage,
     PawnIoState,
@@ -1571,6 +1571,35 @@ fn hex_rgb_parts(hex: u32) -> (u8, u8, u8) {
     )
 }
 
+const BIOS_CURVE_MIN_TEMP_C: f32 = 20.0;
+const BIOS_CURVE_MAX_TEMP_C: f32 = 100.0;
+
+/// Build plotted `(temp_c, duty_pct)` polyline vertices spanning the full `20°C..=100°C`
+/// chart range by extending horizontal plateaus to `20°C` (at `first.duty_pct`) and `100°C`
+/// (at `last.duty_pct`), or linearly interpolating at boundaries if a point lies outside.
+fn build_plotted_curve_points(points: &[FanCurvePoint]) -> Vec<(f32, f32)> {
+    if points.is_empty() {
+        return Vec::new();
+    }
+
+    let mut plotted = Vec::with_capacity(points.len() + 2);
+    let start_duty = sample_curve_duty(points, BIOS_CURVE_MIN_TEMP_C)
+        .unwrap_or(points[0].duty_pct as f32);
+    plotted.push((BIOS_CURVE_MIN_TEMP_C, start_duty));
+
+    for pt in points {
+        let t = pt.temp_c as f32;
+        if t > BIOS_CURVE_MIN_TEMP_C && t < BIOS_CURVE_MAX_TEMP_C {
+            plotted.push((t, pt.duty_pct as f32));
+        }
+    }
+
+    let end_duty = sample_curve_duty(points, BIOS_CURVE_MAX_TEMP_C)
+        .unwrap_or(points[points.len() - 1].duty_pct as f32);
+    plotted.push((BIOS_CURVE_MAX_TEMP_C, end_duty));
+    plotted
+}
+
 /// Pure `SourceOver` Direct2D vector curve plot (`20°C..100°C` x `0%..100%`) with translucent
 /// cyan gradient area fill, crisp polyline + nodes, and optional live CPU temperature marker.
 fn draw_bios_fan_curve(
@@ -1605,7 +1634,12 @@ fn draw_bios_fan_curve(
     let plot_w = plot_x1 - plot_x0;
     let plot_h = plot_y1 - plot_y0;
 
-    let temp_to_x = |t: f32| plot_x0 + ((t - 20.0) / 80.0).clamp(0.0, 1.0) * plot_w;
+    let temp_to_x = |t: f32| {
+        plot_x0
+            + ((t - BIOS_CURVE_MIN_TEMP_C) / (BIOS_CURVE_MAX_TEMP_C - BIOS_CURVE_MIN_TEMP_C))
+                .clamp(0.0, 1.0)
+                * plot_w
+    };
     let duty_to_y = |d: f32| plot_y1 - (d / 100.0).clamp(0.0, 1.0) * plot_h;
 
     // Subtle grid lines (0%, 50%, 100% horizontal; 20..100°C every 20° vertical)
@@ -1646,15 +1680,27 @@ fn draw_bios_fan_curve(
         return p;
     }
 
-    let coords: Vec<(f32, f32)> = pts
+    // Extend the plotted polyline horizontally to 20°C and 100°C so the chart spans the full
+    // Q-Fan range cleanly and the live CPU temperature marker always intersects the curve.
+    let plot_coords: Vec<(f32, f32)> = build_plotted_curve_points(pts)
+        .into_iter()
+        .map(|(t, d)| (temp_to_x(t), duty_to_y(d)))
+        .collect();
+
+    // Control-point nodes stay strictly on actual BIOS control points (no synthetic nodes).
+    let node_coords: Vec<(f32, f32)> = pts
         .iter()
+        .filter(|pt| {
+            let t = pt.temp_c as f32;
+            (BIOS_CURVE_MIN_TEMP_C..=BIOS_CURVE_MAX_TEMP_C).contains(&t)
+        })
         .map(|pt| (temp_to_x(pt.temp_c as f32), duty_to_y(pt.duty_pct as f32)))
         .collect();
 
     let (cr, cg, cb) = hex_rgb_parts(pal.accent_cyan);
 
     // Translucent cyan area fill under the fan curve (pure SourceOver linear gradient)
-    if coords.len() >= 2 {
+    if plot_coords.len() >= 2 {
         let area_grad = CanvasGradient::linear(
             point(px(0.0), px(plot_y0)),
             point(px(0.0), px(plot_y1)),
@@ -1670,13 +1716,13 @@ fn draw_bios_fan_curve(
 
         let mut area = p
             .begin_path()
-            .move_to(coords[0].0, plot_y1)
-            .line_to(coords[0].0, coords[0].1);
-        for &(x, y) in &coords[1..] {
+            .move_to(plot_coords[0].0, plot_y1)
+            .line_to(plot_coords[0].0, plot_coords[0].1);
+        for &(x, y) in &plot_coords[1..] {
             area = area.line_to(x, y);
         }
         p = area
-            .line_to(coords[coords.len() - 1].0, plot_y1)
+            .line_to(plot_coords[plot_coords.len() - 1].0, plot_y1)
             .close_path()
             .fill_style(area_grad)
             .fill();
@@ -1688,15 +1734,15 @@ fn draw_bios_fan_curve(
             .line_cap(LineCap::Round)
             .line_join(LineJoin::Round)
             .begin_path()
-            .move_to(coords[0].0, coords[0].1);
-        for &(x, y) in &coords[1..] {
+            .move_to(plot_coords[0].0, plot_coords[0].1);
+        for &(x, y) in &plot_coords[1..] {
             line = line.line_to(x, y);
         }
         p = line.stroke();
     }
 
-    // Circular control-point nodes
-    for &(x, y) in &coords {
+    // Circular control-point nodes (real BIOS control points only)
+    for &(x, y) in &node_coords {
         p = p
             .fill_color(rgb(pal.bg_card))
             .stroke_color(rgb(pal.accent_cyan))
@@ -1716,7 +1762,8 @@ fn draw_bios_fan_curve(
         || profile.temp_source.to_ascii_lowercase().contains("cpu");
     if is_cpu_sourced {
         if let Some(live_t) = live_cpu_temp {
-            let mx = temp_to_x(live_t);
+            let clamped_t = live_t.clamp(BIOS_CURVE_MIN_TEMP_C, BIOS_CURVE_MAX_TEMP_C);
+            let mx = temp_to_x(clamped_t);
             let marker_hex = if live_t > 75.0 {
                 pal.accent_danger
             } else if live_t >= 55.0 {
@@ -1736,7 +1783,7 @@ fn draw_bios_fan_curve(
                 .line_to(mx, plot_y1)
                 .stroke();
 
-            if let Some(est_duty) = sample_curve_duty(pts, live_t) {
+            if let Some(est_duty) = sample_curve_duty(pts, clamped_t) {
                 let my = duty_to_y(est_duty);
                 p = p
                     .fill_color(rgba_u8(mr, mg, mb, if is_dark { 72 } else { 58 }))
@@ -3213,5 +3260,98 @@ mod tests {
             duty_pct: None,
         };
         assert_eq!(format_live_fan_badge(&rpm_only), "680 RPM");
+    }
+
+    #[test]
+    fn plotted_curve_points_extend_plateaus_across_full_20_to_100c_range() {
+        assert!(build_plotted_curve_points(&[]).is_empty());
+
+        // AIO_PUMP curve starting at 40°C extends horizontally left to 20°C at 40%
+        let aio_pts = vec![
+            FanCurvePoint { temp_c: 40, duty_pct: 40 },
+            FanCurvePoint { temp_c: 50, duty_pct: 60 },
+            FanCurvePoint { temp_c: 55, duty_pct: 80 },
+            FanCurvePoint { temp_c: 65, duty_pct: 90 },
+            FanCurvePoint { temp_c: 70, duty_pct: 100 },
+            FanCurvePoint { temp_c: 100, duty_pct: 100 },
+        ];
+        assert_eq!(
+            build_plotted_curve_points(&aio_pts),
+            vec![
+                (20.0, 40.0),
+                (40.0, 40.0),
+                (50.0, 60.0),
+                (55.0, 80.0),
+                (65.0, 90.0),
+                (70.0, 100.0),
+                (100.0, 100.0),
+            ]
+        );
+
+        // Legacy 4-point curve truncated at 40..65°C extends horizontally on both ends
+        let truncated_4pt = vec![
+            FanCurvePoint { temp_c: 40, duty_pct: 40 },
+            FanCurvePoint { temp_c: 50, duty_pct: 60 },
+            FanCurvePoint { temp_c: 55, duty_pct: 80 },
+            FanCurvePoint { temp_c: 65, duty_pct: 90 },
+        ];
+        assert_eq!(
+            build_plotted_curve_points(&truncated_4pt),
+            vec![
+                (20.0, 40.0),
+                (40.0, 40.0),
+                (50.0, 60.0),
+                (55.0, 80.0),
+                (65.0, 90.0),
+                (100.0, 90.0),
+            ]
+        );
+
+        // Full 8-point 20..100°C curve keeps exact endpoints without duplicating 20°C or 100°C
+        let full_8pt = vec![
+            FanCurvePoint { temp_c: 20, duty_pct: 20 },
+            FanCurvePoint { temp_c: 30, duty_pct: 26 },
+            FanCurvePoint { temp_c: 40, duty_pct: 34 },
+            FanCurvePoint { temp_c: 50, duty_pct: 45 },
+            FanCurvePoint { temp_c: 60, duty_pct: 60 },
+            FanCurvePoint { temp_c: 67, duty_pct: 80 },
+            FanCurvePoint { temp_c: 70, duty_pct: 100 },
+            FanCurvePoint { temp_c: 100, duty_pct: 100 },
+        ];
+        assert_eq!(
+            build_plotted_curve_points(&full_8pt),
+            vec![
+                (20.0, 20.0),
+                (30.0, 26.0),
+                (40.0, 34.0),
+                (50.0, 45.0),
+                (60.0, 60.0),
+                (67.0, 80.0),
+                (70.0, 100.0),
+                (100.0, 100.0),
+            ]
+        );
+
+        // Single-point curve spans horizontally across 20..100°C
+        let single_pt = vec![FanCurvePoint { temp_c: 50, duty_pct: 65 }];
+        assert_eq!(
+            build_plotted_curve_points(&single_pt),
+            vec![(20.0, 65.0), (50.0, 65.0), (100.0, 65.0)]
+        );
+
+        // Out-of-bounds control points interpolate cleanly at the 20°C and 100°C chart borders
+        let wide_pts = vec![
+            FanCurvePoint { temp_c: 10, duty_pct: 10 },
+            FanCurvePoint { temp_c: 30, duty_pct: 30 },
+            FanCurvePoint { temp_c: 110, duty_pct: 110 },
+        ];
+        let plotted_wide = build_plotted_curve_points(&wide_pts);
+        assert_eq!(plotted_wide.len(), 3);
+        assert!((plotted_wide[0].0 - 20.0).abs() < 0.001);
+        assert!((plotted_wide[0].1 - 20.0).abs() < 0.001);
+        assert!((plotted_wide[1].0 - 30.0).abs() < 0.001);
+        assert!((plotted_wide[1].1 - 30.0).abs() < 0.001);
+        assert!((plotted_wide[2].0 - 100.0).abs() < 0.001);
+        assert!((plotted_wide[2].1 - 100.0).abs() < 0.001);
     }
 }
