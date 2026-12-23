@@ -121,8 +121,8 @@
       <sub><strong>一般偏好與字體排版</strong> · 主題與 4 種語言、可自訂全域快速鍵錄製器、5 套精選字體、<code>80%–135%</code> 連續字級滑桿與本機字體匯入</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings-about.png" alt="Aura Studio 硬體診斷與關於頁面" width="100%" /><br />
-      <sub><strong>硬體診斷與獨立關於頁</strong> · 控制器底層診斷、華碩衝突防護，以及側邊欄第 5 頁獨立「關於」開源專案展示</sub>
+      <img src="docs/screenshots/settings-about.png" alt="Aura Studio 獨立關於應用頁" width="100%" /><br />
+      <sub><strong>獨立「關於應用」頁</strong> · 側邊欄第 5 頁開源展示，包含版本與遙測狀態徽章、GitHub / 發行版本 / 問題回報捷徑、6 項核心能力卡片與硬體相容矩陣</sub>
     </td>
   </tr>
 </table>
@@ -186,14 +186,14 @@
 
 不需安裝 Rust 工具鏈，直接前往 [**GitHub Releases**](https://github.com/Awoodwhale/aura-studio/releases/latest) 下載：
 
-- **單一可攜執行檔（`aura-studio-v1.1.0-windows-x64.exe`）**：下載後雙擊即可執行。
-- **完整壓縮包（`aura-studio-v1.1.0-windows-x64.zip`）**：內含主程式、說明文件、本機安裝腳本與華碩服務切換腳本。解壓後可直接執行 `aura-studio.exe`，或執行安裝腳本安裝到 `%LOCALAPPDATA%\Programs\AuraStudio` 並建立「開始功能表」捷徑：
+- **單一可攜執行檔（`aura-studio-v1.2.0-windows-x64.exe`）**：下載後雙擊即可執行。
+- **完整壓縮包（`aura-studio-v1.2.0-windows-x64.zip`）**：內含主程式、說明文件、本機安裝腳本與華碩服務切換腳本。解壓後可直接執行 `aura-studio.exe`，或執行安裝腳本安裝到 `%LOCALAPPDATA%\Programs\AuraStudio` 並建立「開始功能表」捷徑：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
 ```
 
-> 發布頁面附有 `SHA256SUMS.txt`，可在 PowerShell 使用 `Get-FileHash .\aura-studio-v1.1.0-windows-x64.exe -Algorithm SHA256` 驗證雜湊值。
+> 發布頁面附有 `SHA256SUMS.txt`，可在 PowerShell 使用 `Get-FileHash .\aura-studio-v1.2.0-windows-x64.exe -Algorithm SHA256` 驗證雜湊值。
 
 ### 方式 B：從原始碼編譯
 

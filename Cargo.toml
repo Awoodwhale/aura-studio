@@ -1,6 +1,6 @@
 [package]
 name = "aura-studio"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 description = "Native Windows Rust + NSH ARGB lighting and hardware telemetry console"
 authors = ["woodwhale <https://github.com/Awoodwhale>"]

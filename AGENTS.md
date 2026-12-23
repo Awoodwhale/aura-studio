@@ -289,7 +289,7 @@ Get-Process -Name "aura-studio" | Select-Object Id, MainWindowHandle, Path
 
 ### Versioning & Release
 
-- **Single Source of Truth**: `Cargo.toml` (`version = "1.1.0"`) is the canonical application version. Both the dedicated About page (`src/ui/about_page.rs`) and the Windows PE `FileVersion` / `ProductVersion` metadata (`build.rs`) read `env!("CARGO_PKG_VERSION")` at compile time — never hardcode version numbers elsewhere.
+- **Single Source of Truth**: `Cargo.toml` (`version = "1.2.0"`) is the canonical application version. Both the dedicated About page (`src/ui/about_page.rs`) and the Windows PE `FileVersion` / `ProductVersion` metadata (`build.rs`) read `env!("CARGO_PKG_VERSION")` at compile time — never hardcode version numbers elsewhere.
 - **Release Cadence**: Follow Semantic Versioning (SemVer) (e.g., `1.1.1` for patches, `1.2.0` for features), tagging `v<major>.<minor>.<patch>` and verifying `(Get-Item target\release\aura-studio.exe).VersionInfo` before publishing GitHub Release artifacts.
 
 ---

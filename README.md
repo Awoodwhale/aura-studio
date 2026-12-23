@@ -121,8 +121,8 @@ Includes **128 built-in presets** across 7 categories (**78 whole-rig / fan / du
       <sub><strong>General &amp; Typography</strong> · Theme, 4 languages, customizable global hotkey recorder, 5 curated font presets, <code>80%–135%</code> scale slider, and custom font import</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings-about.png" alt="Aura Studio Diagnostics and About Showcase" width="100%" /><br />
-      <sub><strong>Diagnostics &amp; About</strong> · Controller diagnostics, ASUS service guard, and a dedicated 5th sidebar About page with live shortcut &amp; repository links</sub>
+      <img src="docs/screenshots/settings-about.png" alt="Aura Studio Dedicated About Page" width="100%" /><br />
+      <sub><strong>Dedicated About Page</strong> · Standalone 5th sidebar page with version &amp; telemetry status pills, quick GitHub / Releases / Issues links, 6 capability cards, and hardware compatibility matrix</sub>
     </td>
   </tr>
 </table>
@@ -186,14 +186,14 @@ Includes **128 built-in presets** across 7 categories (**78 whole-rig / fan / du
 
 No Rust toolchain needed. Grab the latest build from [**GitHub Releases**](https://github.com/Awoodwhale/aura-studio/releases/latest):
 
-- **Portable single EXE (`aura-studio-v1.1.0-windows-x64.exe`)**: Double-click and run.
-- **Full ZIP package (`aura-studio-v1.1.0-windows-x64.zip`)**: Includes `aura-studio.exe`, documentation, installer script, and ASUS service switcher. Extract and run `aura-studio.exe` directly, or install to `%LOCALAPPDATA%\Programs\AuraStudio` with a Start Menu shortcut:
+- **Portable single EXE (`aura-studio-v1.2.0-windows-x64.exe`)**: Double-click and run.
+- **Full ZIP package (`aura-studio-v1.2.0-windows-x64.zip`)**: Includes `aura-studio.exe`, documentation, installer script, and ASUS service switcher. Extract and run `aura-studio.exe` directly, or install to `%LOCALAPPDATA%\Programs\AuraStudio` with a Start Menu shortcut:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
 ```
 
-> Release assets include `SHA256SUMS.txt`. Verify hashes in PowerShell with `Get-FileHash .\aura-studio-v1.1.0-windows-x64.exe -Algorithm SHA256`.
+> Release assets include `SHA256SUMS.txt`. Verify hashes in PowerShell with `Get-FileHash .\aura-studio-v1.2.0-windows-x64.exe -Algorithm SHA256`.
 
 ### Option B: Build from Source
 

@@ -121,8 +121,8 @@ PC ケースのライティングを少し整えたいだけなのに、メー�
       <sub><strong>一般設定とフォント管理</strong> · テーマ・4 言語切替、カスタムグローバルホットキー録音、5 種類の書体プリセット、<code>80%–135%</code> スライダー、ローカルフォント読込</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings-about.png" alt="Aura Studio 診断と About 画面" width="100%" /><br />
-      <sub><strong>ハードウェア診断と About</strong> · コントローラー診断、ASUS 競合ガード、サイドバー 5 番目の独立 About ページ</sub>
+      <img src="docs/screenshots/settings-about.png" alt="Aura Studio 独立 About ページ" width="100%" /><br />
+      <sub><strong>独立 About ページ</strong> · サイドバー 5 番目のオープンソース紹介画面（バージョン・計測状態バッジ、GitHub / Releases / Issues リンク、6 つのコア機能カード、対応ハードウェア表）</sub>
     </td>
   </tr>
 </table>
@@ -186,14 +186,14 @@ PC ケースのライティングを少し整えたいだけなのに、メー�
 
 Rust 環境は不要です。[**GitHub Releases**](https://github.com/Awoodwhale/aura-studio/releases/latest) から最新版をダウンロードしてください。
 
-- **単体ポータブル EXE（`aura-studio-v1.1.0-windows-x64.exe`）**: そのままダブルクリックで起動できます。
-- **フル ZIP パッケージ（`aura-studio-v1.1.0-windows-x64.zip`）**: 実行ファイル、ドキュメント、インストール用スクリプト、ASUS サービス切替スクリプトを含みます。展開後そのまま起動するか、以下で `%LOCALAPPDATA%\Programs\AuraStudio` へ導入してスタートメニューにショートカットを作成できます：
+- **単体ポータブル EXE（`aura-studio-v1.2.0-windows-x64.exe`）**: そのままダブルクリックで起動できます。
+- **フル ZIP パッケージ（`aura-studio-v1.2.0-windows-x64.zip`）**: 実行ファイル、ドキュメント、インストール用スクリプト、ASUS サービス切替スクリプトを含みます。展開後そのまま起動するか、以下で `%LOCALAPPDATA%\Programs\AuraStudio` へ導入してスタートメニューにショートカットを作成できます：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install_aura_studio.ps1 -Launch
 ```
 
-> リリースには `SHA256SUMS.txt` が添付されています。PowerShell の `Get-FileHash .\aura-studio-v1.1.0-windows-x64.exe -Algorithm SHA256` で検証できます。
+> リリースには `SHA256SUMS.txt` が添付されています。PowerShell の `Get-FileHash .\aura-studio-v1.2.0-windows-x64.exe -Algorithm SHA256` で検証できます。
 
 ### 方法 B: ソースからビルドする
 
